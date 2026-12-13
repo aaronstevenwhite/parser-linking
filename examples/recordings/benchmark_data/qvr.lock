@@ -1,0 +1,16 @@
+# Written by `qvr lock` from qvr.toml and the package indexes; do not edit.
+lock-version = 2
+root = "recording_benchmark_data"
+dependencies = ["std"]
+
+[[data]]
+name = "predictors"
+source = "file"
+location = "data/parser-linking-predictors.zip"
+blake3 = "5ad00ebf9618696d2bbe6c00f50fbb141a189d5a0946489f76ee2b95ae189bd5"
+
+[[package]]
+name = "std"
+version = "0.88.0"
+source = "builtin"
+dependencies = []
