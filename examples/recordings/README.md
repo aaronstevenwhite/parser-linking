@@ -15,14 +15,14 @@ QVR_REV=$(cat .github/quivers-runtime)
 python -m pip install "quivers[layers] @ git+https://github.com/quivers-dev/quivers.git@$QVR_REV" numpy scipy mne
 ```
 
-The importer caches each archive under `work/recordings/cache` in the commands below. It writes the local repository under `lairs/` in each prepared directory. The accompanying TSV files contain the same events and observations in row order, so it is possible to check a particular join without querying Lairs.
+The importer caches each archive under `work/recordings/cache` in the commands below. It writes the local repository under `lairs/` in each prepared directory. The accompanying TSV files mirror the event and observation rows. [Recording data in Layers](MAPPING.md) gives the data revisions, clocks, and record structure.
 
 ### Obtain parser measures
 
 The public ParsePort release provides a model trained to emit Minimalist Grammar (MG) derivations. Download the [ParsePort model archive](https://dhstatic.hum.uu.nl/mg-parser/model.tar.gz) and install its inference dependencies. The adapter checks the archive against the release it supports.
 
 ```sh
-python -m pip install torch transformers
+python -m pip install torch 'transformers>=4.57,<6'
 mkdir -p work/recordings/models
 curl -fL https://dhstatic.hum.uu.nl/mg-parser/model.tar.gz -o work/recordings/models/model.tar.gz
 ```
@@ -86,7 +86,7 @@ python examples/recordings/fit_recording.py work/recordings/eeg \
 
 ## MEG
 
-MEG-MASC provides word onsets aligned to the listening recording. We use subject 01, session 0, and task 0, and fit the TRF to one magnetometer (`MEG 001`). We retain up to 90 seconds from the first continuous story stretch, resample it to 20 Hz, and express it in femtotesla. When a gap in the word annotations interrupts the parser input, parsing resumes from the first word with evidence after that gap.
+MEG-MASC provides word onsets aligned to the listening recording. We use subject 01, session 0, and task 0, and fit the TRF to one axial gradiometer (`MEG 001`). We retain up to 90 seconds from the first continuous story stretch, resample it to 20 Hz, and express it in femtotesla. When a gap in the word annotations interrupts the parser input, parsing resumes from the first word with evidence after that gap.
 
 ```sh
 python examples/recordings/import_recordings.py meg work/recordings/meg --cache work/recordings/cache
