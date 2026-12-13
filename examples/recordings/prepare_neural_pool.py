@@ -191,7 +191,9 @@ def main() -> None:
         help="all or comma-separated IDs",
     )
     parser.add_argument(
-        "--stimuli", action="store_true", help="also export full lexical parser inputs"
+        "--stimuli",
+        action="store_true",
+        help="also export words from the eligible annotated listening intervals",
     )
     args = parser.parse_args()
     prepare(

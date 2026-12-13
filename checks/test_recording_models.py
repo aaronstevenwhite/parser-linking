@@ -115,6 +115,33 @@ class RecordingModelsTest(unittest.TestCase):
         ).reshape(estimate.shape)
         np.testing.assert_allclose(estimate, expected, atol=1e-8)
 
+    def test_pool_counts_acquisitions_instead_of_story_segments(self):
+        sys.path.insert(0, str(EXAMPLES))
+        try:
+            from fit_meeg_pool import coverage, read_runs
+        finally:
+            sys.path.pop(0)
+        selection = {
+            "runs": [
+                {"subject": 1, "session": 0, "task": 0},
+                {"subject": 2, "session": 0, "task": 3},
+            ]
+        }
+        segments = ["masc-meg-sub01-ses00-task00-story-1", "masc-meg-sub01-ses00-task00-story-2"]
+        self.assertEqual(
+            coverage(selection, segments, "meg"),
+            {
+                "planned_acquisitions": 2,
+                "supplied_acquisitions": 1,
+                "supplied_segments": 2,
+                "missing_subject_session_task": [(2, 0, 3)],
+            },
+        )
+        with self.assertRaisesRegex(ValueError, "outside the pool manifest"):
+            coverage(selection, [*segments, "masc-meg-sub03-ses00-task03"], "meg")
+        with self.assertRaisesRegex(ValueError, "196 acquisitions"):
+            read_runs([], selection, "meg", require_full=True)
+
     def test_parser_counts_start_at_the_word_offset(self):
         design, names = self.fit_recording.neural_design(
             np.asarray([0.0]),

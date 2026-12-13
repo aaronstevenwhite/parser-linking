@@ -32,6 +32,8 @@ GRID = np.linspace(0, SUPPORT, 81)
 TRIANGLES = np.stack([np.maximum(0, 1 - np.abs(GRID - peak) / 0.1) for peak in PEAKS])
 PRIMITIVES = cumulative_trapezoid(TRIANGLES, GRID, axis=1, initial=0.0)
 GROUPS = ("train", "development", "assessment")
+RELEASE_ACQUISITIONS = {"eeg": 39, "meg": 196}
+RELEASE_SEGMENTS = {"eeg": 39, "meg": 3381}
 
 
 @dataclass
@@ -56,15 +58,28 @@ class Moments:
     size: int
 
 
-def split_run(identity, partitions, modality):
+def acquisition_identity(identity, modality):
     if modality == "eeg":
-        subject = int(re.fullmatch(r"alice-eeg-sub(\d+)", identity)[1])
+        match = re.fullmatch(r"alice-eeg-sub(\d+)", identity)
+        if match is not None:
+            return int(match[1]), 0, 0
+    else:
+        match = re.fullmatch(
+            r"masc-meg-sub(\d+)-ses(\d+)-task(\d+)(?:-story-\d+)?", identity
+        )
+        if match is not None:
+            return tuple(map(int, match.groups()))
+    raise ValueError(f"{identity} is not a {modality.upper()} acquisition identity.")
+
+
+def split_run(identity, partitions, modality):
+    subject, _, task = acquisition_identity(identity, modality)
+    if modality == "eeg":
         if partitions[subject] == "test":
             return "assessment"
         if partitions[subject] == "development" or subject % 7 == 1:
             return "development"
         return "train"
-    task = int(re.search(r"-task(\d+)(?:-|$)", identity)[1])
     if task == 3:
         return "assessment"
     if task == 2:
@@ -72,6 +87,23 @@ def split_run(identity, partitions, modality):
     if task in (0, 1):
         return "train"
     raise ValueError(f"No MEG story partition for {identity}.")
+
+
+def coverage(selection, seen, modality):
+    planned = {
+        (row["subject"], row["session"], row["task"]) for row in selection["runs"]
+    }
+    supplied = {acquisition_identity(identity, modality) for identity in seen}
+    if not supplied <= planned:
+        raise ValueError(
+            f"Acquisitions outside the pool manifest: {sorted(supplied - planned)}."
+        )
+    return {
+        "planned_acquisitions": len(planned),
+        "supplied_acquisitions": len(supplied),
+        "supplied_segments": len(seen),
+        "missing_subject_session_task": sorted(planned - supplied),
+    }
 
 
 def point_design(anchors, amplitudes, times):
@@ -138,7 +170,12 @@ def prepare_design(recording, readouts, lexical, times):
     return np.column_stack((baseline, structural, linguistic))
 
 
-def read_runs(directories, selection, modality):
+def read_runs(directories, selection, modality, *, require_full):
+    if require_full and len(selection["runs"]) != RELEASE_ACQUISITIONS[modality]:
+        raise ValueError(
+            f"The complete {modality.upper()} pool needs "
+            f"{RELEASE_ACQUISITIONS[modality]} acquisitions in its manifest."
+        )
     grid = source_grid()
     partitions = {row["subject"]: row["participant_split"] for row in selection["runs"]}
     channels = tuple(selection["channels"])
@@ -164,6 +201,8 @@ def read_runs(directories, selection, modality):
         )
         for recording in recordings:
             identity = recording.run_id
+            if require_full and modality == "meg" and "-story-" not in identity:
+                raise ValueError(f"{identity} needs an MEG import made with --full.")
             if identity in seen:
                 raise ValueError(f"The run {identity} was provided twice.")
             seen.add(identity)
@@ -228,7 +267,17 @@ def read_runs(directories, selection, modality):
         raise ValueError(
             "Supply enough complete runs to populate all three planned partitions."
         )
-    return runs, excluded, parser_provenance, lexical_provenance
+    inventory = coverage(selection, seen, modality)
+    if require_full and inventory["missing_subject_session_task"]:
+        raise ValueError(
+            f"The input omits {len(inventory['missing_subject_session_task'])} acquisitions from the pool manifest."
+        )
+    if require_full and inventory["supplied_segments"] != RELEASE_SEGMENTS[modality]:
+        raise ValueError(
+            f"The complete {modality.upper()} pool needs "
+            f"{RELEASE_SEGMENTS[modality]} segments."
+        )
+    return runs, excluded, parser_provenance, lexical_provenance, inventory
 
 
 def source_basis(runs, rank):
@@ -361,12 +410,20 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--rank", type=int, default=12)
     parser.add_argument("--assessment", action="store_true")
+    parser.add_argument(
+        "--require-full",
+        action="store_true",
+        help="Require the complete acquisition inventory for the pinned source release.",
+    )
     args = parser.parse_args()
     if args.rank <= 0:
         parser.error("--rank must be positive.")
     pool = json.loads(args.pool.read_text(encoding="utf-8"))
-    runs, excluded, parser_hashes, lexical_hashes = read_runs(
-        args.directories, pool[args.modality], args.modality
+    runs, excluded, parser_hashes, lexical_hashes, inventory = read_runs(
+        args.directories,
+        pool[args.modality],
+        args.modality,
+        require_full=args.require_full,
     )
     groups = {
         split: [run for run in runs if run.partition == split] for split in GROUPS
@@ -444,6 +501,7 @@ def main():
         "modality": args.modality,
         "split": "assessment" if args.assessment else "development",
         "planned_channels": pool[args.modality]["channels"],
+        "coverage": inventory,
         "rank": args.rank,
         "training_runs": [run.identity for run in final_training],
         "training_samples": sum(len(run.design) for run in final_training),

@@ -1,4 +1,4 @@
-"""Fit word-level behavior or a sampled signal from a local Layers recording."""
+"""Run a pilot fit for one word-level or sampled recording in Layers."""
 
 from __future__ import annotations
 
@@ -337,7 +337,7 @@ def main():
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
-        "--run", help="Select a run when the prepared recording contains several."
+        "--run", help="Select a run. By default use the first prepared run."
     )
     parser.add_argument(
         "--channel", help="Select an outcome from the Layers recording."

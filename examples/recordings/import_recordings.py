@@ -992,7 +992,9 @@ def main() -> None:
     parser.add_argument("--session", type=int, default=0, help="MEG session number")
     parser.add_argument("--task", type=int, default=0, help="MEG task number")
     parser.add_argument(
-        "--full", action="store_true", help="retain the full neural recording"
+        "--full",
+        action="store_true",
+        help="resample the complete eligible EEG capture or all annotated MEG story intervals",
     )
     parser.add_argument(
         "--channels", type=Path, help="ordered EEG or MEG channel names, one per line"
@@ -1020,6 +1022,8 @@ def main() -> None:
         parser.error("Use item and participants for reading records.")
     if args.subject == "all" and args.modality != "fmri":
         parser.error("Use a numeric subject for each EEG or MEG run.")
+    if args.full and args.modality not in {"eeg", "meg"}:
+        parser.error("--full selects the no-cutoff EEG or MEG import.")
     if args.full and args.seconds is not None:
         parser.error("Use either a recording cutoff or the full recording.")
     if (

@@ -1,4 +1,4 @@
-"""Compare parser predictors for the complete public Alice LATL listener pool."""
+"""Compare parser predictors in the complete Alice 10-mm regional time courses."""
 
 from __future__ import annotations
 
@@ -29,6 +29,37 @@ PENALTIES = (0.0001, 0.001, 0.01, 0.1, 1.0, 10.0)
 DEVELOPMENT = {"18", "24", "31", "38", "45"}
 ASSESSMENT = {"22", "28", "36", "43", "49"}
 CALIBRATION = 20
+REGIONS = ("LATL", "RATL", "LPTL", "LIPL", "LPreM", "LIFG")
+ARCHIVE_SUBJECTS = {
+    18,
+    22,
+    23,
+    24,
+    26,
+    28,
+    30,
+    31,
+    33,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+}
 
 
 def fitted_kernel():
@@ -88,7 +119,7 @@ def design(words, times, readouts, lexical_readouts, kernel):
     )
 
 
-def model_arrays(directory):
+def model_arrays(directory, regions, *, require_full):
     recordings = read_layers(directory)
     features, provenance = read_parser_features(
         directory, recordings, extra=(*PRE_SCAN, *POST_SCAN)
@@ -96,15 +127,21 @@ def model_arrays(directory):
     lexical, lexical_metadata = lexical_table(directory, provenance["events_sha256"])
     if lexical_metadata is not None and features.keys() != lexical.keys():
         raise ValueError("The lexical scores must match all parsed words.")
-    groups = {"train": [], "development": [], "assessment": []}
-    excluded = []
+    groups = {
+        region: {"train": [], "development": [], "assessment": []} for region in regions
+    }
+    excluded = {region: [] for region in regions}
     kernel = fitted_kernel()
     designs = {}
+    supplied = set()
     for recording in recordings:
         match = re.fullmatch(r"alice-fmri-sub(\d+)", recording.run_id)
         if not match or recording.modality != "fmri":
             raise ValueError(f"Expected the Alice fMRI pool, found {recording.run_id}.")
         subject = match[1]
+        if int(subject) in supplied:
+            raise ValueError(f"The fMRI pool lists subject {subject} twice.")
+        supplied.add(int(subject))
         target = (
             "assessment"
             if subject in ASSESSMENT
@@ -112,20 +149,6 @@ def model_arrays(directory):
             if subject in DEVELOPMENT
             else "train"
         )
-        rows = sorted(
-            (row for row in recording.observations if row.channel == "LATL"),
-            key=lambda row: row.time_s,
-        )
-        signal = np.asarray([row.value for row in rows])
-        times = np.asarray([row.time_s for row in rows])
-        if len(times) != 362:
-            raise ValueError(
-                f"{recording.run_id} needs its complete 362-volume LATL series."
-            )
-        scale = signal[:CALIBRATION].std()
-        if scale == 0:
-            excluded.append(recording.run_id)
-            continue
         measures = np.asarray(
             [features[recording.run_id, word.word_id] for word in recording.words]
         )
@@ -136,28 +159,51 @@ def model_arrays(directory):
             if lexical
             else np.empty((len(recording.words), 0))
         )
-        key = sha256(
-            times.tobytes()
-            + measures.tobytes()
+        stimulus_digest = sha256(
+            measures.tobytes()
             + lexical_readouts.tobytes()
             + repr(recording.words).encode()
         ).digest()
-        if key not in designs:
-            designs[key] = design(
-                recording.words, times, measures, lexical_readouts, kernel
+        for region in regions:
+            rows = sorted(
+                (row for row in recording.observations if row.channel == region),
+                key=lambda row: row.time_s,
             )
-        groups[target].append(
-            (
-                recording.run_id,
-                designs[key][CALIBRATION:],
-                (signal[CALIBRATION:] - signal[:CALIBRATION].mean()) / scale,
+            signal = np.asarray([row.value for row in rows])
+            times = np.asarray([row.time_s for row in rows])
+            if len(times) != 362:
+                raise ValueError(
+                    f"{recording.run_id} needs its complete 362-volume {region} series."
+                )
+            scale = signal[:CALIBRATION].std()
+            if scale == 0:
+                excluded[region].append(recording.run_id)
+                continue
+            key = sha256(times.tobytes() + stimulus_digest).digest()
+            if key not in designs:
+                designs[key] = design(
+                    recording.words, times, measures, lexical_readouts, kernel
+                )
+            groups[region][target].append(
+                (
+                    recording.run_id,
+                    designs[key][CALIBRATION:],
+                    (signal[CALIBRATION:] - signal[:CALIBRATION].mean()) / scale,
+                )
             )
-        )
-    if any(not rows for rows in groups.values()):
+    for region, partition in groups.items():
+        if any(not rows for rows in partition.values()):
+            raise ValueError(
+                f"The {region} analysis needs training, development, and assessment listeners."
+            )
+    if not supplied <= ARCHIVE_SUBJECTS:
         raise ValueError(
-            "The pooled analysis needs training, development, and assessment listeners."
+            f"Subjects outside the 10-mm release: {sorted(supplied - ARCHIVE_SUBJECTS)}."
         )
-    return groups, excluded, provenance, lexical_metadata
+    missing = sorted(ARCHIVE_SUBJECTS - supplied)
+    if require_full and missing:
+        raise ValueError(f"The 10-mm pool is missing subjects {missing}.")
+    return groups, excluded, provenance, lexical_metadata, missing
 
 
 def combine(rows):
@@ -197,20 +243,7 @@ def log_density(model, x, y):
     ).mean()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "directory", type=Path, help="The complete Alice fMRI Layers pool."
-    )
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument(
-        "--assessment",
-        action="store_true",
-        help="Apply the development-selected model to reserved listeners.",
-    )
-    args = parser.parse_args()
-
-    groups, excluded, provenance, lexical_metadata = model_arrays(args.directory)
+def fit_region(groups, excluded, lexical_metadata, *, assessment):
     learning, validation = groups["train"], groups["development"]
     baseline = tuple(range(len(BASELINE)))
     counts = tuple(range(len(BASELINE), len(BASELINE) + len(PARSER_MEASURES)))
@@ -253,21 +286,19 @@ def main():
             )
             selected[name] = {"baseline": base_penalty, "grammar": grammar_penalty}
             models[name] = coefficients(
-                learning + validation if args.assessment else learning,
+                learning + validation if assessment else learning,
                 columns,
                 base_penalty,
                 grammar_penalty,
             )
-    learning = learning + validation if args.assessment else learning
-    evaluation = groups["assessment"] if args.assessment else validation
-    result = {
-        "split": "assessment" if args.assessment else "development",
+    learning = learning + validation if assessment else learning
+    evaluation = groups["assessment"] if assessment else validation
+    return {
+        "split": "assessment" if assessment else "development",
         "training_listeners": [row[0] for row in learning],
         "evaluation_listeners": [row[0] for row in evaluation],
         "calibration_volumes": CALIBRATION,
         "excluded_constant": excluded,
-        "parser": provenance,
-        "lexical": lexical_metadata,
         "selected_penalties": selected,
         "heldout_mean_log_density": {
             name: float(np.mean([log_density(model, x, y) for _, x, y in evaluation]))
@@ -284,13 +315,64 @@ def main():
             for name, model in models.items()
         },
     }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "directory", type=Path, help="The complete Alice fMRI Layers pool."
+    )
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--assessment",
+        action="store_true",
+        help="Apply the development-selected model to reserved listeners.",
+    )
+    selector = parser.add_mutually_exclusive_group()
+    selector.add_argument("--region", choices=REGIONS, default="LATL")
+    selector.add_argument(
+        "--all-regions",
+        action="store_true",
+        help="Fit each of the six published 10-mm region time courses.",
+    )
+    parser.add_argument(
+        "--require-full",
+        action="store_true",
+        help="Require all subjects in the 10-mm regional release.",
+    )
+    args = parser.parse_args()
+
+    regions = REGIONS if args.all_regions else (args.region,)
+    groups, excluded, provenance, lexical, missing = model_arrays(
+        args.directory, regions, require_full=args.require_full
+    )
+    reports = {
+        region: fit_region(
+            groups[region], excluded[region], lexical, assessment=args.assessment
+        )
+        for region in regions
+    }
+    metadata = {
+        "parser": provenance,
+        "lexical": lexical,
+        "archive_subjects": len(ARCHIVE_SUBJECTS),
+        "missing_subjects": missing,
+    }
+    result = metadata | (
+        {"regions": reports}
+        if args.all_regions
+        else reports[args.region] | {"region": args.region}
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
         json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )
     print(
         json.dumps(
-            {k: v for k, v in result.items() if k not in ("parser", "coefficients")},
+            {
+                roi: report["heldout_mean_log_density"]
+                for roi, report in reports.items()
+            },
             indent=2,
         )
     )
