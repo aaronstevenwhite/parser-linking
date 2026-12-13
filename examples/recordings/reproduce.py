@@ -21,7 +21,7 @@ DATA_PACKAGE = Path(__file__).with_name("benchmark_data")
 SUITES = ("spr", "eye", "eeg", "meg", "fmri", "pilots")
 PARSER_FILES = ("parser_features.tsv", "parser_provenance.json")
 LEXICAL_FILES = ("word_surprisal.tsv", "word_surprisal_provenance.json")
-REPLACED_FILES = {*PARSER_FILES, *LEXICAL_FILES, "acoustic-controls.npz"}
+STAGED_SEPARATELY = {*PARSER_FILES, *LEXICAL_FILES, "acoustic-controls.npz", "lairs"}
 PILOTS = {
     "spr": (("duration", "reading_time"),),
     "eye": (("fixation", "fixated"), ("duration", "gaze_duration")),
@@ -156,7 +156,12 @@ def stage(source, archive, destination, profile, *, lexical=True):
         source,
         destination,
         copy_function=link_or_copy,
-        ignore=lambda directory, names: REPLACED_FILES.intersection(names),
+        ignore=lambda directory, names: STAGED_SEPARATELY.intersection(names),
+    )
+    # The fit reads the immutable Lairs commit. Response arrays still live inside
+    # the staged recording so the media resolver can verify their relative paths.
+    (destination / "lairs").symlink_to(
+        (source / "lairs").resolve(strict=True), target_is_directory=True
     )
     for name, data in files.items():
         (destination / name).write_bytes(data)
