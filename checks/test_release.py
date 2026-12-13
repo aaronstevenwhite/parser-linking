@@ -152,6 +152,12 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pins different"):
             ci.check_existing(self.identity, member, MemoryPublisher(self.records))
 
+    def test_workspace_can_be_opened_through_a_system_directory_symlink(self):
+        with TemporaryDirectory() as tmp:
+            link = Path(tmp) / "source"
+            link.symlink_to(ROOT, target_is_directory=True)
+            self.assertEqual(ci.member_manifests(link), self.manifests)
+
     def test_cycle_and_local_dependency_are_rejected(self):
         state = self.manifests["state_measures"][1]
         state["dependencies"] = {

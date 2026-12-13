@@ -39,6 +39,7 @@ def read(path: Path) -> dict:
 
 
 def member_manifests(root: Path) -> dict:
+    root = root.resolve()
     paths = read(root / "qvr-workspace.toml")["workspace"]["members"]
     members = {}
     for relative in paths:
