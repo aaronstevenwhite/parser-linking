@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import file_digest
 from itertools import batched
 from pathlib import Path
@@ -18,6 +18,14 @@ PARSEPORT_SHA256 = "132aeec58b4d6fb42eb70e6f0d5f4a6e5214348b8f6ff8b7cd0e05fcccb3
 BART_MODEL = "facebook/bart-base"
 BART_REVISION = "aadd2ab0ae0c8268c7c9693540e9904811f36177"
 
+TRF_MEASURES = {
+    "parser_update_nll": ("update_nll", "current_word"),
+    "parser_prefix_entropy": ("prefix_entropy", "previous_word"),
+    "parser_tag_entropy": ("tag_entropy", "current_word"),
+    "parser_pending_predictions": ("queue", "previous_word"),
+    "parser_parse_depth": ("parse_depth", "current_word"),
+}
+
 
 @dataclass(frozen=True)
 class Readout:
@@ -25,6 +33,7 @@ class Readout:
     move: float
     failed: bool = False
     truncated: bool = False
+    measures: dict[str, float] = field(default_factory=dict)
 
     @classmethod
     def unavailable(cls, *, truncated: bool = False) -> Readout:
@@ -83,16 +92,7 @@ def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batc
             sentence_ends={len(sentence) - 1},
             prepared_proposals=[proposals],
         )
-        predictions[tuple(sentence)] = [
-            Readout.unavailable(truncated=bool(row["search_truncated"]))
-            if row["parse_failure"]
-            else Readout(
-                float(row["merge_count"]),
-                float(row["move_count"]),
-                truncated=bool(row["search_truncated"]),
-            )
-            for row in rows
-        ]
+        predictions[tuple(sentence)] = [trf_readout(row) for row in rows]
     return predictions, {
         "formalism": "minimalist grammar",
         "parser": "trf-tenure FeatureMG",
@@ -102,6 +102,10 @@ def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batc
         "lexicon_sha256": _digest(lexicon),
         "evidence": "through the current word",
         "operations": "beam-weighted expected Merge and Move counts at the current scan",
+        "additional_measures": {
+            name: {"source_field": source, "available": horizon}
+            for name, (source, horizon) in TRF_MEASURES.items()
+        },
         "tokenization": "casefolded words with edge punctuation removed",
         "beam": 12,
         "expansions": 24,
@@ -109,6 +113,23 @@ def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batc
         "tag_shortlist": 32,
         "pos_backoff": 16,
     }
+
+
+def trf_readout(row) -> Readout:
+    truncated = bool(row["search_truncated"])
+    failed = bool(row["parse_failure"])
+    # The pre-scan beam can still be observed if the current scan fails.
+    measures = {
+        name: float(row[source]) if row[source] is not None else 0.0
+        for name, (source, _) in TRF_MEASURES.items()
+    }
+    return Readout(
+        0.0 if failed else float(row["merge_count"]),
+        0.0 if failed else float(row["move_count"]),
+        failed=failed,
+        truncated=truncated,
+        measures=measures,
+    )
 
 
 _PARTS = re.compile(r"\(|\)|[^()\s]+")

@@ -8,7 +8,17 @@ Both adapters read `events.tsv` from a prepared recording and write `parser_feat
 
 We use the text-trained FeatureMG parser from the TRF study for the recording examples. Its lexical model fine-tunes SmolLM2-360M for 6,000 updates on 141,923 training rows, including 38 directly annotated MG derivations. For the derived training rows, the corpus preparation projects headed constituent trees to MG feature sequences.
 
-The lexical model predicts MG feature sequences from the observed words. The parser uses these scores in a beam of QVR-checked derivations. The two readouts are the beam-weighted expected numbers of Merge and Move operations at the current scan.
+The lexical model predicts MG feature sequences from the observed words. The parser uses these scores in a beam of QVR-checked derivations. Alongside expected Merge and Move counts, the worked examples consider the five quantities in the table. Their availability depends on which scan's state they read.
+
+| Predictor | Quantity | Evidence required |
+| --- | --- | --- |
+| `parser_prefix_entropy` | Shannon entropy of normalized weights over the retained analyses before this scan | Through the previous word |
+| `parser_pending_predictions` | Expected number of outstanding predictions in the same beam | Through the previous word |
+| `parser_update_nll` | Log mass of the previous beam minus log mass of the analyses retained at this scan | Through the current word |
+| `parser_tag_entropy` | Shannon entropy of the trained classifier's distribution over lexical feature strings at this word | Through the current word |
+| `parser_parse_depth` | Expected length of the analysis address at which the parser scanned this word | Through the current word |
+
+The beam mass difference may be signed and depends on the search budget. Its interpretation thus differs from the surprisal of a word under a normalized lexical language model. For speech, a response model can place a measure whose evidence includes the current word at its offset, and a measure of the previous beam at the next word's onset.
 
 The adapter needs an installed `trf_tenure`, a causal checkpoint from `trf-tenure train`, and the matching `lexicon.json`. Train and export these files in the parser's own environment. Keep the fitted coefficients and recording artifacts in a separate environment if the parser and response model use different Quivers versions.
 
@@ -31,6 +41,16 @@ python examples/recordings/parser_features.py "$RECORDING" \
 
 The public adapter verifies the model archive and loads a pinned BART tokenizer. Each invocation accepts multiple recording directories. Use `--cache` to choose where the encoder files are read or stored, and `--device` to select CPU, CUDA, or Apple MPS.
 
+## Lexical surprisal
+
+The lexical comparison scores each normalized word under GPT-2 given its preceding words in the same sentence. We sum the negative log probabilities of its subword tokens in nats. A beginning-of-stream token conditions the first subword of each sentence, so a word at a sentence boundary receives a probability under the same model.
+
+```sh
+python examples/recordings/word_surprisal.py "$RECORDING"
+```
+
+This produces an independent `word_surprisal.tsv` and provenance file keyed to the same event table. The lexical comparison assumes access to the current word and can be included in both members of a test for an additional structural predictor.
+
 ## Failures and truncation
 
-A word receives zero operation counts and `parser_failed=1` if it has no usable parser readout. Include the indicator alongside the counts to allow unavailable readouts to shift the fitted response. The `parser_search_truncated` column marks scans cut short by the FeatureMG search budget or prefixes cut short by the ParsePort generation limit. The provenance file records how the counts were computed and gives hashes for the model and the joined tables.
+A word receives zero operation counts and `parser_failed=1` if the current scan fails. Quantities that use the previous beam can still be observed. We encode unavailable values as zero and include the failure indicator alongside the readouts to allow failed scans to shift the fitted response. The `parser_search_truncated` column marks scans cut short by the FeatureMG search budget or prefixes cut short by the ParsePort generation limit. The provenance file records how the counts were computed and gives hashes for the model and the joined tables.

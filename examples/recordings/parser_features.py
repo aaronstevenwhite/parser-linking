@@ -29,8 +29,6 @@ REQUIRED_EVENTS = {
     "word",
     "sentence_id",
     "position_in_sentence",
-    "onset_s",
-    "duration_s",
 }
 
 
@@ -122,9 +120,15 @@ def write_dataset(
         temporary = Path(stream.name)
         try:
             writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
-            writer.writerow(FIELDS)
+            additional = tuple(backend_metadata.get("additional_measures", ()))
+            writer.writerow((*FIELDS, *additional))
             for event in events:
                 result = keyed[event]
+                derived = tuple(result.measures.get(name, 0.0) for name in additional)
+                if not all(map(math.isfinite, derived)):
+                    raise ValueError(
+                        f"invalid parser measure for {(event.run_id, event.word_id)}"
+                    )
                 if not all(
                     math.isfinite(count) and count >= 0
                     for count in (result.merge, result.move)
@@ -140,6 +144,7 @@ def write_dataset(
                         result.move,
                         int(result.failed),
                         int(result.truncated),
+                        *derived,
                     )
                 )
             stream.close()
