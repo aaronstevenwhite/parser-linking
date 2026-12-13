@@ -1,8 +1,8 @@
 # Clocks and timed observations
 
-A point event has one time, a held value has a half-open interval, and a sample has one acquisition time. The support index distinguishes these cases. Use a left hold to interpret samples as interval values, giving the final sample a separate end time.
+A word onset and a sample can have the same numerical time. We give them different support indices because an onset determines where to place an impulse, whereas a sample gives the value measured at that time. A sample can also specify a held value up to the next sample. For the final sample, the caller specifies where the interval ends.
 
-A clock names a run and a unit. An affine calibration converts the times after checking the source identity. The mark keeps its occurrence and evidence cut, which a study can use to select the reports available at an observation.
+An affine calibration applies to streams from the named source clock and run. For instance, the conversion from a presentation clock in milliseconds to a recording clock in seconds may include an offset, even when both clocks refer to the same trial. The timestamp changes under this conversion, while the occurrence identifier and its position in the parser's input stay attached to the observation.
 
 ```qvr
 import std.data as D
@@ -177,7 +177,13 @@ define next_time[A : Type](more : D.List[Timed[A](Sampled)], end : Real) : Real 
             return end
         D.Cons(Sample(at, _), _) =>
             return at
+```
 
+## Tests
+
+Two samples at 0.25 and 0.5 seconds specify adjacent intervals once we set the end time to one second. An end coinciding with the last sample would yield a zero-length interval. The second test converts 500 ms to 0.75 s using a 0.25 s offset and checks that the same conversion refuses a clock from another run.
+
+```qvr
 define hold_checks() : Bool !{} =
     let clock : Clock = {run = "run", name = "eeg", unit = "s"}
     let mark : Mark[Real] = {occurrence = "onset", available = 1, value = 4.0}

@@ -1,4 +1,4 @@
-"""Fit the native QVR parser and readout to three synthetic recordings."""
+"""Estimate parse probabilities and response weights from three synthetic trials."""
 
 from pathlib import Path
 

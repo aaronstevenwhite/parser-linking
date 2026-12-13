@@ -1,6 +1,10 @@
 # Prefix recognition in a minimalist grammar
 
-At each cut the adapter asks whether the available word sequence forms a complete expression of the start category. It runs the recognizer on that sequence and retains its distinction between rejection and unsupported input. The result is an observation of the prefix presented to the recognizer.
+At each cut we ask whether the words received so far form a complete
+expression of the start category. The state stores the words in reverse
+order as they arrive. The adapter restores their order and runs
+`mg.recognizer` on that prefix, recording its verdict for the occurrence
+that triggered the call.
 
 ```qvr
 import mg.chains as G
@@ -30,7 +34,16 @@ define recognize(grammar : Grammar, view : M.View[D.List[String], M.Prefix](M.St
     let M.AtPrefix(reversed) = current
     let tokens <- D.reverse[String](reversed)
     R.recognize(grammar.rules, grammar.lexicon, grammar.start, tokens)
+```
 
+## Tests
+
+The verb *sees* requires an expression of category `d`, and *Jo* has that
+category. At cut 1 the recognizer rejects *sees*, both when the next word
+will be *Jo* and when it will be *different*. The full prefix *sees Jo*
+is accepted at cut 2.
+
+```qvr
 define fixture(suffix : String) : D.List[O.Report[R.Recognition](M.Prefix)] !{} =
     let rules <- G.standard()
     let verb = T.Item("sees", G.Sel(G.ByStatus, G.Separate, "d", G.Cat("v", G.End)))

@@ -1,6 +1,13 @@
-# Observing the branching structure of a proof
+# Branching structure of a proof
 
-Erasing node labels and input locations from a projected proof leaves an ordered tree of its inferences, preserving leaf formation, branch formation, and child order. Relabeling lexical items preserves the result, while contracting a unary inference generally changes it. Thus the same observation applies to proofs with and without surface positions on their leaves.
+`shape` records an ordered tree of inference steps from a completed proof. The
+fold replaces each lexical occurrence with `Leaf` and each inference with
+`Inference` applied to the shapes of its children. Thus, relabeling lexical
+items preserves the shape, and a unary inference contributes a node with one
+child.
+
+Use `replay` to mark such a tree as evidence from the completed analysis before
+applying the expression.
 
 ```qvr
 import grammar.derivation as V

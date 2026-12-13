@@ -1,6 +1,10 @@
 # Parser observations
 
-`parser_observers` interprets completed proof trees and runs observations over successive states of an incremental parser. The latter observations retain the cut at which each report becomes available.
+To relate a parser transition to a reading time, we need to know which input
+occurrence triggered the transition and how much input the parser had consumed
+when it reported the result. `parser_observers` records both for prefix
+observations. It also provides observations of completed proofs for analyses
+that use the full input.
 
 ## Add to a QVR project
 
@@ -14,10 +18,17 @@ qvr add @aaronstevenwhite.io/parser_observers@0.1.0
 
 ## Observing a parse
 
-Use [proof replay](parser_observers.qvr.md) to apply a common observation to trees produced by different grammars. Use [prefix runs](parser_observers/runs.qvr.md) when the measure depends on changes to a parser state as new evidence arrives. Each parser defines its transition and the operations its observations can read.
+For a prefix run, provide the parser's initial state, the transition for one
+input occurrence, and an observation of the states on either side of that
+transition. `scan` wraps each result in a `PrefixReport`.
+[Prefix runs](parser_observers/runs.qvr.md)
+
+For a completed proof, we can compare the branching structure of trees from
+different grammars by erasing lexical occurrences and inference labels
+while preserving the order of the children. [Proof replay](parser_observers.qvr.md)
 
 ## Run the examples and tests
 
-The package's examples and tests are part of its literate modules. Run
-`python .github/qvr-ci.py source` from the workspace root to check them
-against the reviewed dependency commits.
+The Tests section of the prefix-run module describes a check for dependence on
+the unobserved suffix. Run `python .github/qvr-ci.py source` from the workspace
+root to run the tests with the workspace's pinned dependencies.

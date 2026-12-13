@@ -1,22 +1,28 @@
 # Parser linking
 
-A parser can resolve one dependency at a word while keeping others active across several words. The packages in this workspace define observations of those states and relate them to reading durations, fixation choices, and neural recordings.
+Suppose a parser combines two expressions at *saw* and holds a dependency open until *them*. A duration model can use the count available at the word being read. A model of sampled neural activity can ask whether the same count predicts activity during the interval that follows the word's onset. In both cases, we need to specify the state that the count is read from, when that state was available, and how its value enters the likelihood.
 
-| Package | Responsibility |
+The four QVR packages follow those steps. The table lists the input to each package and the result that it passes to the next part of the analysis.
+
+| Package | Input and result |
 | --- | --- |
-| [`state_measures`](packages/state_measures/qvr.toml) | Typed observations, learnable coefficients, semiring aggregation, and weighted moments |
-| [`parser_observers`](packages/parser_observers/qvr.toml) | Prefix scans and completed-proof views with explicit evidence horizons |
-| [`timecourse`](packages/timecourse/qvr.toml) | Clocks, evidence cuts, marked events and intervals, sampled streams, and Layers alignment |
-| [`response_models`](packages/response_models/qvr.toml) | Reading and fixation likelihoods, neural encoding, and mixtures over coherent parser trajectories |
+| [`state_measures`](packages/state_measures/README.md) | A parser view and a parameterized expression yield a measure or a semiring aggregate. |
+| [`parser_observers`](packages/parser_observers/README.md) | A parser run yields reports indexed by the input available at each step. |
+| [`timecourse`](packages/timecourse/README.md) | A report and its alignment yield events and intervals on the recording clock. |
+| [`response_models`](packages/response_models/README.md) | Timed predictors yield observation means and likelihoods for behavior and sampled signals. |
 
-Each member has its own package version. The workspace release records which member versions belong together. Install a published member by its publisher-qualified name, for instance `qvr add @aaronstevenwhite.io/timecourse@0.1.0`.
+## Fit a recording
 
-Before the first release, run the source checks in a Python 3.14 environment with Quivers and its `layers` extra installed.
+The [worked recordings](examples/recordings/README.md) begin with public self-paced reading, eye-tracking, EEG, MEG, and fMRI data. Each example imports the relevant words and observations into a local Layers repository, obtains predictors from a trained parser, and fits a likelihood to the observations in the first part of a recording. The fit reports predictions and log densities for the remainder.
+
+Two shorter examples isolate operations that are hard to inspect in a full recording. [The native QVR program](examples/parse_timecourse.qvr.md) estimates a distribution over parses and two reading weights jointly from simulated observations. [The proof examples](examples/proof_ports/proof_ports.qvr.md) apply the same readout to derivations in Minimalist Grammar (MG), Type-Logical Grammar (TLG), and Combinatory Categorial Grammar (CCG).
+
+## Install and test
+
+Each member has its own version. After publication, install a member from the directory containing your project's `qvr.toml`, for instance with `qvr add @aaronstevenwhite.io/timecourse@0.1.0`. To test the source before publication, install Quivers with its `layers` extra in a Python 3.14 environment and run the workspace check.
 
 ```sh
 python .github/qvr-ci.py source
 ```
 
-Each directory under `packages/` has its own manifest, README, changelog, and literate modules. The root manifest names the release members, and `examples/` holds studies that import several members. The source checks use a temporary copy of the workspace and the reviewed grammar source commits. The release manifests use publisher-qualified dependencies. See [the release workflow](RELEASING.md) for the steps that test the source and publish the workspace.
-
-[The native QVR example](examples/parse_timecourse.qvr.md) places the parser, structural readout, alignment, and response likelihood in the same probabilistic model. Its [fit driver](examples/fit_parse_timecourse.py) checks both parser and measure gradients on synthetic data. [The adapter examples](examples/proof_ports/proof_ports.qvr.md) exercise checked MG, TLG, and CCG proof views. The MG prefix example reruns recognition on the available input at each cut.
+The check builds a temporary copy against the grammar source revisions in `.github/qvr-ci.toml`. [The release instructions](RELEASING.md) describe how the publisher records the member versions and verifies them from a fresh consumer project.

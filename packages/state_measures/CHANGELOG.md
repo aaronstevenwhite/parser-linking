@@ -2,4 +2,6 @@
 
 ## 0.1.0
 
-- Compose typed expressions, check an attachment preference under renaming, and specialize weighted observations to a semiring.
+- Define observations of single states and adjacent states, compose and inspect
+  typed expressions, and aggregate weighted alternatives with a semiring.
+- Interpret an attachment preference under renaming of the candidate sites.

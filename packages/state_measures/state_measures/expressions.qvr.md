@@ -1,6 +1,12 @@
-# Expressions over user-defined observations
+# Expressions over observations
 
-An atom names a pure computation whose input and result can be any QVR types. These computations are the generating arrows. Composition hides the intermediate type inside the term, and pairing with a combining operation hides the types of both intermediate results. Use the atom names to inspect which operations a term uses. The code implementing each atom determines its interpretation.
+An `Atom` pairs a name with a pure function. In `Compose`, an intermediate type
+links the first expression's result to the second expression's input.
+`Combine` applies two expressions to the same input and passes their results
+to a function.
+
+`run` evaluates the expression. `operations` records the names of the operations
+in evaluation order, including names that occur more than once.
 
 ```qvr
 import std.data as D
@@ -49,7 +55,12 @@ export define pair[A : Type, L : Type, R : Type](left : Expr[A, L], right : Expr
     return Combine(left, right, "pair", together)
 ```
 
-Here the primitive returns a set of eligible referents encoded as a finite list with unique entries. Asking whether a particular referent is eligible is a separate term. The product retains the original list for another consumer.
+## Tests
+
+Suppose a parser state lists *object* and *subject* as candidate referents. We
+read that list and check whether it contains *subject*. The test checks the
+returned list and Boolean together, then checks that the operation list contains
+both uses of `eligible`, one for each component of the pair.
 
 ```qvr
 record Binding {candidates : D.List[String]}

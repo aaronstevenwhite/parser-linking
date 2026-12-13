@@ -1,4 +1,4 @@
-"""Run with Python in an environment with Quivers 0.88.0."""
+"""Fit a response from expected rule counts, then reweight the same chart."""
 
 import math
 

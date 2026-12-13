@@ -1,6 +1,9 @@
 # Composing observations with effects
 
-Sequential composition runs each computation once and passes the first result to the second. The first combinator works on computations with the same effect row. The second applies a pure operation to an effectful result.
+An observation can request the choice of analysis while it runs. `sequence`
+passes the first result to a second computation that can make another request
+in the same effect row. `map_result` applies a pure function to the result of the
+first computation, leaving the requests made by that computation as they are.
 
 ```qvr
 export define sequence[A : Type, M : Type, B : Type](
@@ -16,7 +19,14 @@ export define map_result[A : Type, M : Type, B : Type](
     project(result)
 ```
 
-A parser with two retained analyses issues a request for the analysis used by the current prediction. The marginalization handler enumerates values 0 and 1 with equal weight. The replay handler returns one recorded value on the first request and another on subsequent requests. Squaring a single report gives the second moment, while multiplying two independent reports gives the product of their means.
+## Tests
+
+### Replay
+
+The replay handler returns 1.0 on the first request and 0.0 on each subsequent
+request. Squaring the result of one request gives 1.0. Multiplying the results
+of two requests gives 0.0, so the test detects whether composition repeats the
+request.
 
 ```qvr
 effect Branch
@@ -61,7 +71,12 @@ test "open-row composition preserves one or two requests in replay" =
     expect replay_fresh() == 0.0 exactly
 ```
 
-Exact enumeration copies each remaining computation so it can evaluate both choices. Statically named calls below leave only ordinary values in the continuation. The higher-order combinators above carry a function value that the current QVR runtime cannot copy in this context.
+### Marginalization
+
+When the two choices have equal probability, two uses of one result give a
+second moment of 0.5. Two independent requests give a product of means of 0.25.
+The tests call the operations directly, so the continuations contain ordinary
+values that QVR can copy when the handler resumes each request twice.
 
 ```qvr
 define marginal_shared() : Real !{} =

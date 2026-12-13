@@ -1,6 +1,10 @@
-# Using one MG report in several response models
+# Modeling responses to a recognized prefix
 
-The recognizer accepts the second prefix of *sees Jo*. We weight that report, anchor it to the presentation of *Jo*, and use the resulting event in duration, fixation, sensor, and BOLD predictions. The two neural encodings use different response kernels and acquisition times.
+We retain the report for *Jo* in *sees Jo*, where the recognizer first accepts
+the available prefix. The event inherits the report's occurrence and
+availability indices, and its amplitude is the weight we pass to `drivers`.
+We place it on the trial clock at the onset of *Jo*, one second into the
+trial.
 
 ```qvr
 import mg.chains as G
@@ -40,7 +44,20 @@ define drivers(weight : Real, clock : TC.Clock) : D.Result[TC.Problem, TC.Stream
     let marks <- accepted(reports, weight)
     let anchors : D.List[A.Anchor] = D.Cons({occurrence = "object", time = 1.0, share = 1.0}, D.Nil)
     A.place[Real](clock, marks, anchors)
+```
 
+## Tests
+
+The event has weight 2. The triangular kernel gives amplitude 0 at 0.5
+seconds and amplitude 2 at 1.25 seconds. The double-gamma kernel also gives
+0 before the event and a positive response at 6 seconds.
+
+The test uses the fast response to construct likelihoods for a reading time,
+a fixation, and an electrode reading. It also maps two source amplitudes to
+two sensors. Mixing the two sources in the first sensor raises its predicted
+amplitude above that of the first source alone.
+
+```qvr
 define modality_checks() : Bool !{} =
     let clock : TC.Clock = {run = "trial", name = "elapsed", unit = "s"}
     let aligned <- drivers(2.0, clock)

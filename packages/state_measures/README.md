@@ -1,6 +1,9 @@
 # Measures of parser states
 
-`state_measures` defines typed observations of states and transitions. We can use the same expression with different parser representations when their adapters expose the operations the expression uses.
+Two parsers may differ in how they represent pending dependencies. One may
+store their count, and another may store the dependencies themselves. A measure
+that reads the count can use either representation once the second parser's
+adapter projects the dependencies to their count.
 
 ## Add to a QVR project
 
@@ -14,10 +17,22 @@ qvr add @aaronstevenwhite.io/state_measures@0.1.0
 
 ## Defining a measure
 
-Use [the indexed views](state_measures.qvr.md) to distinguish one state from a transition and prefix evidence from replay. [Expressions](state_measures/expressions.qvr.md) compose observations with arbitrary QVR input and result types. [Weighting](state_measures/weighted.qvr.md) gives the coefficients and aggregation algebra separately. The [attachment example](state_measures/attachment.qvr.md) checks that renaming sites commutes with asking which site an analysis prefers.
+A measure can read one state or compare successive states. Both inputs
+carry a horizon that distinguishes evidence available at a prefix from evidence
+obtained by replaying a completed analysis. [State and transition views](state_measures.qvr.md)
+
+An expression can return a number or another QVR value, such as a list of
+candidate referents. The attachment example asks whether choosing a site commutes
+with renaming the candidates, so its output type is an attachment site.
+[Expressions](state_measures/expressions.qvr.md) · [Attachment preference](state_measures/attachment.qvr.md)
+
+An inference program can vary an observation's coefficients, and it can use a
+semiring to aggregate over alternative analyses. Effect handlers distinguish
+two observations sharing an analysis from observations drawing separate
+analyses. [Weights and semirings](state_measures/weighted.qvr.md) · [Effects](state_measures/effects.qvr.md)
 
 ## Run the examples and tests
 
-The package's examples and tests are part of its literate modules. Run
-`python .github/qvr-ci.py source` from the workspace root to check them
-against the reviewed dependency commits.
+Each literate module with tests explains its fixtures in a Tests section.
+Run `python .github/qvr-ci.py source` from the workspace root to run the tests
+with the workspace's pinned dependencies.

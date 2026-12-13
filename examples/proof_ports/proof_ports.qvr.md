@@ -1,6 +1,11 @@
-# One expression on three checked proofs
+# Observing checked proofs from three grammars
 
-The three tests ask for the ordered branching structure of a derivation. The MG derivation merges a selector and an argument. The CCG derivation uses application. The TLG certificate uses division left with two identity premises. All three have the same branching structure on this example. The observation forgets the distinctions among lexical occurrences, identity judgments, and rule instances that distinguish the original proofs.
+A Minimalist Grammar (MG) derivation, a Combinatory Categorial Grammar (CCG)
+derivation, and a type-logical grammar (TLG) proof have different criteria for
+well-formedness. Each adapter uses the originating formalism's checker and
+returns a replay view of the ordered tree on success. This gives
+`parser_observers.shape` a uniform input while retaining the formalism's type
+for the labels.
 
 ```qvr
 import std.data as D
@@ -50,7 +55,17 @@ export define type_logical_view(
             return D.Ok(view)
         D.Err(issue) =>
             return D.Err(issue)
+```
 
+## Tests
+
+The fixtures use MG selection in *sees Jo*, CCG application of an expression
+of category `A/B` to one of category `B`, and TLG division left with two
+identity premises. For each accepted proof, we expect the shape to have one
+inference node with two leaf children. The three assertions require the
+formalism's checker to accept each proof before comparing its shape.
+
+```qvr
 define binary_proof[A : Type](proof : P.ReplayView[A]) : Bool !{} =
     let measure <- P.shape[A]()
     let observed <- E.run[P.ReplayView[A], P.Shape](measure, proof)

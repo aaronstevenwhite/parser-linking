@@ -1,6 +1,6 @@
 # Allocating events to times
 
-One stimulus occurrence may correspond to several acquisition times, for instance when a source token spans two target regions. An allocation gives each match a share of the event mass. The shares for a mark must sum to one. A mark without a match returns a missing-anchor diagnostic.
+A token-level measure can have more than one anchor. For instance, a tokenizer may represent one presented word as two tokens with distinct onsets. An allocation places a share of the measure at each onset, with the shares constrained to sum to one for each occurrence. When no anchor is present, `place` identifies the occurrence whose time the caller still needs to establish.
 
 ```qvr
 import std.data as D
@@ -68,7 +68,13 @@ export define amplitudes(source : T.Stream[Allocated[Real], T.Point]) : T.Stream
 where
     define apply_share(a : Allocated[Real]) : Real !{} =
         return a.share * a.value
+```
 
+## Tests
+
+We divide a measure with value eight between two anchors with shares one quarter and three quarters. The resulting impulses have amplitudes two and six, and both retain the evidence cut from the original measure.
+
+```qvr
 define splits_mass() : Bool !{} =
     let clock : T.Clock = {run = "1", name = "equipment", unit = "s"}
     let marks = D.Cons({occurrence = "a", available = 3, value = 8.0}, D.Nil)

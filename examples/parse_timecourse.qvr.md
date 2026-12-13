@@ -1,6 +1,9 @@
-# Fitting a parser and its observation weights
+# Estimating attachment and completion weights
 
-The grammar derives two bracketings of *we saw them*. The response program estimates their relative probability and two coefficients, one for an attachment event and one for completion. Each trial has a single latent derivation, so its samples enter the same component likelihood. The forward program uses the same proof interpretation to simulate recordings at given parameter values.
+The toy grammar assigns two bracketings to *we saw them*. The first combines
+*we* and *saw* at the second word. The second combines *saw* and *them* at the
+third. Both proofs finish at the third word, so a response there can reflect
+both attachment and completion.
 
 ```qvr
 import std.semiring as SR
@@ -26,7 +29,22 @@ deduction Attachment[S = SR.LogProb] : Word -> Word [start=S, normalize=lhs]
         "we" : X = lex
         "saw" : Y = lex
         "them" : Z = lex
+```
 
+## From proofs to response means
+
+`structural_events` records the number of attachments at words two and three
+and the number of completions at word three. We multiply the two attachment
+counts by the same coefficient and give completion its own coefficient. The
+resulting amplitudes scale the response to each word onset.
+
+`proof_responses` computes a separate vector of response means for each
+bracketing, with one entry per acquisition time. For the early bracketing,
+the onset of word two contributes an attachment response and the onset of word
+three contributes a completion response. For the late bracketing, both
+amplitudes contribute at word three.
+
+```qvr
 # Attachment counts at words 2 and 3, and a completion count at word 3.
 interpret structural_events : Attachment -> Real[Fin 3]
     axiom span = no_events
@@ -88,7 +106,16 @@ define proof_responses(
     let late <- response_mean(readings.late, weights, anchors, times)
     let law <- response_law(early, late, readings.probabilities)
     return law
+```
 
+## Trial likelihood and simulation
+
+The parse probabilities weight the two Gaussian components of the trial
+likelihood. Because `path` is indexed by trial, all acquisition times from
+one trial use the same latent bracketing. `simulate_response` draws a proof
+index per trial and samples a recording at the given parameters.
+
+```qvr
 program parse_response(
     sentence : String[Fin Word], anchors : Real[Fin Anchor], times : Real[Fin Tick],
     recording : Real[Fin Trial, Fin Tick], noise : Real[Fin Tick, Fin Tick],
@@ -121,3 +148,12 @@ program simulate_response(
 export parse_response
 export simulate_response
 ```
+
+## Tests
+
+The Python driver constructs three synthetic trials, two from the early
+bracketing and one from the late bracketing, using attachment and completion
+weights of 1.2 and 0.7. It compares the QVR log joint and its gradients with a
+direct calculation of the mixture before fitting the parameters. It then checks
+the fitted coefficients, the fitted probabilities of about 2/3 and 1/3, and
+the shape and finiteness of a simulated recording. [Python driver](fit_parse_timecourse.py)

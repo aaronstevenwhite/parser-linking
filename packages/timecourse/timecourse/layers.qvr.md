@@ -1,6 +1,6 @@
 # Aligning Layers tokens
 
-A checked Layers alignment provides the target positions for one source token. The caller provides one acquisition time per target position. This module divides the mass equally among the matched positions and returns the alignment URI and target token space with the anchors, preserving the provenance of the projection.
+The parser and the recording can use different tokenizations of the same text. We use a Layers correspondence to identify which recording token indices align to each parser token, and a separate table to associate those indices with acquisition times. When several distinct times match one token, each takes an equal share of its amplitude. The resulting alignment retains the reference to the correspondence used to derive it.
 
 ```qvr
 import std.data as D
@@ -74,7 +74,13 @@ define matches_at(times : D.List[Int * Real], index : Int, found : D.List[Real])
                 matches_at(rest, index, D.Cons(at, found))
             else
                 matches_at(rest, index, found)
+```
 
+## Tests
+
+One source token corresponds to two target indices. We check the contribution at each time and repeat the projection with one target time missing. The latter case must identify the source token whose projection could not be completed.
+
+```qvr
 define projects_layer() : Bool !{} =
     let source : L.TokenSpace = {snapshot = "fixture", record_id = "text", tokenization = "source", expression = "text", size = 1}
     let target : L.TokenSpace = {snapshot = "fixture", record_id = "recording", tokenization = "target", expression = "audio", size = 2}

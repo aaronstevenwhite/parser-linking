@@ -1,6 +1,6 @@
 # Releasing the workspace
 
-The repository root holds the workspace manifest and the shared release workflow. Each member under `packages/` has its own `qvr.toml`, README, changelog, and source tree. The studies under `examples/` use these members from the same checkout.
+The first workspace release associates four independently versioned packages with one Git commit. We use the root workspace manifest to select the members and each member's `qvr.toml` to identify the version to register.
 
 ## Check the source
 

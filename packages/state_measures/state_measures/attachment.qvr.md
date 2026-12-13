@@ -1,6 +1,13 @@
-# Transporting an attachment preference
+# Renaming attachment sites
 
-Suppose an analysis distinguishes two possible attachment sites. Renaming the sites in the analysis and then asking which site it prefers should give the same answer as reading the preference first and renaming its result. This is a constraint even on a categorical response with no numerical scale.
+Suppose that an analysis prefers attachment at site A. If we exchange the names
+of sites A and B, the same preference should be expressed as a preference for
+site B. The equation `equivariant` states this requirement on the operation
+`prefer`, whose result is an attachment site.
+
+The theory `Ranked` gives the corresponding operations on an agenda. Its
+`first_candidate` operation plays the role of `prefer`, and the view
+`ranking_preference` maps the two renaming operations to their counterparts.
 
 ```qvr
 export theory Preference
@@ -31,7 +38,16 @@ view ranking_preference : Preference -> Ranked
     relabel => rename_agenda
     exchange => rename_candidate
     prefer => first_candidate
+```
 
+## A finite agenda
+
+The agenda has four states, distinguished by the first candidate and whether
+the cache is warm. Swapping the candidates changes which site comes first and
+preserves the state of the cache. `CachePreference` interprets the preference
+theory by taking the reduct of this model along `ranking_preference`.
+
+```qvr
 family Queue : Type
     constructor ACold : Queue
     constructor AWarm : Queue
@@ -77,7 +93,12 @@ model CacheAgenda of Ranked
 model CachePreference = reduct CacheAgenda along ranking_preference
 ```
 
-The following indexed family makes expressions over these operations into values. Its indices check the input and result of every substitution. An expression can return a pair of sites and can itself be the input to an interpreter. The finite model above checks that two syntactically distinct expressions return the same preference at every state in its carrier.
+## Expressions for the two orders of operation
+
+The indices of `Arrow` give the input and output sorts of each expression. For
+instance, an expression can rename an agenda and then read its preferred site,
+or it can read the site and then rename that site. `Pair` evaluates both
+expressions on the same agenda so that we can compare the two results.
 
 ```qvr
 index Sort = AState | ASite | Together(Sort, Sort)
@@ -130,7 +151,15 @@ define evaluate[a : Sort, b : Sort](term : Arrow(a, b)) : Hom[a, b] !{} =
             let f <- evaluate[i, j](left)
             let g <- evaluate[i, k](right)
             return x -> Both(f(x), g(x))
+```
 
+## Tests
+
+The test compares the two expressions on all four agendas. Each site comes
+first in both a warm agenda and a cold one, so an interpreter that renames
+only the cold agendas fails the test.
+
+```qvr
 define compare(q : Queue) : Bool !{} =
     let term = Pair(Then(RenameState, ReadPreference), Then(ReadPreference, RenameSite))
     let f <- evaluate[AState, Together(ASite, ASite)](term)

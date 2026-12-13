@@ -1,8 +1,8 @@
 # Kernels and observation times
 
-A point event contributes its amplitude times the kernel at the corresponding lag. A held load contributes the integral of the kernel over its interval, calculated by subtracting its primitive at the two lag boundaries. Use the same list of acquisition times for both contributions when they enter one response model.
+To predict the value at an acquisition time, we evaluate the kernel at the elapsed time since each word onset and weight that value by the onset's amplitude. A measure held over an interval contributes at every point during that interval. We compute that contribution from the difference between two values of the kernel's antiderivative.
 
-The module provides a triangular kernel and a double-gamma hemodynamic response in seconds. A linear projection maps a vector of source values to channels at a particular time.
+The triangular kernel has finite support. The double-gamma hemodynamic response function (HRF) defines the lag in seconds and includes an undershoot. When a model predicts activity at several sources, a projection matrix specifies which linear combination of their values enters each observed channel.
 
 ```qvr
 import response_models as R
@@ -118,7 +118,13 @@ export define project[sources : Nat, channels : Nat](
     weights : Real[Fin channels, Fin sources], signal : Real[Fin sources],
 ) : Real[Fin channels] !{} =
     return map(weights, row -> fold(row * signal, 0.0, sum -> entry -> sum + entry))
+```
 
+## Tests
+
+We compare the contribution of one impulse with that of one interval at three observation times. The remaining tests check a two-source projection with known coefficients and evaluate the HRF before the event, near the positive peak, and during the undershoot.
+
+```qvr
 define box_integral(lag : Real) : Real !{} =
     return min(1.0, max(0.0, lag))
 

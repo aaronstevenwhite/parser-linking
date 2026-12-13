@@ -1,10 +1,10 @@
 # Behavioral and neural response models
 
-`response_models` associates timed predictors with distributions over reading durations, fixation choices, and sampled signals. A study can use the same parser report in several likelihoods by defining how each experiment observes it.
+The predictor available when a reader sees a word can enter a duration likelihood at that word. When the response is a neural recording, we may instead want the word to contribute to several later samples. In that case, we specify the contribution at each lag before evaluating the likelihood of the signal.
 
 ## Add to a QVR project
 
-Install Quivers with the `layers` extra using Python 3.14 or later. Run
+Install Quivers with its `layers` extra using Python 3.14 or later. Run
 `qvr add` from the directory containing your project's `qvr.toml`.
 
 ```sh
@@ -12,12 +12,10 @@ python -m pip install 'quivers[layers]>=0.88'
 qvr add @aaronstevenwhite.io/response_models@0.1.0
 ```
 
-## Predicting an observation
+## Predict the recording
 
-Use [the encoding operations](response_models/encoding.qvr.md) to apply a kernel at acquisition times or mix source values into observation channels. [The likelihoods](response_models/likelihood.qvr.md) score durations, fixation choices, and Gaussian recordings. A finite mixture can combine the likelihoods for competing parser trajectories after scoring each complete recording.
+Use the [encoding operations](response_models/encoding.qvr.md) to evaluate a kernel at the acquisition times and to map source values to recording channels. The [likelihoods](response_models/likelihood.qvr.md) handle reading durations, fixation choices, and Gaussian series. If there are several possible parses of the same stimulus, each parse can give a separate likelihood for the complete series, which we then weight by its probability.
 
 ## Run the examples and tests
 
-The package's examples and tests are part of its literate modules. Run
-`python .github/qvr-ci.py source` from the workspace root to check them
-against the reviewed dependency commits.
+Run `python .github/qvr-ci.py source` from the workspace root. The *Tests* sections of the literate modules state the expected values for the kernels, censored durations, and other cases that distinguish the likelihoods.

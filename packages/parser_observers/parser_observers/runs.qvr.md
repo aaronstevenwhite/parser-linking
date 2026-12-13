@@ -1,8 +1,13 @@
-# Observing a prefix run
+# Observations of successive prefixes
 
-A prefix observer receives the states immediately before and after each input. The report names the occurrence that triggered the transition and the evidence cut at which its value became available. The adapter defines the initial state and the transition on one input.
+The adapter provides an initial state and a step that consumes one input
+occurrence. At each occurrence, `scan` applies the observation to the states
+immediately before and after that step. Its report includes the occurrence
+identifier and the number of inputs consumed by the time the value becomes
+available.
 
-An observer may return a list when a single transition emits several events. The test varies the second input and checks that the report at the first cut stays the same.
+An observation that emits several events at one occurrence can return a list.
+The report then carries the list as its value.
 
 ```qvr
 import std.data as D
@@ -48,7 +53,16 @@ define run[S : Type, I : Type, P : Type, A : Type](
             let value <- W.evaluate[P, M.View[S, M.Prefix](M.Step), A](read, parameters, view)
             let remaining <- run[S, I, P, A](next, step, read, parameters, cut + 1, rest)
             return D.Cons(PrefixReport({occurrence = input.occurrence, available = cut, value = value}), remaining)
+```
 
+## Tests
+
+The test uses an accumulator as the parser state and asks for twice the change
+at each transition. The first input is 3 in both runs. After consuming it, the
+first report has occurrence identifier `first`, availability 1, and value 6.
+Changing the second input from 4 to −9 leaves that first value the same.
+
+```qvr
 define scaled_change(scale : Int, view : M.View[Int, M.Prefix](M.Step)) : Int !{} =
     let M.Adjacent(before, after) = view
     let M.AtPrefix(old) = before

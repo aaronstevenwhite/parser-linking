@@ -1,8 +1,8 @@
-# Scoring responses
+# Likelihoods for behavioral and neural responses
 
-A reading duration can be observed, right-censored, or missing. A fixation adds a choice among positions offered by the study. A Gaussian series can have independent residuals or an autoregressive residual of order one. Under the latter model, a missing row advances the residual process and increases uncertainty about the next observed value.
+In a duration task, the trial may end while the participant is still reading. The likelihood of such a trial is the probability that its duration exceeds the deadline. A fixation outcome uses a categorical likelihood whose support comes from the positions offered on that trial. For a regularly sampled recording, we can model residual correlation using an autoregression of order one. If a sample is absent, we propagate the residual distribution through its time step.
 
-For an ambiguous stimulus, score each complete recording under each parse before summing over parses. This keeps all observations in the recording attached to one hypothesized trajectory.
+When the parser has several analyses of a stimulus, each analysis specifies an entire recording's conditional likelihood. We weight those likelihoods by the corresponding analysis probabilities, so a single analysis accounts for all samples in a given recording.
 
 ```qvr
 import response_models as R
@@ -166,7 +166,13 @@ define log_total(values : D.List[Real], total : Real) : D.Result[R.Problem, Real
                 log_total(rest, sum)
             else
                 return D.Err(R.InvalidParameters)
+```
 
+## Tests
+
+The duration fixture checks the likelihood at a censoring threshold, and the fixation fixture scores a choice from two offered positions. A separate test checks a two-trajectory mixture. In the autoregressive fixture, we compare the score of a series with an unobserved middle sample against a calculation that integrates over it.
+
+```qvr
 define reading_and_gaze() : Bool !{} =
     let reading <- lognormal(AtLeast(1.0), 0.0, 0.4)
     let gaze <- fixation(D.Cons(0.0, D.Cons(0.0, D.Nil)), 1, Missing, 0.0, 0.4)

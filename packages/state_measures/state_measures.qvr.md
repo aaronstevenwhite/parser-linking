@@ -1,6 +1,13 @@
-# Measures on states and updates
+# Measures on states and transitions
 
-A view specifies two properties of the evidence available to a measure. Its horizon distinguishes states constructed from a prefix from those reconstructed by replaying a complete analysis. Its domain distinguishes one state from two adjacent states. To check a prefix adapter, vary the unseen suffix and compare the reports at the common cut.
+To measure the increase in the number of unresolved dependencies at a word, we
+need the states on either side of that word. A count at the same word requires
+one state. `View` represents these two inputs with the `Step` and `Point` indices.
+
+The horizon records when the adapter obtains a state. `AtPrefix` marks a state
+computed from the available prefix, and `AtReplay` marks a state reconstructed
+from a completed analysis. `project` can change how the states are represented
+while preserving their horizon and the number of states in the view.
 
 ```qvr
 export index Horizon = Prefix | Replay
@@ -70,7 +77,15 @@ export define pullback[S : Type, T : Type, A : Type, h : Horizon, d : Domain](
     read(projected)
 ```
 
-The example expresses occupancy in two state representations. One gives the occupied count directly. The other gives the capacity and the number of free slots. Their agreement concerns occupancy alone. For instance, the second representation lacks the identities needed to compute the age of the oldest occupant.
+## Tests
+
+An occupancy count can also be computed from the capacity and the number of free
+slots. The first test calculates the increase from two to four occupied slots
+in two ways, by projecting the transition to counts before taking the difference
+and by projecting each state separately inside the point measure.
+
+In the second test, pairing two reads of a replayed state with four occupied
+slots yields the pair `(4.0, 4.0)`.
 
 ```qvr
 record Slots {capacity : Int, free : Int}

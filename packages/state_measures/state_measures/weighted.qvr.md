@@ -1,8 +1,9 @@
-# Weights and semiring evaluation
+# Parameters and semiring evaluation
 
-A parameterized observation takes its coefficients and its input together, so an inference program can bind coefficients without changing the observation expression. For instance, changing the cost of a pending dependency changes its contribution to the observed load while leaving the parser state fixed.
-
-A sum-product term records choices and ordered sequences of generators. Specialization assigns each generator a value and interprets the two constructors using a semiring. The expectation semiring pairs each weight with a weighted feature, allowing one evaluation to retain both the total weight and the first moment.
+An observation of unresolved dependencies can take a cost as an argument, which
+lets an inference program vary that cost for the same parser state.
+`Parameterized` represents such an observation as an expression on the product
+of its parameters and its ordinary input.
 
 ```qvr
 import std.data as D
@@ -14,7 +15,16 @@ export define evaluate[P : Type, X : Type, A : Type](
     term : Parameterized[P, X, A], parameters : P, input : X,
 ) : A !{} =
     E.run[P * X, A](term, (parameters, input))
+```
 
+## Sum-product expressions
+
+`specialize` interprets each generator in a semiring, adding the weights of
+alternatives and multiplying the weights in a sequence. The expectation
+semiring also accumulates an unnormalized first moment. For an edge with
+weight $w$ and feature value $x$, the two components are $w$ and $wx$.
+
+```qvr
 export family Algebra[K : Type] : Type = {zero : K, one : K, plus : K * K -> K !{}, times : K * K -> K !{}}
 export family Semimodule[K : Type, V : Type] : Type = {zero : V, plus : V * V -> V !{}, scale : K * V -> V !{}}
 
@@ -68,7 +78,16 @@ export define real_weights() : Algebra[Real] !{} =
 
 export define scalar_features() : Semimodule[Real, Real] !{} =
     return {zero = 0.0, plus = D.add_real, scale = D.mul_real}
+```
 
+## Tests
+
+The test gives one alternative two edges of weight 0.5, with feature values 1
+and 2. Its mass is 0.25 and its contribution to the first moment is 0.75.
+The other alternative has mass 0.75 and feature value 4. Summing the two
+alternatives thus gives total mass 1 and first moment 3.75.
+
+```qvr
 define weighted_edges(edge : Real * Real) : Real * Real !{} =
     return (edge[0], edge[0] * edge[1])
 

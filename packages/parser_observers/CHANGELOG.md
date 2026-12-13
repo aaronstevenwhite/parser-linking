@@ -2,4 +2,6 @@
 
 ## 0.1.0
 
-- Construct indexed views of completed proofs and emit occurrence-indexed reports from a parser transition.
+- Extract ordered inference trees from completed proofs and record observations
+  of parser transitions at each input occurrence, with the prefix length at which
+  each result becomes available.
