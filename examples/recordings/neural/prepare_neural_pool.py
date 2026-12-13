@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from import_recordings import (
+from examples.recordings.shared.import_recordings import (
     good_sensor_channels,
     nemar_files,
     nemar_manifest,

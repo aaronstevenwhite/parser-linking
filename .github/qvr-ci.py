@@ -214,7 +214,12 @@ def source(cfg: dict) -> None:
         run("qvr", "lock", "--workspace", cwd=repo)
         run("qvr", "build", "--workspace", "--offline", cwd=repo)
         paths = [repo / path for path, _ in member_manifests(repo).values()]
-        paths.append(packages["proof_ports"])
+        paths.extend(
+            (
+                packages["proof_ports"],
+                repo / "examples" / "recordings" / "neural" / "neural_models.qvr.md",
+            )
+        )
         roots = [arg for path in packages.values() for arg in ("--root", str(path))]
         run("qvr", "test", "--no-cache", *roots, *map(str, paths), cwd=repo)
         for example in ("fit_parse_timecourse.py", "semiring_example.py"):

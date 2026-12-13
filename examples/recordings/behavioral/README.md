@@ -2,14 +2,16 @@
 
 A reader can spend longer on a word because of the current input or because an earlier word still affects processing. We compare models that use parser measures at the current word with models that also use the two preceding words in the same sentence. The comparison holds out both texts and readers, so the fitted coefficients predict responses for readers whose data were unavailable during estimation and on texts whose responses were unavailable during model selection.
 
+Run the commands from the repository root after [setting up the recording examples](../README.md#set-up-the-tools).
+
 ## Prepare the recordings
 
-The Natural Stories example uses all ten items. The Provo example uses all 55 passages. To prepare the data, download the public stimulus and response files into a shared cache and run the importers below. The command checks the source file digests before mapping the data. See [the recording guide](MAPPING.md) for the source releases and units.
+The Natural Stories pool contains 848,875 eligible durations from 180 readers across all ten stories. The Provo pool contains 225,540 first-pass fixation outcomes from 84 readers across all 55 passages, including 125,810 positive gaze durations. The importers below download the public stimulus and response files into a shared cache and check the source digests before mapping the data. See [the recording guide](../MAPPING.md) for the source releases and units.
 
 ```sh
-python examples/recordings/behavior_benchmark.py prepare spr work/recordings/behavior-spr \
+python -m examples.recordings.behavioral.behavior_benchmark prepare spr work/recordings/behavior-spr \
   --cache work/recordings/cache
-python examples/recordings/behavior_benchmark.py prepare eye work/recordings/behavior-eye \
+python -m examples.recordings.behavioral.behavior_benchmark prepare eye work/recordings/behavior-eye \
   --cache work/recordings/cache
 ```
 
@@ -19,31 +21,31 @@ The parser input has one row per word in each text. The response table indexes t
 
 ## Fit and assess
 
-Run the causal FeatureMG parser over the stimulus tables. The model archive and lexicon are described in [the parser guide](PARSERS.md). The public ParsePort backend supports the count-based comparisons.
+Run the causal FeatureMG parser over the stimulus tables. The model archive and lexicon are described in [the parser guide](../PARSERS.md). The public ParsePort backend supports the count-based comparisons.
 
 ```sh
-python examples/recordings/parser_features.py \
+python -m examples.recordings.shared.parser_features \
   work/recordings/behavior-spr work/recordings/behavior-eye \
   --backend trf --checkpoint "$CHECKPOINT" --lexicon "$LEXICON"
-python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-spr \
+python -m examples.recordings.behavioral.behavior_benchmark fit work/recordings/behavior-spr \
   --reader-holdout --output work/recordings/behavior-spr/fit.json
-python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-eye \
+python -m examples.recordings.behavioral.behavior_benchmark fit work/recordings/behavior-eye \
   --output work/recordings/behavior-eye/fit.json
 ```
 
-The baseline uses word length and the flags for unavailable or truncated parser searches. Both the baseline and the parser model estimate reader intercepts with partial pooling. The model choices use the validation texts and validation readers. After selection, each model is refitted on all readers and texts outside the assessment groups. Its predictive distribution integrates over the intercept of an assessment reader. This adds the reader-intercept variance to the residual variance on the log-duration scale. For fixations, we average the probability over a normal reader intercept by nine-node Gauss–Hermite quadrature. QVR evaluates the resulting lognormal density or Bernoulli mass.
+The baseline uses word length and the flags for unavailable or truncated parser searches. Both the baseline and the parser model estimate reader intercepts with partial pooling. The model choices use the validation texts and validation readers. After selection, each model is refitted on all readers and texts outside the assessment groups. Its predictive distribution integrates over the intercept of an assessment reader. This adds the reader-intercept variance to the residual variance on the log-duration scale. For fixations, we average the probability over a normal reader intercept by nine-node Gauss–Hermite quadrature. The QVR scoring program evaluates the resulting lognormal density or Bernoulli mass for each observation. The same program gives the values used to select the model and to score each held-out response. [Behavioral scoring program](behavior_scores.qvr.md)
 
 Natural Stories items 2 and 10 are the assessment texts, and item 9 is used for validation. Provo passages 2, 10, 20, 30, 40, and 50 are the assessment texts. Passages 5, 15, 25, 35, 45, and 55 are used for validation. Reader allocation is defined by the first 64 bits of the SHA-256 digest of the source reader identifier with a corpus-specific prefix, reduced modulo ten. Buckets 0–5 are used for fitting, buckets 6–7 for validation, and buckets 8–9 for assessment. Readers from the first prepared examples are ineligible for the assessment fold.
 
 For a lexical comparison, first generate GPT-2 surprisal from preceding words in the same sentence. `--nested-lexical` adds that predictor, sentence position, and length at the current and two preceding words to both models. `--frequency-archive` also adds SUBTLEX-US log frequency from the original text archive, whose digest is recorded with the results. [SUBTLEX-US word-frequency archive](https://www.ugent.be/pp/experimentele-psychologie/en/research/documents/subtlexus/subtlexus2.zip)
 
 ```sh
-python examples/recordings/word_surprisal.py \
+python -m examples.recordings.shared.word_surprisal \
   work/recordings/behavior-spr work/recordings/behavior-eye
-python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-spr \
+python -m examples.recordings.behavioral.behavior_benchmark fit work/recordings/behavior-spr \
   --nested-lexical --reader-holdout --frequency-archive "$SUBTLEX_ARCHIVE" \
   --output work/recordings/behavior-spr/fit-lexical.json
-python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-eye \
+python -m examples.recordings.behavioral.behavior_benchmark fit work/recordings/behavior-eye \
   --nested-lexical --frequency-archive "$SUBTLEX_ARCHIVE" \
   --output work/recordings/behavior-eye/fit-lexical.json
 ```
@@ -84,3 +86,44 @@ The parser features improve fixation and gaze duration scores relative to the fi
 ## Tests
 
 The benchmark tests construct a local Layers commit and read its response array back through the committed media record. Changing those bytes causes the reader to reject the array. A split test puts one response from a new reader on a training text and one on a new text. Only the latter enters the assessment.
+
+## Single-recording pilots
+
+These commands use the [shared pilot setup](../README.md#obtain-parser-measures-for-the-pilots), including the parser shell function. See [Inspect a pilot fit](../README.md#inspect-a-pilot-fit) for the fields in the output.
+
+### Self-paced reading
+The Natural Stories dataset provides a presentation order and the time between successive word reveals. We use item 1 and select a reader from the prepared runs. The fitter uses the first run by default or the run named by `--run`. Adding the measured intervals yields elapsed presentation times. The duration likelihood uses the positive interval in seconds as the response and links each interval to the word that was visible during it.
+
+```sh
+python -m examples.recordings.shared.import_recordings spr work/recordings/spr --cache work/recordings/cache
+parse_words work/recordings/spr
+python -m examples.recordings.shared.fit_recording work/recordings/spr \
+  --outcome duration --channel reading_time --output work/recordings/spr/fit
+```
+
+[Source data and license](https://github.com/languageMIT/naturalstories)
+
+### Eye tracking
+
+The Provo Corpus provides the word regions and first-pass behavior for a paragraph displayed as a whole. For a selected reader of item 1, we ask whether each region received a first-pass fixation. The same preparation also yields positive gaze durations for regions that were fixated, so we can fit a duration model conditional on fixation. We use text order to split these observations between fitting and evaluation. Fixation timestamps, when present, remain on the observation rows.
+
+```sh
+python -m examples.recordings.shared.import_recordings eye work/recordings/eye --cache work/recordings/cache
+parse_words work/recordings/eye
+python -m examples.recordings.shared.fit_recording work/recordings/eye \
+  --outcome fixation --channel fixated --output work/recordings/eye/fixation
+python -m examples.recordings.shared.fit_recording work/recordings/eye \
+  --outcome duration --channel gaze_duration --output work/recordings/eye/duration
+```
+
+[Source data and license](https://osf.io/sjefs/)
+
+### Pilot results
+
+The table reports fits from the causal feature-based parser, using the default split, channels, and penalty. The last column subtracts the baseline's mean held-out log density from that of the model with Merge and Move counts, in nats per observation. We obtain a lower held-out score with the count predictors in each run.
+
+| Outcome | Training observations | Held-out observations | Difference |
+| --- | ---: | ---: | ---: |
+| Natural Stories reading time | 858 | 215 | −0.00440 |
+| Provo first-pass fixation | 45 | 11 | −0.01925 |
+| Provo gaze duration | 30 | 7 | −0.04324 |

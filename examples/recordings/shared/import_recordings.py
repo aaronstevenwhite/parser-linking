@@ -17,7 +17,7 @@ from tempfile import NamedTemporaryFile
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
-from layers_recordings import Observation, Recording, SignalArray, Word, write_layers
+from examples.recordings.shared.layers_recordings import Observation, Recording, SignalArray, Word, write_layers
 
 
 _NATURAL = (
@@ -47,6 +47,8 @@ _NEMAR = {
         "939ca2c4b352adb9e1916ccf817833eb130340cbc6e4a471bff531edb8fea35c",
     ),
 }
+ALICE_FMRI_RADII = (6, 10)
+ALICE_FMRI_REGIONS = ("LATL", "RATL", "LPTL", "LIPL", "LPreM", "LIFG")
 _END_SENTENCE = re.compile(r"[.!?][\"'’”)]*$")
 
 
@@ -838,6 +840,7 @@ def alice_fmri(
     subject: int | str = 18,
     *,
     all_rois: bool = False,
+    roi_radius: int = 10,
 ) -> list[Recording]:
     events = fetch(
         cache,
@@ -882,13 +885,13 @@ def alice_fmri(
             for name in archive.namelist()
             if (
                 match := re.fullmatch(
-                    r"alice_data_shared/10mm/s(\d+)-timecourses.txt", name
+                    rf"alice_data_shared/{roi_radius}mm/s(\d+)-timecourses.txt", name
                 )
             )
         }
         selected = sorted(roi_files) if subject == "all" else [int(subject)]
         if any(i not in roi_files for i in selected):
-            raise ValueError(f"The Alice 10-mm ROI archive has no subject {subject}.")
+            raise ValueError(f"The Alice {roi_radius}-mm ROI archive has no subject {subject}.")
         return [
             _roi_recording(
                 i,
@@ -896,6 +899,7 @@ def alice_fmri(
                 seconds,
                 words,
                 all_rois=all_rois,
+                roi_radius=roi_radius,
             )
             for i in selected
         ]
@@ -908,11 +912,12 @@ def _roi_recording(
     words: list[Word],
     *,
     all_rois: bool,
+    roi_radius: int,
 ) -> Recording:
     rows = [line.split() for line in table_text.splitlines() if line.strip()]
     if len(rows) != 362 or any(len(row) != 6 for row in rows):
         raise ValueError(
-            f"The 10-mm sub-{subject} ROI table must contain 362 rows and six ROIs."
+            f"The {roi_radius}-mm sub-{subject} ROI table must contain 362 rows and six ROIs."
         )
     amplitudes = [float(row[0]) for row in rows]
     status = "observed" if len(set(amplitudes)) > 1 else "constant"
@@ -920,11 +925,11 @@ def _roi_recording(
     # published ROI table omitted the first ten 2-second volumes.
     observations = []
     signal = None
-    if all_rois:
+    if all_rois or roi_radius != 10:
         from numpy import arange, asarray
 
-        channels = ("LATL", "RATL", "LPTL", "LIPL", "LPreM", "LIFG")
-        values = asarray(rows, dtype=float)
+        channels = ALICE_FMRI_REGIONS if all_rois else ("LATL",)
+        values = asarray(rows, dtype=float)[:, : len(channels)]
         times = 20 + 2 * arange(len(rows), dtype=float)
         keep = times < (seconds if seconds is not None else math.inf)
         signal = SignalArray(
@@ -933,7 +938,7 @@ def _roi_recording(
             channels,
             {
                 "measurement": "BOLD region mean",
-                "region_radius_mm": 10,
+                "region_radius_mm": roi_radius,
                 "region_labels": list(channels),
                 "channel_status": {
                     name: "observed" if len(set(values[:, j])) > 1 else "constant"
@@ -1003,7 +1008,11 @@ def main() -> None:
         "--sample-hz", type=int, default=20, help="output EEG or MEG sample rate"
     )
     parser.add_argument(
-        "--all-rois", action="store_true", help="store all six 10 mm fMRI regions"
+        "--all-rois", action="store_true", help="store all six fMRI regions"
+    )
+    parser.add_argument(
+        "--roi-radius", type=int, choices=ALICE_FMRI_RADII,
+        help="fMRI region radius in millimeters (default: 10)",
     )
     args = parser.parse_args()
     if args.participants < 1 or args.item < 1:
@@ -1040,7 +1049,7 @@ def main() -> None:
         parser.error(
             "Channel selection and sample rate apply to EEG or MEG recordings."
         )
-    if args.all_rois and args.modality != "fmri":
+    if (args.all_rois or args.roi_radius is not None) and args.modality != "fmri":
         parser.error("The ROI option applies only to fMRI recordings.")
     channels = None
     if args.channels is not None:
@@ -1080,6 +1089,7 @@ def main() -> None:
                 args.seconds,
                 args.subject or 18,
                 all_rois=args.all_rois,
+                roi_radius=args.roi_radius or 10,
             )
     commit = write_layers(args.out, recordings)
     for run in recordings:

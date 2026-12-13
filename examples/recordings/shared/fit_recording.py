@@ -12,8 +12,8 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy.special import expit
 
-from layers_recordings import read_layers
-from parser_features import Event, file_hash, parser_word, read_events
+from examples.recordings.shared.layers_recordings import read_layers
+from examples.recordings.shared.parser_features import Event, file_hash, parser_word, read_events
 
 PARSER_MEASURES = ("parser_merge_count", "parser_move_count")
 PARSER_CONTROLS = ("parser_failed", "parser_search_truncated")
@@ -82,9 +82,10 @@ class QVR:
         self.torch = torch
         torch.set_num_threads(1)
         here = Path(__file__).resolve().parent
-        packages = here.parents[1] / "packages"
-        roots = (here, packages / "response_models", packages / "timecourse")
-        self.module = load(here / filename, roots=roots).qiec
+        packages = here.parents[2] / "packages"
+        source = here / filename
+        roots = (source.parent, packages / "response_models", packages / "timecourse")
+        self.module = load(source, roots=roots).qiec
         self.backend = TensorBackend()
 
     def evaluate(self, name, **data):

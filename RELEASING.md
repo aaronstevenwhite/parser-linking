@@ -4,7 +4,7 @@ The first workspace release associates four independently versioned packages wit
 
 ## Check the source
 
-The pull request and main source jobs run on Linux and macOS. Both install the Quivers commit pinned in `.github/quivers-runtime` and check that the CLI exposes the publication and read-back commands. They copy the workspace into a temporary directory and link the packages against the reviewed dependency commits in `.github/qvr-ci.toml`. They build from the resulting locks offline, run the literate tests, and check the synthetic parser fit. The temporary manifests allow the first release to be tested before the workspace members have public package records.
+The pull request and main source jobs run on Linux and macOS. Both install the Quivers commit pinned in `.github/quivers-runtime` and check that the CLI exposes the publication and read-back commands. They copy the workspace into a temporary directory and link the packages against the reviewed dependency commits in `.github/qvr-ci.toml`. They build from the resulting locks offline, run the literate tests, and check the synthetic parser fit. The empirical pool scores come from the separate benchmark commands in the recording examples. The temporary manifests allow the first release to be tested before the workspace members have public package records.
 
 ## Publish a GitHub release
 

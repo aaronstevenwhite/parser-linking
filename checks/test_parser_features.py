@@ -1,17 +1,13 @@
 """Check the parser readout adapters without loading model weights."""
 
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "recordings"
-with patch.object(sys, "path", [str(EXAMPLES), *sys.path]):
-    from mg_backends import Readout, parseport_tree, trf_readout
-    from parser_features import Event, group_sentences, read_events, write_dataset
-    from word_surprisal import score_batch
+from examples.recordings.shared.mg_backends import Readout, parseport_tree, trf_readout
+from examples.recordings.shared.parser_features import Event, group_sentences, read_events, write_dataset
+from examples.recordings.shared.word_surprisal import score_batch
 
 
 class ParserFeaturesTest(unittest.TestCase):

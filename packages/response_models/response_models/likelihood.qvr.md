@@ -4,6 +4,8 @@ In a duration task, the trial may end while the participant is still reading. Th
 
 When the parser has several analyses of a stimulus, each analysis specifies an entire recording's conditional likelihood. We weight those likelihoods by the corresponding analysis probabilities, so a single analysis accounts for all samples in a given recording.
 
+The indexed scoring functions return one score per observation. Pass strictly positive finite durations and a strictly positive finite log-scale standard deviation to `observed_lognormal`, with finite log-duration centers. Pass Boolean outcomes and finite logits to `bernoulli_logit`. The duration score includes the Jacobian for the original measurement scale. The Bernoulli score evaluates the signed softplus with an exponential bounded by one.
+
 ```qvr
 import response_models as R
 import std.data as D
@@ -48,6 +50,21 @@ export define lognormal(
                     return D.Err(R.InvalidObservation)
     else
         return D.Err(R.InvalidParameters)
+
+
+export define observed_lognormal[n : Nat](
+    y : Real[Fin n], center : Real[Fin n], scale : Real,
+) : Real[Fin n] !{} =
+    let log_time = log(y)
+    let z = (log_time - center) / scale
+    return -0.9189385332046727 - log(scale) - 0.5 * z * z - log_time
+
+export define bernoulli_logit[n : Nat](
+    y : Bool[Fin n], center : Real[Fin n],
+) : Real[Fin n] !{} =
+    let signed = select(y, 0.0 - center, center)
+    let positive = select(signed > 0.0, signed, 0.0)
+    return 0.0 - positive - log1p(exp(0.0 - abs(signed)))
 
 export record GaussianRow {mean : Real, value : D.Option[Real]}
 
@@ -172,6 +189,8 @@ define log_total(values : D.List[Real], total : Real) : D.Result[R.Problem, Real
 
 The duration fixture checks the likelihood at a censoring threshold, and the fixation fixture scores a choice from two offered positions. A separate test checks a two-trajectory mixture. In the autoregressive fixture, we compare the score of a series with an unobserved middle sample against a calculation that integrates over it.
 
+The indexed duration fixture uses two measurements at their predicted log-scale centers, so the difference in log density comes from the measurement scale. The indexed Bernoulli fixture includes an even-odds observation and confident predictions on both sides of the observed outcome.
+
 ```qvr
 define reading_and_gaze() : Bool !{} =
     let reading <- lognormal(AtLeast(1.0), 0.0, 0.4)
@@ -204,6 +223,21 @@ define ar_mask() : Bool !{} =
             return abs(value - a - b) < 1e-12
         D.Err(_) =>
             return false
+
+
+define observed_lognormal_example() : Bool !{} =
+    let values <- observed_lognormal[2]([1.0, 2.0], [0.0, 0.6931471805599453], 1.0)
+    return abs(values[0] + 0.9189385332046727) < 1e-12 && abs(values[1] + 1.612085713764618) < 1e-12
+
+define bernoulli_logit_example() : Bool !{} =
+    let values <- bernoulli_logit[4]([true, false, true, false], [0.0, 800.0, -800.0, -800.0])
+    return abs(values[0] + 0.6931471805599453) < 1e-12 && values[1] == -800.0 && values[2] == -800.0 && values[3] == 0.0
+
+test "observed lognormal density includes the change of scale" [numbers=float64] =
+    expect observed_lognormal_example()
+
+test "Bernoulli logits use the observed outcome without overflow" [numbers=float64] =
+    expect bernoulli_logit_example()
 
 test "right censoring and a selected fixation have their own likelihoods" [numbers=float64] =
     expect reading_and_gaze()

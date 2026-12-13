@@ -11,9 +11,9 @@ The four QVR packages follow those steps. The table lists the input to each pack
 | [`timecourse`](packages/timecourse/README.md) | A report and its alignment yield events and intervals on the recording clock. |
 | [`response_models`](packages/response_models/README.md) | Timed predictors yield observation means and likelihoods for behavior and sampled signals. |
 
-## Fit a recording
+## Fit and evaluate recording models
 
-The [worked recordings](examples/recordings/README.md) begin with public self-paced reading, eye-tracking, EEG, MEG, and fMRI data. Each example imports words and observations through Lairs, obtains predictors from a trained parser, and fits a likelihood to the first part of one recording. The fit reports predictions and log densities for the remainder.
+The worked analyses import public recordings through Lairs and align them to measures from a trained parser. The [behavioral benchmark](examples/recordings/behavioral/README.md) pools self-paced reading and eye-tracking data across readers and texts. The [neural benchmark](examples/recordings/neural/README.md) fits EEG and MEG through a source model and fMRI through a vascular model. Each analysis evaluates prediction on readers, listeners, or stories reserved from fitting. The [single-run pilots](examples/recordings/README.md#single-recording-pilots) use smaller selections to check the import and fit.
 
 Two shorter examples isolate operations that are hard to inspect in a full recording. [The native QVR program](examples/parse_timecourse.qvr.md) estimates a distribution over parses and attachment and completion coefficients jointly from simulated recordings. [The proof examples](examples/proof_ports/proof_ports.qvr.md) apply the same readout to derivations in Minimalist Grammar (MG), Type-Logical Grammar (TLG), and Combinatory Categorial Grammar (CCG).
 

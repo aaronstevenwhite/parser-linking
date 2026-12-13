@@ -16,8 +16,7 @@ from scipy.linalg import solve
 from scipy.optimize import minimize
 from scipy.special import expit
 
-from behavior_data import StimulusWord, prepare_benchmark, read_benchmark
-from fit_recording import QVR
+from examples.recordings.behavioral.behavior_data import StimulusWord, prepare_benchmark, read_benchmark
 
 COUNT_FEATURES = ("parser_merge_count", "parser_move_count")
 SEARCH_FEATURES = (
@@ -171,45 +170,37 @@ class Prediction:
     center: np.ndarray
     variance: float | None
 
-    def contributions(self) -> np.ndarray:
-        if self.variance is None:
-            return -np.logaddexp(
-                0, np.where(self.target == 1, -self.center, self.center)
-            )
-        log_duration = np.log(self.target)
-        return (
-            -0.5 * np.log(2 * np.pi * self.variance)
-            - (log_duration - self.center) ** 2 / (2 * self.variance)
-            - log_duration
-        )
 
-    def qvr_mean(self, model: QVR) -> float:
-        scores = []
-        for start in range(0, len(self.target), 512):
-            rows = slice(start, start + 512)
-            observations = self.target[rows]
+class BehaviorScores:
+    def __init__(self):
+        import torch
+        from quivers.continuous.tensor_backend import TensorBackend
+        from quivers.dsl import load
+
+        self.torch = torch
+        torch.set_num_threads(1)
+        source = Path(__file__).resolve().with_name("behavior_scores.qvr.md")
+        packages = source.parents[3] / "packages"
+        roots = (source.parent, packages / "response_models", packages / "timecourse")
+        self.module = load(source, roots=roots).qiec
+        self.backend = TensorBackend()
+
+    def contributions(self, prediction: Prediction) -> np.ndarray:
+        from quivers.qiec.program_runtime import run_program
+
+        torch = self.torch
+        data = {"center": torch.as_tensor(prediction.center, dtype=torch.float64)}
+        if prediction.variance is None:
+            score = "fixation"
+            data["y"] = torch.as_tensor(prediction.target, dtype=torch.bool)
+        else:
             score = "duration"
-            data = {
-                "x": self.center[rows, None],
-                "y": observations,
-                "weights": np.ones(1),
-                "intercept": 0.0,
-            }
-            if self.variance is None:
-                score = "fixation"
-                data["y"] = observations.astype(bool)
-            else:
-                data["scale"] = np.sqrt(self.variance)
-            result = model.evaluate(score, **data)
-            np.testing.assert_allclose(
-                np.asarray(result.value), self.center[rows], atol=1e-8, rtol=1e-8
-            )
-            scores.append(float(result.log_joint))
-        average = sum(scores) / len(self.target)
-        np.testing.assert_allclose(
-            average, self.contributions().mean(), atol=1e-8, rtol=1e-8
+            data["y"] = torch.as_tensor(prediction.target, dtype=torch.float64)
+            data["scale"] = np.sqrt(prediction.variance)
+        result = run_program(
+            self.module, score, data=data, sites={}, distributions=self.backend
         )
-        return average
+        return np.asarray(result.value)
 
 
 def _predict(design, data, y, train, test, alpha, binary):
@@ -255,7 +246,7 @@ def _splits(words, data, protocol, response):
     }
 
 
-def _select(designs, data, response, split, binary):
+def _select(designs, data, response, split, binary, scores):
     development = []
     for name, design in designs.items():
         for alpha in PENALTIES:
@@ -268,7 +259,9 @@ def _select(designs, data, response, split, binary):
                 alpha,
                 binary,
             )
-            development.append((float(predicted.contributions().mean()), name, alpha))
+            development.append(
+                (float(scores.contributions(predicted).mean()), name, alpha)
+            )
     baseline = max(row for row in development if row[1] == "baseline")
     parser = max(row for row in development if row[1] != "baseline")
     return baseline, parser, sorted(development, reverse=True)
@@ -305,7 +298,7 @@ def run_benchmark(
         if corpus == "spr"
         else (("fixated", data["y_a"]), ("gaze_duration", data["y_b"]))
     )
-    model = None if development_only else QVR()
+    scores = BehaviorScores()
     outcomes = {}
     items = np.asarray([word.item for word in words])[data["stimuli"]]
     for name, values in programs:
@@ -319,14 +312,16 @@ def run_benchmark(
             required_folds = (*required_folds, "refit", *assessment_folds)
         if any(not split[fold].any() for fold in required_folds):
             raise ValueError(f"Benchmark outcome {name} has an empty fold.")
-        baseline, parser, development = _select(designs, data, values, split, binary)
+        baseline, parser, development = _select(
+            designs, data, values, split, binary, scores
+        )
         result = {
             "split_counts": {fold: int(mask.sum()) for fold, mask in split.items()},
             "development_candidates": development,
             "selected_baseline": baseline,
             "selected_parser_model": parser,
         }
-        if model is not None:
+        if not development_only:
             for fold in assessment_folds:
                 mask = split[fold]
                 base, full = [
@@ -341,8 +336,13 @@ def run_benchmark(
                     )
                     for choice in (baseline, parser)
                 ]
-                base_mean, full_mean = base.qvr_mean(model), full.qvr_mean(model)
-                difference = full.contributions() - base.contributions()
+                base_scores = scores.contributions(base)
+                full_scores = scores.contributions(full)
+                base_mean, full_mean = (
+                    float(base_scores.mean()),
+                    float(full_scores.mean()),
+                )
+                difference = full_scores - base_scores
                 result[fold] = {
                     "baseline_mean_log_density": base_mean,
                     "parser_mean_log_density": full_mean,

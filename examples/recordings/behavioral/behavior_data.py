@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from import_recordings import (
+from examples.recordings.shared.import_recordings import (
     _NATURAL,
     _PROVO_EYE,
     _PROVO_NORMS,
@@ -20,8 +20,8 @@ from import_recordings import (
     fetch,
     table,
 )
-from layers_artifacts import artifact_fields, verify_artifact
-from layers_recordings import _feature_values, _features, _license
+from examples.recordings.shared.layers_artifacts import artifact_fields, verify_artifact
+from examples.recordings.shared.layers_recordings import _feature_values, _features, _license
 
 AUTHORITY = "did:web:example.invalid:parser-linking-benchmark"
 SOURCE = {

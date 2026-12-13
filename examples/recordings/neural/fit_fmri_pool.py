@@ -1,4 +1,4 @@
-"""Compare parser predictors in the complete Alice 10-mm regional time courses."""
+"""Compare parser predictors in the complete Alice regional time courses."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from pathlib import Path
 import re
 
 import numpy as np
-from scipy.integrate import cumulative_trapezoid
 from scipy.linalg import expm
 
-from fit_recording import PARSER_CONTROLS, PARSER_MEASURES, QVR, read_parser_features
-from layers_recordings import read_layers
-from neural_predictors import (
+from examples.recordings.shared.fit_recording import PARSER_CONTROLS, PARSER_MEASURES, QVR, read_parser_features
+from examples.recordings.shared.import_recordings import ALICE_FMRI_RADII, ALICE_FMRI_REGIONS
+from examples.recordings.shared.layers_recordings import read_layers
+from examples.recordings.neural.neural_predictors import (
     BASELINE,
     LEXICAL,
     MEASURES,
@@ -29,7 +29,6 @@ PENALTIES = (0.0001, 0.001, 0.01, 0.1, 1.0, 10.0)
 DEVELOPMENT = {"18", "24", "31", "38", "45"}
 ASSESSMENT = {"22", "28", "36", "43", "49"}
 CALIBRATION = 20
-REGIONS = ("LATL", "RATL", "LPTL", "LIPL", "LPreM", "LIFG")
 ARCHIVE_SUBJECTS = {
     18,
     22,
@@ -63,24 +62,29 @@ ARCHIVE_SUBJECTS = {
 
 
 def fitted_kernel():
-    model = QVR("neural_models.qvr.md")
+    model = QVR(Path(__file__).with_name("neural_models.qvr.md"))
     coefficients = np.asarray(model.evaluate("vascular").value)
     dynamics, drive, readout = coefficients[:4], coefficients[4], coefficients[5]
     step = 0.02
     advance = expm(step * dynamics)
     grid = np.arange(0.0, 32.0 + step / 2, step)
-    state = drive.copy()
-    response = np.empty(len(grid))
-    for index in range(len(grid)):
-        response[index] = readout @ state
-        state = advance @ state
-    height = np.max(response)
-    if height <= 0 or not np.isfinite(response).all():
+    states = np.empty((len(grid), len(drive)))
+    states[0] = drive
+    for index in range(1, len(grid)):
+        states[index] = advance @ states[index - 1]
+    raw, response, integral = np.asarray(
+        model.evaluate(
+            "vascular_kernel",
+            states=states,
+            readout=readout,
+            widths=np.diff(grid, prepend=grid[0]),
+            predecessors=np.maximum(0, np.arange(len(grid)) - 1),
+        ).value
+    )
+    if not np.isfinite(raw).all() or not np.any(raw > 0):
         raise ValueError(
             "The vascular model must give a finite positive impulse response."
         )
-    response /= height
-    integral = cumulative_trapezoid(response, grid, initial=0.0)
     return grid, response, integral
 
 
@@ -119,7 +123,7 @@ def design(words, times, readouts, lexical_readouts, kernel):
     )
 
 
-def model_arrays(directory, regions, *, require_full):
+def model_arrays(directory, regions, *, roi_radius, require_full):
     recordings = read_layers(directory)
     features, provenance = read_parser_features(
         directory, recordings, extra=(*PRE_SCAN, *POST_SCAN)
@@ -138,6 +142,13 @@ def model_arrays(directory, regions, *, require_full):
         match = re.fullmatch(r"alice-fmri-sub(\d+)", recording.run_id)
         if not match or recording.modality != "fmri":
             raise ValueError(f"Expected the Alice fMRI pool, found {recording.run_id}.")
+        radius = (
+            10
+            if recording.signal is None
+            else recording.signal.geometry.get("region_radius_mm")
+        )
+        if roi_radius != radius:
+            raise ValueError(f"{recording.run_id} does not contain {roi_radius}-mm regions.")
         subject = match[1]
         if int(subject) in supplied:
             raise ValueError(f"The fMRI pool lists subject {subject} twice.")
@@ -198,11 +209,11 @@ def model_arrays(directory, regions, *, require_full):
             )
     if not supplied <= ARCHIVE_SUBJECTS:
         raise ValueError(
-            f"Subjects outside the 10-mm release: {sorted(supplied - ARCHIVE_SUBJECTS)}."
+            f"Subjects outside the Alice ROI release: {sorted(supplied - ARCHIVE_SUBJECTS)}."
         )
     missing = sorted(ARCHIVE_SUBJECTS - supplied)
     if require_full and missing:
-        raise ValueError(f"The 10-mm pool is missing subjects {missing}.")
+        raise ValueError(f"The Alice ROI pool is missing subjects {missing}.")
     return groups, excluded, provenance, lexical_metadata, missing
 
 
@@ -329,22 +340,23 @@ def main():
         help="Apply the development-selected model to reserved listeners.",
     )
     selector = parser.add_mutually_exclusive_group()
-    selector.add_argument("--region", choices=REGIONS, default="LATL")
+    selector.add_argument("--region", choices=ALICE_FMRI_REGIONS, default="LATL")
     selector.add_argument(
         "--all-regions",
         action="store_true",
-        help="Fit each of the six published 10-mm region time courses.",
+        help="Fit each of the six published region time courses.",
     )
+    parser.add_argument("--roi-radius", type=int, choices=ALICE_FMRI_RADII, default=10)
     parser.add_argument(
         "--require-full",
         action="store_true",
-        help="Require all subjects in the 10-mm regional release.",
+        help="Require all subjects in the regional release.",
     )
     args = parser.parse_args()
 
-    regions = REGIONS if args.all_regions else (args.region,)
+    regions = ALICE_FMRI_REGIONS if args.all_regions else (args.region,)
     groups, excluded, provenance, lexical, missing = model_arrays(
-        args.directory, regions, require_full=args.require_full
+        args.directory, regions, roi_radius=args.roi_radius, require_full=args.require_full
     )
     reports = {
         region: fit_region(
@@ -355,6 +367,7 @@ def main():
     metadata = {
         "parser": provenance,
         "lexical": lexical,
+        "roi_radius_mm": args.roi_radius,
         "archive_subjects": len(ARCHIVE_SUBJECTS),
         "missing_subjects": missing,
     }

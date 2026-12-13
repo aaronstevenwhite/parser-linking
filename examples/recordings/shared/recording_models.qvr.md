@@ -69,4 +69,4 @@ export hemodynamic
 
 ## Tests
 
-The [recording checks](../../checks/test_recording_models.py) fit each likelihood and compare the linear predictions returned by QVR with the predictions used during fitting. A word with onset at zero seconds and offset at 0.3 seconds also distinguishes the onset impulse from the measure available after the word. At 0.1 seconds only the onset contributes to the earliest lag column. At 0.4 seconds that column receives the parser measure.
+The [recording checks](../../../checks/test_recording_models.py) fit each likelihood and compare the linear predictions returned by QVR with the predictions used during fitting. A word with onset at zero seconds and offset at 0.3 seconds also distinguishes the onset impulse from the measure available after the word. At 0.1 seconds only the onset contributes to the earliest lag column. At 0.4 seconds that column receives the parser measure.

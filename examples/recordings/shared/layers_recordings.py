@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 if __package__:
     from .layers_artifacts import artifact_fields, verify_artifact
 else:
-    from layers_artifacts import artifact_fields, verify_artifact
+    from examples.recordings.shared.layers_artifacts import artifact_fields, verify_artifact
 
 
 @dataclass(frozen=True)

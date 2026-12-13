@@ -3,17 +3,13 @@
 import csv
 import json
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples" / "recordings"))
-from behavior_benchmark import _splits
-from behavior_data import EVENT_COLUMNS, StimulusWord, _record, read_benchmark
-
-sys.path.pop(0)
+from examples.recordings.behavioral.behavior_benchmark import BehaviorScores, Prediction, _splits
+from examples.recordings.behavioral.behavior_data import EVENT_COLUMNS, StimulusWord, _record, read_benchmark
 
 
 class BehaviorBenchmarkTest(unittest.TestCase):
@@ -47,6 +43,18 @@ class BehaviorBenchmarkTest(unittest.TestCase):
         self.assertEqual(folds["refit"].tolist(), [True, True, False, False])
         self.assertEqual(folds["assessment"].tolist(), [False, False, False, True])
         self.assertEqual(folds["reader_holdout"].tolist(), [False, False, True, False])
+
+    def test_scoring_program_returns_per_observation_values(self):
+        scores = BehaviorScores()
+        durations = np.asarray([1.0, 2.0])
+        density = scores.contributions(Prediction(durations, np.log(durations), 1.0))
+        np.testing.assert_allclose(
+            density, -0.5 * np.log(2 * np.pi) - np.log(durations)
+        )
+
+        fixated = np.asarray([1, 0])
+        mass = scores.contributions(Prediction(fixated, np.log([1.0, 3.0]), None))
+        np.testing.assert_allclose(mass, np.log([0.5, 0.25]))
 
     def test_read_roundtrip_and_artifact_integrity(self):
         with TemporaryDirectory() as tmp:

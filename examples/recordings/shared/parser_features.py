@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from mg_backends import Readout, parseport_readouts, parser_word, trf_readouts
+from examples.recordings.shared.mg_backends import Readout, parseport_readouts, parser_word, trf_readouts
 
 
 FIELDS = (

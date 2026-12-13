@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from parser_features import file_hash, group_sentences, read_events, terms
+from examples.recordings.shared.parser_features import file_hash, group_sentences, read_events, terms
 
 GPT2_MODEL = "openai-community/gpt2"
 GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"

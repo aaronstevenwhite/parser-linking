@@ -2,24 +2,26 @@
 
 import json
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
 import numpy as np
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "recordings"
+from examples.recordings.neural.fit_meeg_pool import (
+    Moments,
+    Run,
+    coefficients,
+    coverage,
+    pooled_calibration_scale,
+    read_runs,
+)
+from examples.recordings.shared import fit_recording
 
 
 class RecordingModelsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        sys.path.insert(0, str(EXAMPLES))
-        try:
-            import fit_recording
-        finally:
-            sys.path.pop(0)
         cls.fit_recording = fit_recording
         cls.qvr = fit_recording.QVR()
 
@@ -79,11 +81,6 @@ class RecordingModelsTest(unittest.TestCase):
                 self.assertTrue(np.isfinite(report["heldout_mean_log_density"]))
 
     def test_source_ridge_matches_the_sensor_level_normal_equations(self):
-        sys.path.insert(0, str(EXAMPLES))
-        try:
-            from fit_meeg_pool import Moments, Run, coefficients
-        finally:
-            sys.path.pop(0)
         design = np.asarray([[1.0, 2.0], [1.0, 0.0], [0.0, 1.0]])
         known = np.asarray([[0.5, -0.6], [0.9, 0.2]])
         first = np.asarray([[1.0, 0.7], [0.1, 1.0], [0.1, -0.1]])
@@ -116,11 +113,6 @@ class RecordingModelsTest(unittest.TestCase):
         np.testing.assert_allclose(estimate, expected, atol=1e-8)
 
     def test_pool_counts_acquisitions_instead_of_story_segments(self):
-        sys.path.insert(0, str(EXAMPLES))
-        try:
-            from fit_meeg_pool import coverage, read_runs
-        finally:
-            sys.path.pop(0)
         selection = {
             "runs": [
                 {"subject": 1, "session": 0, "task": 0},
@@ -141,6 +133,12 @@ class RecordingModelsTest(unittest.TestCase):
             coverage(selection, [*segments, "masc-meg-sub03-ses00-task03"], "meg")
         with self.assertRaisesRegex(ValueError, "196 acquisitions"):
             read_runs([], selection, "meg", require_full=True)
+
+    def test_meg_scale_uses_all_calibration_windows_in_an_acquisition(self):
+        pooled = pooled_calibration_scale(
+            [(10, np.asarray([1e-16, 3.0])), (30, np.asarray([4.0, 3.0]))]
+        )
+        np.testing.assert_allclose(pooled, [np.sqrt(12.0), 3.0])
 
     def test_parser_counts_start_at_the_word_offset(self):
         design, names = self.fit_recording.neural_design(

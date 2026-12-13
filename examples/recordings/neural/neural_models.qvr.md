@@ -6,7 +6,7 @@ The parser gives us timed measures, such as the number of continuations availabl
 
 We use a model in which the input changes a flow-inducing signal, followed by changes in inflow, venous volume, and deoxyhemoglobin. The BOLD readout depends on the latter two quantities. To fit the linear encoding model to an entire chapter, we take the first derivative of the state and readout equations at rest and compute its impulse response. This allows the contribution of several words to a frame to be evaluated together. It is a local approximation for small perturbations about rest. [Friston et al. (2000), equations 1–7 and Appendix](https://doi.org/10.1006/nimg.2000.0630)
 
-We use the rounded transit, stiffness, and oxygen-extraction values described in Friston et al.'s discussion. The example fixes these values across listeners and fits the magnitude of the response to each predictor. The observation is a regional time course from a published release, with one value at each frame.
+We use the rounded transit, stiffness, and oxygen-extraction values described in Friston et al.'s discussion. The example fixes these values across listeners and fits the magnitude of the response to each predictor. Each regional fit uses the published region average at one value per frame.
 
 ```qvr
 import response_models.electromagnetic as M
@@ -32,15 +32,73 @@ program vascular() : Input -> VascularCoefficients
 export vascular
 ```
 
+### Sampling the impulse response
+
+The driver uses the matrix exponential to propagate the impulse on a grid
+spaced 0.02 seconds apart. The first state gives the change in the vascular
+variables immediately after the impulse. At each grid time, `vascular_samples`
+evaluates the linear BOLD readout and normalizes traces with a positive peak.
+The driver validates the raw trace before using the resulting kernel.
+
+To integrate over each interval, we multiply its width by the mean of the
+samples at its ends. The difference between two cumulative integral values
+gives the response to a predictor that persists throughout a word.
+
+```qvr
+object VascularKernel : Real 1
+
+define vascular_samples[n : Nat](
+    states : Real[Fin n, Fin 4], readout : Real[Fin 4],
+    widths : Real[Fin n], predecessors : Real[Fin n],
+) : Real[Fin 3, Fin n] !{} =
+    let raw = matmul(states, readout)
+    let peak = max(raw)
+    if peak > 0.0 then
+        let response = raw / peak
+        let previous = response[int(predecessors)]
+        let integral = cumsum(widths * (previous + response) / 2.0)
+        return [raw, response, integral]
+    else
+        let zero = 0.0 * widths
+        return [raw, zero, zero]
+
+program vascular_kernel[n : Nat](
+    states : Real[Fin n, Fin 4], readout : Real[Fin 4],
+    widths : Real[Fin n], predecessors : Real[Fin n],
+) : Input -> VascularKernel
+    let kernel <- vascular_samples(states, readout, widths, predecessors)
+    return kernel
+
+export vascular_kernel
+```
+
+### Tests
+
+The test reads volume from three states spaced 0.5 and 1.5 seconds apart.
+The readout yields 0, 2, and −1. After scaling by the peak, the signed area
+in the first interval is 0.25 and the second interval brings the cumulative
+area to 0.625.
+
+```qvr
+define vascular_fixture() : Bool !{} =
+    let states = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [0.0, 0.0, -1.0, 0.0]]
+    let kernel <- vascular_samples[3](states, [0.0, 0.0, 1.0, 0.0], [0.0, 0.5, 1.5], [0.0, 0.0, 1.0])
+    let expected = [[0.0, 2.0, -1.0], [0.0, 1.0, -0.5], [0.0, 0.25, 0.625]]
+    return max(max(abs(kernel - expected))) < 1e-12
+
+test "integrating the peak-scaled BOLD trace uses each interval width" [numbers=float64] =
+    expect vascular_fixture()
+```
+
 ## EEG and MEG
 
 We fit a temporal response function (TRF) to each predictor. Its coefficients weight seven triangular functions of lag. An update available at a word's offset enters as an impulse. A measure of the state before the scan can persist during the word, so its contribution integrates the same basis over that interval. We estimate the response functions using regularized regression on the training recordings. [Crosse et al. (2016), forward TRFs and regularization](https://doi.org/10.3389/fnhum.2016.00604)
 
 The predictors drive signed currents in a source basis shared across runs within each modality. For EEG, the conductivity model gives a scalp potential at each electrode. We apply the same average reference to the predicted and observed potentials. For MEG, the direction of the current and the geometry of the coils determine the effect on each magnetic channel. [Baillet (2017), measurement principles and forward models](https://doi.org/10.1038/nn.4504)
 
-The MEG-MASC recordings use axial gradiometers. We use device-to-head transforms estimated from the KIT marker and digitizer files, together with the coil orientations in the acquisition metadata. [Recording geometry](MAPPING.md)
+The MEG-MASC recordings use axial gradiometers. We use device-to-head transforms estimated from the KIT marker and digitizer files, together with the coil orientations in the acquisition metadata. [Recording geometry](../MAPPING.md)
 
-We use a spherical head model with the measured sensor coordinates. We estimate coefficients for modes of that forward model, which are combinations of currents in head coordinates. This defines how the source predictions reach the sensors. Inferring a particular person's cortical locations would require individual anatomical models and a spatial prior.
+We use a spherical head model with sensor positions from the published EEG montage and KIT recordings. We estimate coefficients for modes of that forward model, which are combinations of currents in head coordinates. This defines how the source predictions reach the sensors. Inferring a particular person's cortical locations would require individual anatomical models and a spatial prior.
 
 ```qvr
 object ElectromagneticSamples : Real 1

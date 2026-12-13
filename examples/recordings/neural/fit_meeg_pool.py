@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -12,9 +13,9 @@ import numpy as np
 from scipy.integrate import cumulative_trapezoid
 from scipy.sparse.linalg import LinearOperator, cg
 
-from fit_recording import PARSER_CONTROLS, PARSER_MEASURES, QVR, read_parser_features
-from layers_recordings import read_layers
-from neural_predictors import (
+from examples.recordings.shared.fit_recording import PARSER_CONTROLS, PARSER_MEASURES, QVR, read_parser_features
+from examples.recordings.shared.layers_recordings import read_layers
+from examples.recordings.neural.neural_predictors import (
     BASELINE,
     LEXICAL,
     MEASURES,
@@ -23,7 +24,7 @@ from neural_predictors import (
     anchor_times,
     lexical_table,
 )
-from sensor_geometry import average_reference, lead_field, source_grid
+from examples.recordings.neural.sensor_geometry import average_reference, lead_field, source_grid
 
 REGULARIZATION = (0.0001, 0.001, 0.01, 0.1, 1.0)
 PEAKS = np.arange(1, 8) * 0.1
@@ -106,6 +107,12 @@ def coverage(selection, seen, modality):
     }
 
 
+def pooled_calibration_scale(windows):
+    # The segment intercepts remove between-window offsets. Pool within-window variance.
+    samples = sum(count for count, _ in windows)
+    return np.sqrt(sum(count * scale**2 for count, scale in windows) / samples)
+
+
 def point_design(anchors, amplitudes, times):
     design = np.empty((len(times), amplitudes.shape[1], len(PEAKS)))
     for first in range(0, len(times), 256):
@@ -179,8 +186,10 @@ def read_runs(directories, selection, modality, *, require_full):
     grid = source_grid()
     partitions = {row["subject"]: row["participant_split"] for row in selection["runs"]}
     channels = tuple(selection["channels"])
+    reference = average_reference(len(channels)) if modality == "eeg" else np.eye(len(channels))
     fields = {}
     runs = []
+    acquisition_calibration = defaultdict(list)
     seen = set()
     lexical_provenance = []
     parser_provenance = []
@@ -224,14 +233,10 @@ def read_runs(directories, selection, modality, *, require_full):
                     {"run": identity, "reason": "short calibration or response"}
                 )
                 continue
-            reference = (
-                average_reference(len(channels))
-                if modality == "eeg"
-                else np.eye(len(channels))
-            )
-            measured = signal.values @ reference
-            scale = measured[:cutoff].std(axis=0)
-            if (scale == 0.0).any():
+            measured = signal.values @ reference if modality == "eeg" else signal.values
+            calibration = measured[:cutoff]
+            scale = calibration.std(axis=0)
+            if modality == "eeg" and (scale == 0.0).any():
                 excluded.append(
                     {"run": identity, "reason": "constant calibration channel"}
                 )
@@ -244,19 +249,31 @@ def read_runs(directories, selection, modality, *, require_full):
                 )
             field = fields[geometry_key]
             x = prepare_design(recording, readouts, lexical, signal.times_s[cutoff:])
-            y = (measured[cutoff:] - measured[:cutoff].mean(axis=0)) / scale
-            runs.append(
-                Run(
-                    identity,
-                    split_run(identity, partitions, modality),
-                    x,
-                    y,
-                    field,
-                    reference,
-                    scale,
-                    len(recording.words),
-                )
+            y = measured[cutoff:] - calibration.mean(axis=0)
+            run = Run(
+                identity,
+                split_run(identity, partitions, modality),
+                x,
+                y,
+                field,
+                reference,
+                scale,
+                len(recording.words),
             )
+            if modality == "meg":
+                acquisition_calibration[acquisition_identity(identity, modality)].append(
+                    (cutoff, run)
+                )
+            else:
+                run.response /= scale
+            runs.append(run)
+    for acquisition, rows in acquisition_calibration.items():
+        scale = pooled_calibration_scale([(count, run.scale) for count, run in rows])
+        if (scale <= 0.0).any() or not np.isfinite(scale).all():
+            raise ValueError(f"MEG acquisition {acquisition} has an unusable calibration channel.")
+        for _, run in rows:
+            run.scale = scale
+            run.response /= scale
     if any(row is None for row in lexical_provenance) and any(
         row is not None for row in lexical_provenance
     ):
@@ -389,7 +406,7 @@ def scores(model, rows, columns):
 
 
 def verify_projection(mode, run, basis, runs_center, runs_scale, columns, weights):
-    model = QVR("neural_models.qvr.md")
+    model = QVR(Path(__file__).with_name("neural_models.qvr.md"))
     currents = ((run.design[:8] - runs_center) / runs_scale)[:, columns] @ weights
     field = (run.field @ basis).T
     expected = currents @ field @ run.reference
@@ -502,6 +519,7 @@ def main():
         "split": "assessment" if args.assessment else "development",
         "planned_channels": pool[args.modality]["channels"],
         "coverage": inventory,
+        "calibration_scale": "acquisition" if args.modality == "meg" else "recording",
         "rank": args.rank,
         "training_runs": [run.identity for run in final_training],
         "training_samples": sum(len(run.design) for run in final_training),
