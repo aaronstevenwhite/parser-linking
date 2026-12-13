@@ -140,6 +140,14 @@ residual distribution, whose variance is the innovation variance divided by
 `1 - rho^2`. We fit the same observation model with and without the parser
 readouts.
 
+Tree depth and constituent closure have been associated with MEG phase–amplitude
+coupling during story listening. [Weissbart and Martin (2024), Fig. 5 and Supplementary Methods](https://doi.org/10.1038/s41467-024-53128-1)
+
+At the 20 Hz sampling rate used here, we ask whether parser measures
+predict changes in the mean squared standardized innovation across sensors.
+Such changes can also arise when the fitted mean misses a stimulus-locked
+response.
+
 The companion fitter can evaluate candidate weights from the cross-products
 of the transformed designs and responses. This program evaluates the same
 model one sample at a time. `predecessor` indexes the preceding sample

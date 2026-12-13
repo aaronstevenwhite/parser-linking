@@ -27,7 +27,7 @@ The benchmark reports use the SmolLM2 encoder at revision `f8027fd0eaeea54caa13c
 | Causal checkpoint after update 6,000 | `939f3f709182ecafd1b082ea7a6eab6947523f1cea5963a33a40a8b7c22a484e` |
 | Fitted lexicon | `33fed0a6bdbfb811d5b99e59a6fb5f1159f70a60f54800ba76c3a95d575561cf` |
 
-The adapter needs an installed `trf_tenure`, a causal checkpoint from `trf-tenure train`, and the matching `lexicon.json`. Train and export these files in the parser's own environment. Keep the fitted coefficients and recording artifacts in a separate environment if the parser and response model use different Quivers versions.
+The adapter needs an installed `trf_tenure`, a causal checkpoint from `trf-tenure train`, and the matching `lexicon.json`. The optional `--rich` export uses FeatureMG's attachment and dependency readouts. It requires a version of `parse_aligned_words` that accepts `attachment_readouts` and `dependency_readouts`. Train and export these files in the parser's own environment. Keep the fitted coefficients and recording artifacts in a separate environment if the parser and response model use different Quivers versions.
 
 ```sh
 python -m examples.recordings.shared.parser_features "$RECORDING" \

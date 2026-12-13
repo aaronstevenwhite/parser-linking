@@ -79,6 +79,69 @@ The final fit uses 1,838,404 sample times in 1,911 story segments from 147 acqui
 
 Adding the structural measures lowers the held-out mean by 0.000074 nats per sensor sample with the word controls and by 0.000076 with the lexical controls.
 
+## Follow-up models for EEG and MEG
+
+The previous fits imposed one ridge penalty on every parser predictor. We allow the penalty to vary across groups of measures while retaining a coefficient for every standardized measure, lag, and source mode. We estimate these coefficients jointly. A single penalty is chosen for all parser predictors in the shared fit. For the banded fit, we start from that shared penalty and vary one group at a time on the development set. The first follow-up compared six values from 0.01 to 1,000. The default now searches nine powers of ten from 0.0001 to 10,000. The report retains the candidate grid and marks the bands whose penalties reach a grid boundary. Once the baseline's penalties have been selected, we reuse them in the models with parser measures. For each standardized measure we report the Euclidean norm of its coefficients across lags and source modes. Correlated predictors can exchange weight, so their norms need not measure their individual predictive contributions. [Dupré la Tour et al. (2022), §3](https://doi.org/10.1016/j.neuroimage.2022.119728)
+
+The original parser measures form three groups. The first contains expected Merge and Move counts. The second contains the two quantities reported for the prefix beam, and the third contains the change in retained probability mass, tag entropy, and scan depth. With `--panel history`, we add the decayed sum of preceding operations, the decrease in expected scan depth, and the difference between current update cost and its running average. A FeatureMG restart can depend on the word that triggered it. The follow-up fit thus places both legacy prefix measures at that word's offset. The decayed operation count uses a within-word interval after the preceding scan. Depth retreat and update innovation enter at the current word's offset.
+
+The `native` panel adds the accumulated ages of pending predictions and movers, the change in beam entropy, revision to the previous word's attachment distribution, and expected word distances for head and argument retrievals. The age measures use the preceding successful scan. The other native measures enter at the current word's offset. When we fit the native panel, parser restart and attachment-revision availability enter both sets of predictors as controls. Obtain the native columns with `parser_features --backend trf --rich` in each fitted pool. The `both` panel includes the history and native measures. [Readout definitions](state_readouts.py)
+
+The source model projects a current to the recorded sensors. The follow-up fits use the same predictors and source-to-sensor map with independent residuals or with autoregressive residuals of order one or two. We re-estimate the mean coefficients under each observation model. We estimate the residual parameters on the training signals and restart the process for each segment. In the spatial variant, training innovations also estimate a common sensor correlation matrix. We bound values at six estimated innovation scales for estimating that matrix and mix it with 20% identity. Both the lead field and the innovations are transformed into the resulting coordinates. Every post-calibration assessment sample enters the likelihood, including amplitudes beyond the bound used in estimation. The log density includes the stationary initial distribution and, for the spatial model, the sensor transformation's determinant. This is a joint predictive density of the recorded sequence. The `ar2_student` model assigns a segment's innovations a joint Student distribution with eight degrees of freedom and a common latent scale. We estimate training precision weights from the segment's innovations before fitting either stimulus model. This reduces the influence of high-energy segments during estimation while scoring their complete responses. `--smooth-lags` adds a squared second-difference penalty to each predictor's lag coefficients in both fits. [Literate observation model](neural_models.qvr.md)
+
+We compare two ways to modify the pooled prediction. One adapts it to a listener's training stories. The other shrinks the parser-associated change toward the baseline. In the MEG comparison, each assessment listener contributes earlier stories to fitting. With `--listener-effects`, we estimate a listener's coefficients from those stories with a penalty toward the pooled source coefficients. The development stories determine the strength of that penalty. With `--tune-parser-gain`, we interpolate from the matched baseline's mean to the augmented mean while holding the baseline's residual scale fixed. Development chooses the interpolation weight, including zero. These two comparisons fit separate models.
+
+The `--variance-only` comparison holds the matched baseline's source mean fixed. One model uses the controls to estimate an innovation scale multiplier shared by all sensors at each sample. The other adds parser measures to the scale model. We average each predictor's columns over the seven lags, estimate a regression for log innovation energy, and calibrate its scale on the training recordings. Log variance changes are bounded to the interval from −6 to 6. The assessment evaluates the resulting time-varying likelihood for every sample.
+
+With `--acoustic`, the baseline also includes broadband envelope and positive envelope changes from the aligned audio. We tune the acoustic block and the GPT-2 lexical block separately before fitting any parser weights. Both models receive the same aligned audio. The lexical comparison also gives both models GPT-2 surprisal and its availability indicator. Prepare the acoustic sidecars with the command below. EEG uses the synchronous auxiliary tracks and reconstructs the two silent tracks from the released WAVs using matched word annotations. MEG uses the released WAVs and their acquisition onset events. [Acoustic mapping and validation](acoustic_controls.py) This acoustic representation has fewer dimensions than the spectral envelope and onset features used in some continuous-speech MEG studies. [Brodbeck, Hong, and Simon (2018), Fig. 1 and STAR Methods](https://doi.org/10.1016/j.cub.2018.10.042)
+
+```sh
+python -m examples.recordings.neural.acoustic_controls work/recordings/decoded/eeg-* work/recordings/decoded/meg-* \
+  --cache work/recordings/cache
+```
+
+These commands reproduce the first history comparison with independent and AR(1) residuals. For the combined comparison, use `--panel both --acoustic --smooth-lags --observation ar2 ar2_student` and the default penalty grid in both commands. Select the corresponding array of decoded acquisition directories and the same flags for each command. The assessment command reads the development report, checks the pool and feature digests, and reuses the selected penalties. It fits the coefficients again using the training and development recordings. These recordings and splits are the same as those in the initial analysis. We evaluate the follow-up models on the previously scored assessment partitions.
+
+```sh
+python -m examples.recordings.neural.compare_meeg_models work/recordings/decoded/eeg-* \
+  --modality eeg --pool work/recordings/inventory/pool.json --panel history \
+  --penalties 0.01 0.1 1 10 100 1000 \
+  --output work/recordings/eeg-model-comparison-development.json
+python -m examples.recordings.neural.compare_meeg_models work/recordings/decoded/eeg-* \
+  --modality eeg --pool work/recordings/inventory/pool.json --panel history --assessment \
+  --penalties 0.01 0.1 1 10 100 1000 \
+  --development-report work/recordings/eeg-model-comparison-development.json \
+  --output work/recordings/eeg-model-comparison-assessment.json
+```
+
+### Follow-up assessment
+
+All comparisons use the full pools and the previously scored assessment splits. The EEG assessment contains 116,653 sample times from eight listeners. The MEG assessment contains 1,432,579 sample times across task-3 story segments from 27 listeners. The table gives the gain from adding parser measures to the matched GPT-2 comparator, in nats per sensor sample. Rows marked “with audio” include the acoustic controls in both fits. The AR(2) rows use the smooth-lag prior. For the innovation-scale row, the comparator also predicts the scale from word, acoustic, and GPT-2 features. The interval resamples listeners in pairs across the two models.
+
+| Data | Parser panel | Observation model | Mean difference | 95% listener bootstrap interval | Listeners with gains |
+| --- | --- | --- | ---: | ---: | ---: |
+| EEG | History | Independent | −0.000273 | [−0.000764, −5.07e−06] | 3/8 |
+| EEG | History | AR(1) | −0.000138 | [−0.00025, +1.39e−05] | 1/8 |
+| EEG | History | AR(2), smooth lags | +0.000173 | [−0.00096, +0.00218] | 1/8 |
+| EEG | History | Spatial AR(2), smooth lags | +0.000394 | [−0.00129, +0.00331] | 1/8 |
+| EEG | Native and history, with audio | AR(2) | +0.000322 | [−0.00356, +0.00723] | 1/8 |
+| EEG | Native and history, with audio | Student AR(2) | −4.1e−05 | [−0.000132, +2.05e−05] | 5/8 |
+| EEG | Native and history, with audio | AR(2), tuned parser gain | 0 | [0, 0] | 0/8 |
+| EEG | Native and history, with audio | Student AR(2), tuned parser gain | −6.51e−06 | [−1.63e−05, +2.64e−06] | 4/8 |
+| EEG | Native and history, with audio | Student AR(2), innovation scale | −0.00112 | [−0.00281, +0.000278] | 5/8 |
+| MEG | History | Independent | +8.75e−08 | [−3.13e−09, +1.62e−07] | 22/27 |
+| MEG | History | AR(1) | −5.37e−09 | [−3.57e−08, +1.54e−08] | 16/27 |
+| MEG | History | AR(2), smooth lags | −4.07e−06 | [−1.11e−05, +3.16e−07] | 12/27 |
+| MEG | Native and history, with audio | AR(2) | −3.87e−07 | [−1.12e−06, +6.46e−08] | 12/27 |
+| MEG | Native and history, with audio | Student AR(2) | +1.7e−08 | [−9.15e−10, +3.58e−08] | 19/27 |
+| MEG | Native and history, with audio | AR(2), listener effects | −3.87e−07 | [−1.12e−06, +6.46e−08] | 12/27 |
+| MEG | Native and history, with audio | Student AR(2), listener effects | −8.65e−06 | [−2.55e−05, +3.29e−06] | 18/27 |
+| MEG | Native and history, with audio | Student AR(2), innovation scale | −1.81e−05 | [−3.28e−05, −2.99e−06] | 9/27 |
+
+The positive EEG averages under Gaussian AR(2) come from one of eight listeners. With audio and native readouts, the AR(2) Student model improves five listeners and slightly lowers the pooled mean. Development selects a gain of zero for the Gaussian model and 0.5 for the Student model. The former reproduces the baseline score. The latter reduces the size of the Student model's loss. The innovation-scale comparison improves the EEG development score and lowers the assessment score. For MEG, the waveform and native panel changes the aggregate mean by less than 0.0000004 nats per sample with either Gaussian or Student AR(2). The Gaussian model's development fit selects the pooled solution over listener-specific coefficients. The Student model selects listener effects and lowers the pooled assessment score when the parser measures are added. The MEG innovation-scale model also scores lower with parser measures, despite a gain on development.
+
+Changing the observation model had a larger effect than adding parser measures. With waveform and GPT-2 controls, the mean log density increases from −2.22581 to 0.57619 in EEG and from −1.01166 to −0.87175 in MEG when we replace Gaussian AR(2) with Student AR(2). These differences compare the same scored observations under the two noise models. The added parser measures then lower the Student EEG score and make a change of about 0.000000017 nats per sample in Student MEG. The experiments use the previously scored splits.
+
 ## fMRI pool
 
 The regional archive contains 362 retained BOLD frames for each of six regions at each of two sphere radii, 6 mm and 10 mm. The primary analysis uses the 10-mm left anterior temporal lobe (LATL) series. The comparison across regions and radii uses the same listener assignments for every fit. We use the same chapter to estimate the group effects and to predict new listeners' recordings. Subject 33 has constant series at both radii, leaving 27 listeners in each comparison. We use the first 20 retained volumes in each series to calibrate the remaining 342.
