@@ -10,6 +10,7 @@ We use the rounded transit, stiffness, and oxygen-extraction values described in
 
 ```qvr
 import response_models.electromagnetic as M
+import response_models.likelihood as L
 import response_models.hemodynamics as H
 import std.data as D
 
@@ -98,7 +99,7 @@ The predictors drive signed currents in a source basis shared across runs within
 
 The MEG-MASC recordings use axial gradiometers. We use device-to-head transforms estimated from the KIT marker and digitizer files, together with the coil orientations in the acquisition metadata. [Recording geometry](../MAPPING.md)
 
-We use a spherical head model with sensor positions from the published EEG montage and KIT recordings. We estimate coefficients for modes of that forward model, which are combinations of currents in head coordinates. This defines how the source predictions reach the sensors. Inferring a particular person's cortical locations would require individual anatomical models and a spatial prior.
+We use a spherical head model with sensor positions from the published EEG montage and KIT recordings. We estimate coefficients for modes of that forward model, which are combinations of currents in head coordinates. Das et al. estimate temporal response functions for currents by fitting their lead-field projections to continuous-speech MEG. [Das et al. (2020), equations 3–5 and 9](https://doi.org/10.1016/j.neuroimage.2020.116528) This defines how the source predictions reach the sensors. Inferring a particular person's cortical locations would require individual anatomical models and a spatial prior.
 
 ```qvr
 object ElectromagneticSamples : Real 1
@@ -127,4 +128,31 @@ program meg_prediction[n : Nat, p : Nat, c : Nat](
 
 export eeg_prediction
 export meg_prediction
+```
+
+## Sensor noise in continuous recordings
+
+The follow-up fit preserves the source-to-sensor map and gives each sensor
+an autoregressive residual. The residual at sample `t` is the observed value
+minus the predicted mean. Each innovation subtracts `rho` times the preceding
+residual. At each segment's first sample, the likelihood uses the stationary
+residual distribution, whose variance is the innovation variance divided by
+`1 - rho^2`. We fit the same observation model with and without the parser
+readouts.
+
+The companion fitter can evaluate candidate weights from the cross-products
+of the transformed designs and responses. This program evaluates the same
+model one sample at a time. `predecessor` indexes the preceding sample
+inside the array, and `first` identifies the samples at which to restart the
+residual process.
+
+```qvr
+program sensor_ar1[n : Nat](
+    sensor : Real[Fin n], predicted : Real[Fin n],
+    predecessor : Real[Fin n], first : Bool[Fin n], scale : Real, rho : Real,
+) : Input -> ElectromagneticSamples
+    let scores <- L.gaussian_ar1_log_scores(sensor, predicted, predecessor, first, scale, rho)
+    return scores
+
+export sensor_ar1
 ```

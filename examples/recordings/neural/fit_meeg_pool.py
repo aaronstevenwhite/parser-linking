@@ -140,12 +140,13 @@ def interval_design(starts, stops, amplitudes, times):
     return design.reshape(len(times), -1)
 
 
-def prepare_design(recording, readouts, lexical, times):
+def prepare_design(recording, readouts, lexical, times, *, expectation_at_offset=False):
     words = recording.words
     onsets, offsets, starts, has_onset, has_offset, held = anchor_times(words)
+    base_width = len(PARSER_CONTROLS) + len(MEASURES)
     rows = np.asarray([readouts[recording.run_id, word.word_id] for word in words])
     controls, counts, before, after = np.split(
-        rows,
+        rows[:, :base_width],
         (
             len(PARSER_CONTROLS),
             len(PARSER_CONTROLS) + len(PARSER_MEASURES),
@@ -162,10 +163,15 @@ def prepare_design(recording, readouts, lexical, times):
             point_design(offsets[has_offset], words_and_status[has_offset], times),
         )
     )
+    expectation = (
+        point_design(offsets[has_offset], before[has_offset], times)
+        if expectation_at_offset
+        else interval_design(starts[held], offsets[held], before[held], times)
+    )
     structural = np.column_stack(
         (
             point_design(offsets[has_offset], counts[has_offset], times),
-            interval_design(starts[held], offsets[held], before[held], times),
+            expectation,
             point_design(offsets[has_offset], after[has_offset], times),
         )
     )
@@ -177,7 +183,10 @@ def prepare_design(recording, readouts, lexical, times):
     return np.column_stack((baseline, structural, linguistic))
 
 
-def read_runs(directories, selection, modality, *, require_full):
+def read_runs(
+    directories, selection, modality, *, require_full, extra=(), design_builder=None,
+    expectation_at_offset=False,
+):
     if require_full and len(selection["runs"]) != RELEASE_ACQUISITIONS[modality]:
         raise ValueError(
             f"The complete {modality.upper()} pool needs "
@@ -197,13 +206,14 @@ def read_runs(directories, selection, modality, *, require_full):
     for directory in directories:
         recordings = read_layers(directory, materialize_samples=False)
         readouts, provenance = read_parser_features(
-            directory, recordings, extra=(*PRE_SCAN, *POST_SCAN)
+            directory, recordings, extra=(*PRE_SCAN, *POST_SCAN, *extra)
         )
         lexical, lex_meta = lexical_table(directory, provenance["events_sha256"])
         if lexical and lexical.keys() != readouts.keys():
             raise ValueError(
                 "The lexical scores and parser readouts must have the same word IDs."
             )
+        extend = None if design_builder is None else design_builder(directory, recordings)
         parser_provenance.append(provenance["features_sha256"])
         lexical_provenance.append(
             None if lex_meta is None else lex_meta["features_sha256"]
@@ -248,7 +258,12 @@ def read_runs(directories, selection, modality, *, require_full):
                     signal, grid, modality, recording.sample_hz
                 )
             field = fields[geometry_key]
-            x = prepare_design(recording, readouts, lexical, signal.times_s[cutoff:])
+            times = signal.times_s[cutoff:]
+            x = prepare_design(
+                recording, readouts, lexical, times, expectation_at_offset=expectation_at_offset
+            )
+            if extend is not None:
+                x = extend(recording, readouts, times, x)
             y = measured[cutoff:] - calibration.mean(axis=0)
             run = Run(
                 identity,

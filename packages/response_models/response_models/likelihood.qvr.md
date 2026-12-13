@@ -66,6 +66,20 @@ export define bernoulli_logit[n : Nat](
     let positive = select(signed > 0.0, signed, 0.0)
     return 0.0 - positive - log1p(exp(0.0 - abs(signed)))
 
+# Vector form for observed samples. The predecessor of a segment's first
+# element can name that element itself. Supply a positive innovation scale
+# and a coefficient strictly within (-1, 1).
+export define gaussian_ar1_log_scores[n : Nat](
+    response : Real[Fin n], mean : Real[Fin n],
+    predecessor : Real[Fin n], first : Bool[Fin n], innovation_sd : Real, rho : Real,
+) : Real[Fin n] !{} =
+    let residual = response - mean
+    let initial = sqrt(1.0 - rho * rho)
+    let delta = residual - rho * residual[int(predecessor)]
+    let innovation = select(first, initial * residual, delta)
+    let z = innovation / innovation_sd
+    return -0.9189385332046727 - log(innovation_sd) - 0.5 * z * z + select(first, log(initial), 0.0)
+
 export record GaussianRow {mean : Real, value : D.Option[Real]}
 
 # Regularly sampled residuals. Start each run separately. A missing row advances
@@ -244,6 +258,15 @@ test "right censoring and a selected fixation have their own likelihoods" [numbe
 
 test "mixture normalizes the weights on complete trajectories" [numbers=float64] =
     expect pooled()
+
+define vector_ar_example() : Bool !{} =
+    let values <- gaussian_ar1_log_scores[3](
+        [0.0, 1.0, 1.0], [0.0, 0.0, 0.0], [0.0, 0.0, 2.0], [true, false, true], 1.0, 0.5,
+    )
+    return abs(values[0] + 1.062779569430563) < 1e-12 && abs(values[1] + 1.4189385332046727) < 1e-12 && abs(values[2] + 1.437779569430563) < 1e-12
+
+test "vector AR scores reset their stationary term at each segment" [numbers=float64] =
+    expect vector_ar_example()
 
 test "a missing sample is marginalized during AR propagation" [numbers=float64] =
     expect ar_mask()
