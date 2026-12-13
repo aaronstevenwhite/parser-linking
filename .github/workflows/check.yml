@@ -33,6 +33,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-qvr
+      - name: Install the recording fitter dependency
+        run: uv pip install scipy
       - run: python .github/qvr-ci.py source
 
   registry:
