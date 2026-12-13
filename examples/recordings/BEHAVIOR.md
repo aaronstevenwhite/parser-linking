@@ -26,7 +26,7 @@ python examples/recordings/parser_features.py \
   work/recordings/behavior-spr work/recordings/behavior-eye \
   --backend trf --checkpoint "$CHECKPOINT" --lexicon "$LEXICON"
 python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-spr \
-  --output work/recordings/behavior-spr/fit.json
+  --reader-holdout --output work/recordings/behavior-spr/fit.json
 python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-eye \
   --output work/recordings/behavior-eye/fit.json
 ```
@@ -35,13 +35,13 @@ The baseline uses word length and the flags for unavailable or truncated parser 
 
 Natural Stories items 2 and 10 are the assessment texts, and item 9 is used for validation. Provo passages 2, 10, 20, 30, 40, and 50 are the assessment texts. Passages 5, 15, 25, 35, 45, and 55 are used for validation. Reader allocation is defined by the first 64 bits of the SHA-256 digest of the source reader identifier with a corpus-specific prefix, reduced modulo ten. Buckets 0–5 are used for fitting, buckets 6–7 for validation, and buckets 8–9 for assessment. Readers from the first prepared examples are ineligible for the assessment fold.
 
-For a lexical comparison, first generate GPT-2 surprisal from preceding words in the same sentence. `--nested-lexical` adds that predictor, sentence position, and length at the current and two preceding words to both models. `--frequency-archive` also adds SUBTLEX-US log frequency from the original text archive, whose digest is recorded with the results.
+For a lexical comparison, first generate GPT-2 surprisal from preceding words in the same sentence. `--nested-lexical` adds that predictor, sentence position, and length at the current and two preceding words to both models. `--frequency-archive` also adds SUBTLEX-US log frequency from the original text archive, whose digest is recorded with the results. [SUBTLEX-US word-frequency archive](https://www.ugent.be/pp/experimentele-psychologie/en/research/documents/subtlexus/subtlexus2.zip)
 
 ```sh
 python examples/recordings/word_surprisal.py \
   work/recordings/behavior-spr work/recordings/behavior-eye
 python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-spr \
-  --nested-lexical --frequency-archive "$SUBTLEX_ARCHIVE" \
+  --nested-lexical --reader-holdout --frequency-archive "$SUBTLEX_ARCHIVE" \
   --output work/recordings/behavior-spr/fit-lexical.json
 python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-eye \
   --nested-lexical --frequency-archive "$SUBTLEX_ARCHIVE" \
@@ -49,6 +49,24 @@ python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-ey
 ```
 
 The output reports mean held-out log density in nats per observation, its difference between the two models, and the difference by assessment text. The aggregate weights each scored observation equally.
+
+## Held-out Natural Stories results
+
+We refit on 561,359 observations. The joint assessment contains 27,655 durations from 25 readers across two stories. The additional reader holdout requested by `--reader-holdout` contains 130,300 durations from 32 readers on the eight other stories. We assess those readers with the same model selections and fitted coefficients. Their texts were available during fitting.
+
+| Assessment | Comparator | Baseline | With parser features | Difference |
+| --- | --- | ---: | ---: | ---: |
+| New readers and stories | Word length and search controls | 0.527172 | 0.525527 | −0.001646 |
+| New readers and stories | Additional lexical controls | 0.528225 | 0.527131 | −0.001094 |
+| New readers on fitted stories | Word length and search controls | 0.682667 | 0.683595 | +0.000928 |
+| New readers on fitted stories | Additional lexical controls | 0.683941 | 0.683821 | −0.000120 |
+
+On fitted stories, the parser model scores higher than the baseline with word length and search controls. The difference is slightly negative with the additional lexical controls. On the joint holdout, the change in mean log density varies by story.
+
+| Comparator | Item 2 | Item 10 |
+| --- | ---: | ---: |
+| Word length and search controls | −0.003990 | +0.001928 |
+| Additional lexical controls | −0.001898 | +0.000132 |
 
 ## Held-out Provo results
 

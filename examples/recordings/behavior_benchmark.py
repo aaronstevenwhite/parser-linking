@@ -251,6 +251,7 @@ def _splits(words, data, protocol, response):
         "validation": valid & validation & groups["validation"],
         "refit": valid & ~assessment & ~groups["assessment"],
         "assessment": valid & assessment & groups["assessment"],
+        "reader_holdout": valid & ~assessment & groups["assessment"],
     }
 
 
@@ -273,7 +274,14 @@ def _select(designs, data, response, split, binary):
     return baseline, parser, sorted(development, reverse=True)
 
 
-def run_benchmark(directory, *, nested_lexical, frequency_archive, development_only):
+def run_benchmark(
+    directory,
+    *,
+    nested_lexical,
+    frequency_archive,
+    development_only,
+    reader_holdout=False,
+):
     corpus, words, data, protocol, events, snapshot = read_benchmark(directory)
     features, parser_metadata = _feature_table(
         directory / "parser_features.tsv",
@@ -303,7 +311,12 @@ def run_benchmark(directory, *, nested_lexical, frequency_archive, development_o
     for name, values in programs:
         binary = name == "fixated"
         split = _splits(words, data, protocol, values)
-        required_folds = ("train", "validation") if development_only else tuple(split)
+        assessment_folds = (
+            ("assessment", "reader_holdout") if reader_holdout else ("assessment",)
+        )
+        required_folds = ("train", "validation")
+        if not development_only:
+            required_folds = (*required_folds, "refit", *assessment_folds)
         if any(not split[fold].any() for fold in required_folds):
             raise ValueError(f"Benchmark outcome {name} has an empty fold.")
         baseline, parser, development = _select(designs, data, values, split, binary)
@@ -314,31 +327,32 @@ def run_benchmark(directory, *, nested_lexical, frequency_archive, development_o
             "selected_parser_model": parser,
         }
         if model is not None:
-            mask = split["assessment"]
-            base, full = [
-                _predict(
-                    designs[choice[1]],
-                    data,
-                    values,
-                    split["refit"],
-                    mask,
-                    choice[2],
-                    binary,
-                )
-                for choice in (baseline, parser)
-            ]
-            base_mean, full_mean = base.qvr_mean(model), full.qvr_mean(model)
-            difference = full.contributions() - base.contributions()
-            result["assessment"] = {
-                "baseline_mean_log_density": base_mean,
-                "parser_mean_log_density": full_mean,
-                "difference": full_mean - base_mean,
-                "readers": int(np.unique(data["participants"][mask]).size),
-                "difference_by_item": {
-                    int(item): float(difference[items[mask] == item].mean())
-                    for item in np.unique(items[mask])
-                },
-            }
+            for fold in assessment_folds:
+                mask = split[fold]
+                base, full = [
+                    _predict(
+                        designs[choice[1]],
+                        data,
+                        values,
+                        split["refit"],
+                        mask,
+                        choice[2],
+                        binary,
+                    )
+                    for choice in (baseline, parser)
+                ]
+                base_mean, full_mean = base.qvr_mean(model), full.qvr_mean(model)
+                difference = full.contributions() - base.contributions()
+                result[fold] = {
+                    "baseline_mean_log_density": base_mean,
+                    "parser_mean_log_density": full_mean,
+                    "difference": full_mean - base_mean,
+                    "readers": int(np.unique(data["participants"][mask]).size),
+                    "difference_by_item": {
+                        int(item): float(difference[items[mask] == item].mean())
+                        for item in np.unique(items[mask])
+                    },
+                }
         outcomes[name] = result
     return {
         "schema": 1,
@@ -370,6 +384,7 @@ def main() -> None:
     evaluate.add_argument("--nested-lexical", action="store_true")
     evaluate.add_argument("--frequency-archive", type=Path)
     evaluate.add_argument("--development-only", action="store_true")
+    evaluate.add_argument("--reader-holdout", action="store_true")
     args = cli.parse_args()
     if args.operation == "prepare":
         print(prepare_benchmark(args.corpus, args.directory, args.cache))
@@ -381,6 +396,7 @@ def main() -> None:
         nested_lexical=args.nested_lexical,
         frequency_archive=args.frequency_archive,
         development_only=args.development_only,
+        reader_holdout=args.reader_holdout,
     )
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 

@@ -46,6 +46,7 @@ class BehaviorBenchmarkTest(unittest.TestCase):
         self.assertEqual(folds["validation"].tolist(), [False, True, False, False])
         self.assertEqual(folds["refit"].tolist(), [True, True, False, False])
         self.assertEqual(folds["assessment"].tolist(), [False, False, False, True])
+        self.assertEqual(folds["reader_holdout"].tolist(), [False, False, True, False])
 
     def test_read_roundtrip_and_artifact_integrity(self):
         with TemporaryDirectory() as tmp:
