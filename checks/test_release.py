@@ -163,10 +163,63 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pins different"):
             ci.check_existing(self.identity, member, MemoryPublisher(self.records))
 
-    def test_workspace_members_must_point_to_the_versions_being_released(self):
-        self.manifests["timecourse"][1]["package"]["version"] = "0.1.1"
-        with self.assertRaisesRegex(ValueError, "workspace member version 0.1.1"):
+    def test_workspace_members_must_satisfy_internal_minimum_versions(self):
+        timecourse = self.manifests["timecourse"][1]["package"]
+        timecourse["version"] = "0.1.1"
+        ordered = ci.ordered_members(self.manifests, self.identity["publisher"])
+        selected = {member["name"]: member for member in ordered}
+        self.assertEqual(selected["timecourse"]["version"], "0.1.1")
+        self.assertEqual(
+            selected["response_models"]["dependencies"]["timecourse"]["version"],
+            "0.1.0",
+        )
+        timecourse["version"] = "0.2.0"
+        with self.assertRaisesRegex(ValueError, "workspace member version 0.2.0"):
             ci.ordered_members(self.manifests, self.identity["publisher"])
+
+    def test_only_unchanged_member_trees_can_reuse_existing_versions(self):
+        member = self.members[0]
+        entry = self.make_entry(member)
+        record = SimpleNamespace(uri="at://fixture/older-member", entry=entry)
+        publisher = MemoryPublisher({(entry.name, entry.version): record})
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ci.git("init", "-q", cwd=root)
+            directory = root / member["path"]
+            directory.mkdir(parents=True)
+            page = directory / "README.md"
+            page.write_text("First member release.\n", encoding="utf-8")
+
+            def commit(message):
+                ci.git("add", ".", cwd=root)
+                ci.git(
+                    "-c",
+                    "user.name=Release Test",
+                    "-c",
+                    "user.email=test@example.org",
+                    "commit",
+                    "-qm",
+                    message,
+                    cwd=root,
+                )
+                return ci.git("rev-parse", "HEAD", cwd=root)
+
+            entry.commit = commit("Publish the member")
+            (root / "README.md").write_text("Workspace release.\n", encoding="utf-8")
+            self.identity["commit"] = commit("Update the workspace only")
+            with patch.object(ci, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "must pin this release commit"):
+                    ci.check_existing(self.identity, member, publisher)
+                self.identity["exact_members"] = False
+                self.assertIs(
+                    ci.check_existing(self.identity, member, publisher), record
+                )
+                page.write_text("Edited member.\n", encoding="utf-8")
+                self.identity["commit"] = commit("Change the member")
+                with self.assertRaisesRegex(
+                    ValueError, "publish an updated member version"
+                ):
+                    ci.check_existing(self.identity, member, publisher)
 
     def test_workspace_can_be_opened_through_a_system_directory_symlink(self):
         with TemporaryDirectory() as tmp:

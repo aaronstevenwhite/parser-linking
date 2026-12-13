@@ -4,6 +4,7 @@ branch = "main"
 publisher = "did:plc:34mbm5v3umztwvvgnttvcz6e"
 handle = "aaronstevenwhite.io"
 version = "0.1.0"
+exact_members = true
 workspace = "parser_linking"
 display_name = "Parser linking"
 description = "QVR packages for relating parser-state measures to time-aligned behavioral and neural data."

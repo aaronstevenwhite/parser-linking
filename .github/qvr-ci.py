@@ -93,6 +93,8 @@ def member_manifests(root: Path) -> dict:
 
 
 def ordered_members(members: dict, publisher: str) -> list[dict]:
+    from quivers.packages.versions import Version
+
     pending = {}
     for name, (path, manifest) in members.items():
         deps = {}
@@ -112,10 +114,12 @@ def ordered_members(members: dict, publisher: str) -> list[dict]:
                     raise ValueError(
                         f"{name}/{dep} must resolve to the workspace publisher."
                     )
-                version = members[dep][1]["package"]["version"]
-                if declaration["version"] != version:
+                minimum = Version.parse(declaration["version"])
+                version = Version.parse(members[dep][1]["package"]["version"])
+                if not minimum.compatible(version) or version.key() < minimum.key():
                     raise ValueError(
-                        f"{name}/{dep} must use the workspace member version {version}."
+                        f"{name}/{dep} requires {minimum.render()}, which the workspace "
+                        f"member version {version.render()} does not satisfy."
                     )
             deps[dep] = declaration
         pending[name] = {
@@ -235,6 +239,7 @@ def release_identity(cfg: dict) -> dict:
         or not DID.fullmatch(did)
         or not VERSION.fullmatch(version)
         or not NAME.fullmatch(workspace)
+        or not isinstance(row.get("exact_members", False), bool)
     ):
         raise ValueError("Invalid workspace release configuration.")
     if (
@@ -334,8 +339,8 @@ def check_existing(identity: dict, member: dict, publisher):
     entry = record.entry
     if (
         version not in publisher.available(member["name"])
-        or (entry.url, entry.commit, entry.subdir)
-        != (identity["git"], identity["commit"], member["path"])
+        or entry.url != identity["git"]
+        or entry.subdir != member["path"]
         or sorted(module.path for module in entry.modules) != member["modules"]
     ):
         raise ValueError(f"{record.uri} is yanked or pins different source or modules.")
@@ -349,6 +354,28 @@ def check_existing(identity: dict, member: dict, publisher):
     }
     if expected != actual:
         raise ValueError(f"{record.uri} pins different dependencies.")
+    if entry.commit != identity["commit"]:
+        if identity.get("exact_members", False):
+            raise ValueError(f"{record.uri} must pin this release commit.")
+        path = member["path"]
+        old_tree = git(
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            f"{entry.commit}:{path}",
+            cwd=ROOT,
+        )
+        new_tree = git(
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            f"{identity['commit']}:{path}",
+            cwd=ROOT,
+        )
+        if old_tree != new_tree:
+            raise ValueError(
+                f"{record.uri} differs from {path}; publish an updated member version."
+            )
     return record
 
 
@@ -402,6 +429,8 @@ def check_workspace_tool() -> None:
 
 
 def workspace_command(identity: dict, *options: str) -> None:
+    if identity.get("exact_members", False):
+        options = ("--exact-members", *options)
     run(
         "qvr",
         "publish-workspace",
@@ -419,7 +448,6 @@ def workspace_command(identity: dict, *options: str) -> None:
         identity["description"],
         "--docs",
         f"{identity['git'].removesuffix('.git')}/blob/{identity['commit']}/README.md",
-        "--exact-members",
         "--json",
         *options,
     )
@@ -511,7 +539,7 @@ def install_as_consumer(identity: dict, members: list[dict], publisher) -> None:
         for package in read(consumer / "qvr.lock")["package"]:
             if (record := records.pop(package["name"], None)) is not None:
                 if (package["commit"], package["record"], package["version"]) != (
-                    identity["commit"],
+                    record.entry.commit,
                     record.cid,
                     record.entry.version.render(),
                 ):
