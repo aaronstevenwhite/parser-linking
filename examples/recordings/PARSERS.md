@@ -6,7 +6,9 @@ Both adapters read `events.tsv` from a prepared recording and write `parser_feat
 
 ## Causal feature-based parser
 
-We use the text-trained FeatureMG parser from the TRF study for the recording examples. Its lexical model takes the observed words as input and predicts MG feature sequences for each word. The parser uses these scores in a beam of QVR-checked derivations. The two readouts are the beam-weighted expected numbers of Merge and Move operations at the current scan.
+We use the text-trained FeatureMG parser from the TRF study for the recording examples. Its lexical model fine-tunes SmolLM2-360M for 6,000 updates on 141,923 training rows, including 38 directly annotated MG derivations. For the derived training rows, the corpus preparation projects headed constituent trees to MG feature sequences.
+
+The lexical model predicts MG feature sequences from the observed words. The parser uses these scores in a beam of QVR-checked derivations. The two readouts are the beam-weighted expected numbers of Merge and Move operations at the current scan.
 
 The adapter needs an installed `trf_tenure`, a causal checkpoint from `trf-tenure train`, and the matching `lexicon.json`. Train and export these files in the parser's own environment. Keep the fitted coefficients and recording artifacts in a separate environment if the parser and response model use different Quivers versions.
 
