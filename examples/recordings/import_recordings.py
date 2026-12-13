@@ -7,8 +7,9 @@ import csv
 from collections import defaultdict
 from collections.abc import Iterator
 from difflib import SequenceMatcher
-from hashlib import sha256
+from hashlib import sha1, sha256
 from pathlib import Path
+import json
 import math
 import re
 from shutil import copyfileobj
@@ -16,7 +17,7 @@ from tempfile import NamedTemporaryFile
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
-from layers_recordings import Observation, Recording, Word, write_layers
+from layers_recordings import Observation, Recording, SignalArray, Word, write_layers
 
 
 _NATURAL = (
@@ -33,27 +34,43 @@ _FMRI_ROI = (
     "&resourcekey=0-ARwdq-glqHM9Eh_CjHWI3A"
 )
 _EEG_STEM = "sub-001/eeg/sub-001_task-alicelistening"
-_MEG_STEM = "sub-01/ses-0/meg/sub-01_ses-0_task-0"
 _EEG = f"https://data.nemar.org/nm000180/v1.1.2/{_EEG_STEM}"
-_MEG = f"https://data.nemar.org/nm000229/v1.0.2/{_MEG_STEM}"
+_NEMAR = {
+    "eeg": (
+        "nm000180",
+        "v1.1.2",
+        "18fff13edd212c48ddf83ad68077f04ab22627434aac672624e3059a9edf3a03",
+    ),
+    "meg": (
+        "nm000229",
+        "v1.0.2",
+        "939ca2c4b352adb9e1916ccf817833eb130340cbc6e4a471bff531edb8fea35c",
+    ),
+}
 _END_SENTENCE = re.compile(r"[.!?][\"'’”)]*$")
 
 
-def fetch(cache: Path, name: str, url: str, digest: str | None = None) -> Path:
-    """Download a source artifact once and verify its SHA-256 when available."""
+def fetch(
+    cache: Path, name: str, url: str, digest: str, *, algorithm: str = "sha256"
+) -> Path:
+    """Download a source artifact once and verify its release digest."""
     cache.mkdir(parents=True, exist_ok=True)
     path = cache / name
 
     def check(candidate):
-        if digest is not None:
-            with candidate.open("rb") as data:
-                actual = sha256()
-                while block := data.read(1024 * 1024):
-                    actual.update(block)
-            if actual.hexdigest() != digest:
-                raise ValueError(
-                    f"{candidate.name} failed the published SHA-256 check."
-                )
+        if algorithm == "sha256":
+            actual = sha256()
+        elif algorithm == "git":
+            actual = sha1(f"blob {candidate.stat().st_size}\0".encode("ascii"))
+        else:
+            raise ValueError(f"Unsupported source checksum: {algorithm}.")
+        with candidate.open("rb") as data:
+            while block := data.read(1024 * 1024):
+                actual.update(block)
+        if actual.hexdigest() != digest:
+            raise ValueError(
+                f"{candidate.name} failed the {algorithm} integrity check."
+            )
 
     if path.is_file():
         check(path)
@@ -70,6 +87,49 @@ def fetch(cache: Path, name: str, url: str, digest: str | None = None) -> Path:
         finally:
             temp.unlink(missing_ok=True)
     return path
+
+
+def nemar_manifest(cache: Path, modality: str) -> tuple[str, dict[str, dict]]:
+    dataset, release, digest = _NEMAR[modality]
+    root = f"https://data.nemar.org/{dataset}/{release}"
+    file = fetch(
+        cache, f"{dataset}-{release}-manifest.json", f"{root}/manifest.json", digest
+    )
+    return root, {
+        entry["path"]: entry for entry in json.loads(file.read_text(encoding="utf-8"))
+    }
+
+
+def nemar_files(cache: Path, modality: str, paths: list[str]) -> dict[str, Path]:
+    root, manifest = nemar_manifest(cache, modality)
+    missing = [path for path in paths if path not in manifest]
+    if missing:
+        raise ValueError(
+            f"The pinned {modality.upper()} release has no {', '.join(missing)}."
+        )
+    return {
+        path: fetch(
+            cache,
+            path.rsplit("/", 1)[-1],
+            f"{root}/{path}",
+            manifest[path]["checksum"],
+            algorithm=manifest[path]["checksum_algorithm"],
+        )
+        for path in paths
+    }
+
+
+def nemar_stem(modality: str, subject: int, session: int = 0, task: int = 0) -> str:
+    if modality == "eeg":
+        base = f"sub-{subject:03}"
+        return f"{base}/eeg/{base}_task-alicelistening"
+    base = f"sub-{subject:02}"
+    return f"{base}/ses-{session}/meg/{base}_ses-{session}_task-{task}"
+
+
+def nemar_url(modality: str, path: str) -> str:
+    dataset, release, _ = _NEMAR[modality]
+    return f"https://data.nemar.org/{dataset}/{release}/{path}"
 
 
 def table(
@@ -275,18 +335,20 @@ def provo(cache: Path, item: int, participants: int) -> list[Recording]:
     return result
 
 
-def _neural_words(path: Path, modality: str, seconds: float) -> list[Word]:
+def _neural_words(
+    path: Path, modality: str, seconds: float, *, start_s: float = 0.0
+) -> list[Word]:
     words = []
     fragments = {}
 
     for row in table(path):
-        if row["trial_type"] != "word" or float(row["onset"]) >= seconds:
+        if row["trial_type"] != "word" or not start_s <= float(row["onset"]) < seconds:
             continue
         if modality == "meg" and row["condition"] != "sentence":
             continue
         if modality == "eeg":
-            identifier, sentence = row["word_index"], row["sentence_id"]
-            position = int(row["position_in_sentence"])
+            identifier, sequence = row["word_index"], row["sentence_id"]
+            source_position = int(row["position_in_sentence"])
             features = {
                 key: row[key]
                 for key in ("segment", "log_freq", "sound_power", "ngram_surprisal")
@@ -295,17 +357,22 @@ def _neural_words(path: Path, modality: str, seconds: float) -> list[Word]:
             sequence = f"{row['story']}-{row['sequence_id']}"
             source_position = int(row["word_index"]) + 1
             identifier = f"{sequence}-{source_position}"
-            fragment, previous, position = fragments.get(sequence, (0, 0, 0))
-            if fragment == 0 or source_position != previous + 1:
-                fragment += 1
-                position = 0
-            position += 1
-            fragments[sequence] = fragment, source_position, position
-            sentence = f"{sequence}-part-{fragment}"
             features = {key: row[key] for key in ("speech_rate", "voice", "sound_id")}
             features.update(
                 {"source_sequence": sequence, "source_position": str(source_position)}
             )
+        fragment, previous, position = fragments.get(sequence, (0, 0, 0))
+        if fragment == 0 or source_position != previous + 1:
+            fragment += 1
+            position = 0
+        position += 1
+        fragments[sequence] = fragment, source_position, position
+        if modality == "eeg":
+            sentence = sequence if fragment == 1 else f"{sequence}-part-{fragment}"
+            if source_position != position:
+                features["source_position"] = str(source_position)
+        else:
+            sentence = f"{sequence}-part-{fragment}"
         words.append(
             Word(
                 identifier,
@@ -320,122 +387,363 @@ def _neural_words(path: Path, modality: str, seconds: float) -> list[Word]:
     return words
 
 
-def _sample_signal(
-    raw, channel: str, seconds: float, scale: float, *, start_s: float = 0
-) -> list[Observation]:
+def _sample_array(
+    raw, channels: tuple[str, ...], seconds: float, scale: float, sample_hz: int
+) -> tuple:
     from fractions import Fraction
-
+    from numpy import arange
     from scipy.signal import resample_poly
 
-    target = 20
     frequency = raw.info["sfreq"]
-    ratio = (Fraction(target) / Fraction(str(frequency))).limit_denominator()
-    if not math.isclose(float(ratio) * frequency, target, abs_tol=1e-10):
+    ratio = (Fraction(sample_hz) / Fraction(str(frequency))).limit_denominator()
+    if not math.isclose(float(ratio) * frequency, sample_hz, abs_tol=1e-10):
         raise ValueError(
-            f"The source sampling rate {frequency} cannot be converted to 20 Hz."
+            f"The source sampling rate {frequency} cannot be converted to {sample_hz} Hz."
         )
-    (signal,) = raw.get_data(
-        picks=[channel], stop=min(raw.n_times, math.ceil(seconds * frequency))
+    data = raw.get_data(
+        picks=list(channels), stop=min(raw.n_times, math.ceil(seconds * frequency))
     )
-    values = resample_poly(signal, ratio.numerator, ratio.denominator) * scale
+    samples = resample_poly(data, ratio.numerator, ratio.denominator, axis=1).T * scale
+    times = arange(len(samples)) / sample_hz
+    keep = times < seconds
+    return times[keep], samples[keep]
+
+
+def _sample_observations(
+    times, values, channel: str, sample_hz: int
+) -> list[Observation]:
     return [
-        Observation(f"sample-{index}", index / target, float(value), None, channel)
-        for index, value in enumerate(values)
-        if start_s <= index / target < seconds
+        Observation(
+            f"sample-{round(float(time) * sample_hz)}",
+            float(time),
+            float(value),
+            None,
+            channel,
+        )
+        for time, value in zip(times, values[:, 0], strict=True)
     ]
 
 
-def alice_eeg(cache: Path, seconds: float) -> list[Recording]:
+def good_sensor_channels(channels_tsv: Path, modality: str) -> tuple[str, ...]:
+    """Return published non-bad primary channels in acquisition order."""
+    kind = {"eeg": "EEG", "meg": "MEGGRADAXIAL"}[modality]
+    return tuple(
+        row["name"]
+        for row in table(channels_tsv)
+        if row["type"] == kind and row["status"].casefold() != "bad"
+    )
+
+
+def _choose_channels(
+    sidecar: Path, modality: str, requested: tuple[str, ...] | None
+) -> tuple[str, ...]:
+    available = good_sensor_channels(sidecar, modality)
+    if not available:
+        raise ValueError("The source sidecar does not report usable primary channels.")
+    if requested is None:
+        return available
+    if set(requested).difference(available):
+        raise ValueError(
+            "The channel list includes missing or bad sensors for this recording."
+        )
+    return requested
+
+
+def _geometry_sources(cache: Path, modality: str, paths: list[str]) -> list[dict]:
+    _, manifest = nemar_manifest(cache, modality)
+    return [
+        {
+            "url": nemar_url(modality, path),
+            "checksum": manifest[path]["checksum"],
+            "algorithm": manifest[path]["checksum_algorithm"],
+        }
+        for path in paths
+        if path in manifest
+    ]
+
+
+def _eeg_geometry(cache: Path, stem: str, channels: tuple[str, ...]) -> dict:
+    participant = stem.rsplit("_task-", 1)[0]
+    electrodes = f"{participant}_space-CapTrak_electrodes.tsv"
+    system = f"{participant}_space-CapTrak_coordsystem.json"
+    metadata = f"{stem}_eeg.json"
+    paths = [electrodes, system, metadata, f"{stem}_channels.tsv"]
+    files = nemar_files(cache, "eeg", paths)
+    coordinates = json.loads(files[system].read_text(encoding="utf-8"))
+    sidecar = json.loads(files[metadata].read_text(encoding="utf-8"))
+    if coordinates.get("EEGCoordinateUnits") != "m":
+        raise ValueError("The Alice electrode positions must be recorded in meters.")
+    positions = {
+        row["name"]: [_number(row[c]) for c in ("x", "y", "z")]
+        for row in table(files[electrodes])
+    }
+    return {
+        "coordinate_frame": coordinates["EEGCoordinateSystem"],
+        "coordinate_units": "m",
+        "electrode_positions_m": {
+            name: positions[name] for name in channels if name in positions
+        },
+        "head_fiducials_m": coordinates.get("AnatomicalLandmarkCoordinates", {}),
+        "eeg_reference": sidecar.get("EEGReference"),
+        "placement_scheme": sidecar.get("EEGPlacementScheme"),
+        "acquisition_sample_hz": sidecar.get("SamplingFrequency"),
+        "geometry_sources": _geometry_sources(cache, "eeg", paths),
+    }
+
+
+def _meg_geometry_paths(stem: str) -> tuple[str, str, str, str]:
+    session = stem.rsplit("_task-", 1)[0]
+    return (
+        f"{stem}_markers.mrk",
+        f"{session}_acq-ELP_headshape.pos",
+        f"{session}_acq-HSP_headshape.pos",
+        f"{session}_coordsystem.json",
+    )
+
+
+def _meg_geometry(
+    cache: Path, stem: str, raw, channels: tuple[str, ...], paths: list[str]
+) -> dict:
+    selected = {entry["ch_name"]: entry for entry in raw.info["chs"]}
+    registered = all(path in paths for path in _meg_geometry_paths(stem)[:3])
+    trans = raw.info.get("dev_head_t") if registered else None
+    return {
+        "coordinate_frame": "mne-device",
+        "coordinate_units": "m",
+        "coil_loc": {
+            name: [
+                float(x) if math.isfinite(x) else None for x in selected[name]["loc"]
+            ]
+            for name in channels
+        },
+        "coil_type_fiff": {name: int(selected[name]["coil_type"]) for name in channels},
+        "device_to_head": None if trans is None else trans["trans"].tolist(),
+        "device_to_head_source": "KIT marker and digitizer fit"
+        if trans is not None
+        else None,
+        "head_points_m": [
+            {
+                "kind_fiff": int(point["kind"]),
+                "id_fiff": int(point["ident"]),
+                "position_m": point["r"].tolist(),
+            }
+            for point in raw.info.get("dig") or []
+        ],
+        "acquisition_sample_hz": raw.info["sfreq"],
+        "geometry_sources": _geometry_sources(
+            cache, "meg", paths + [f"{stem}_channels.tsv"]
+        ),
+    }
+
+
+def _eeg_name(subject: int) -> str:
+    return f"alice-eeg-sub{subject:03}"
+
+
+def _meg_name(subject: int, session: int, task: int) -> str:
+    return f"masc-meg-sub{subject:02}-ses{session}-task{task}"
+
+
+def meg_story_intervals(path: Path) -> list[tuple[float, float, float]]:
+    """Keep the analysis intervals for all story stretches between word lists."""
+    intervals = []
+    condition = None
+    start, preceding_end, latest_end = 0.0, 0.0, 0.0
+    for row in table(path):
+        current = row["condition"]
+        if current not in {"sentence", "word_list"}:
+            continue
+        onset = float(row["onset"])
+        end = onset + float(row["duration"])
+        if current != condition:
+            if condition == "sentence":
+                intervals.append((start, max(preceding_end, start - 1), onset))
+            condition, start, preceding_end = current, onset, latest_end
+        latest_end = max(latest_end, end)
+    if condition == "sentence":
+        intervals.append((start, max(preceding_end, start - 1), latest_end + 1))
+    return intervals
+
+
+def stimulus_runs(
+    cache: Path, modality: str, subject: int, session: int = 0, task: int = 0
+) -> list[tuple[str, list[Word]]]:
+    """Prepare exactly the lexical inputs used by the full neural imports."""
+    stem = nemar_stem(modality, subject, session, task)
+    path = f"{stem}_events.tsv"
+    events = nemar_files(cache, modality, [path])[path]
+    if modality == "eeg":
+        return [(_eeg_name(subject), _neural_words(events, "eeg", math.inf))]
+    name = _meg_name(subject, session, task)
+    return [
+        (f"{name}-story-{i:02}", words)
+        for i, (first_word, _, end) in enumerate(meg_story_intervals(events), 1)
+        if (words := _neural_words(events, "meg", end, start_s=first_word))
+    ]
+
+
+def alice_eeg(
+    cache: Path,
+    seconds: float | None,
+    subject: int = 1,
+    *,
+    requested_channels: tuple[str, ...] | None = None,
+    sample_hz: int = 20,
+) -> list[Recording]:
     from mne.io import read_raw_brainvision
 
-    base = _EEG_STEM.rsplit("/", 1)[-1]
-    events_url, response = f"{_EEG}_events.tsv", f"{_EEG}_eeg.eeg"
-    events = fetch(
-        cache,
-        f"{base}_events.tsv",
-        events_url,
-        "57347e7c0e5a0b8fac5b0cd6c6ce523fa251481214cd80bae256fd9aad45b540",
+    stem = nemar_stem("eeg", subject)
+    events_path, response_path, header_path, marker_path, channel_path = (
+        f"{stem}{suffix}"
+        for suffix in (
+            "_events.tsv",
+            "_eeg.eeg",
+            "_eeg.vhdr",
+            "_eeg.vmrk",
+            "_channels.tsv",
+        )
     )
-    header = fetch(
+    files = nemar_files(
         cache,
-        f"{base}_eeg.vhdr",
-        f"{_EEG}_eeg.vhdr",
-        "86568dcbf992dd8942a048d460b71504d0fb09ac316412b090a1a85d6bc99efb",
+        "eeg",
+        [events_path, response_path, header_path, marker_path, channel_path],
     )
-    fetch(
-        cache,
-        f"{base}_eeg.eeg",
-        response,
-        "e101562b63c01904cfe9637b84aa698bf01a8c90060e950a7ef4d6680b024da2",
+    raw = read_raw_brainvision(files[header_path], preload=False, verbose="ERROR")
+    packed = seconds is None or requested_channels is not None
+    channels = (
+        _choose_channels(files[channel_path], "eeg", requested_channels)
+        if packed
+        else ("27",)
     )
-    fetch(
-        cache,
-        f"{base}_eeg.vmrk",
-        f"{_EEG}_eeg.vmrk",
-        "92784b05bc52b776d9248e3679585a86059b94fbd3714b09d5ac2359fe02c04a",
+    end = seconds if seconds is not None else raw.n_times / raw.info["sfreq"]
+    words = _neural_words(files[events_path], "eeg", end)
+    times, values = _sample_array(raw, channels, end, 1e6, sample_hz)
+    signal = (
+        SignalArray(times, values, channels, _eeg_geometry(cache, stem, channels))
+        if packed
+        else None
     )
-    raw = read_raw_brainvision(header, preload=False, verbose="ERROR")
-    words = _neural_words(events, "eeg", seconds)
-    samples = _sample_signal(raw, "27", seconds, 1e6)
+    samples = (
+        [] if packed else _sample_observations(times, values, channels[0], sample_hz)
+    )
     return [
         Recording(
-            "alice-eeg-sub001",
+            _eeg_name(subject),
             "eeg",
-            "recording sample zero; word onsets from the same EEG run",
-            events_url,
-            response,
+            "recording sample zero and word onsets from the EEG run",
+            nemar_url("eeg", events_path),
+            nemar_url("eeg", response_path),
             "CC-BY-4.0",
             words,
             samples,
             "microvolt",
-            20,
+            sample_hz,
+            signal=signal,
         )
     ]
 
 
-def masc_meg(cache: Path, seconds: float) -> list[Recording]:
+def masc_meg(
+    cache: Path,
+    seconds: float | None,
+    subject: int = 1,
+    session: int = 0,
+    task: int = 0,
+    *,
+    requested_channels: tuple[str, ...] | None = None,
+    sample_hz: int = 20,
+) -> list[Recording]:
+
+    stem = nemar_stem("meg", subject, session, task)
+    events_path, response_path, channel_path = (
+        f"{stem}_events.tsv",
+        f"{stem}_meg.con",
+        f"{stem}_channels.tsv",
+    )
+    files = nemar_files(cache, "meg", [events_path, response_path, channel_path])
+    events = files[events_path]
+    packed = seconds is None or requested_channels is not None
+    raw, geometry_paths = _read_kit(cache, files[response_path], stem, packed)
+    channels = (
+        _choose_channels(files[channel_path], "meg", requested_channels)
+        if packed
+        else ("MEG 001",)
+    )
+    name = _meg_name(subject, session, task)
+    ending = raw.n_times / raw.info["sfreq"]
+    intervals = meg_story_intervals(events)
+    if seconds is not None:
+        intervals = intervals[:1]
+        ending = min(seconds, ending)
+    if not intervals:
+        raise ValueError("The requested MEG release has no annotated story interval.")
+    limit = min(intervals[-1][2], ending)
+    times, values = _sample_array(raw, channels, limit, 1e15, sample_hz)
+    geometry = (
+        _meg_geometry(cache, stem, raw, channels, geometry_paths) if packed else {}
+    )
+    recordings = []
+    for i, (first_word, start, stop) in enumerate(intervals, 1):
+        stop = min(ending, stop)
+        words = _neural_words(events, "meg", stop, start_s=first_word)
+        if not words:
+            continue
+        keep = (times >= start) & (times < stop)
+        interval_times, interval_values = times[keep], values[keep]
+        signal = (
+            SignalArray(interval_times, interval_values, channels, geometry)
+            if packed
+            else None
+        )
+        samples = (
+            []
+            if packed
+            else _sample_observations(
+                interval_times, interval_values, channels[0], sample_hz
+            )
+        )
+        recordings.append(
+            Recording(
+                f"{name}-story-{i:02}" if seconds is None else name,
+                "meg",
+                "recording sample zero and word onsets from the MEG run",
+                nemar_url("meg", events_path),
+                nemar_url("meg", response_path),
+                "CC0-1.0",
+                words,
+                samples,
+                "femtotesla",
+                sample_hz,
+                signal=signal,
+                participant_id=f"masc-sub{subject:02}",
+                acquisition_id=name,
+            )
+        )
+    if not recordings:
+        raise ValueError("The requested MEG interval has no timed story words.")
+    return recordings
+
+
+def _read_kit(cache: Path, data: Path, stem: str, geometry: bool):
     from mne.io import read_raw_kit
+    from numpy import loadtxt
 
-    base = _MEG_STEM.rsplit("/", 1)[-1]
-    events_url, response = f"{_MEG}_events.tsv", f"{_MEG}_meg.con"
-    events = fetch(
-        cache,
-        f"{base}_events.tsv",
-        events_url,
-        "8bdbdb3f630aa612c5667f501faccc38ac32be3c6ab08623e92f11878a4fb83c",
-    )
-    recording = fetch(
-        cache,
-        f"{base}_meg.con",
-        response,
-        "2b52436e880185d4f51195322a26b0848cf5243c9ded51dc30a1bd5dc5e1d018",
-    )
-    raw = read_raw_kit(recording, preload=False, verbose="ERROR")
-    # Word-list trials are interleaved. Analyze the continuous first story stretch.
-    rows = list(table(events))
-    first_list = min(
-        float(row["onset"]) for row in rows if row["condition"] == "word_list"
-    )
-    cutoff = min(seconds, first_list)
-    words = _neural_words(events, "meg", cutoff)
-    samples = _sample_signal(
-        raw, "MEG 001", cutoff, 1e15, start_s=max(0.0, words[0].onset_s - 1)
-    )
-
-    return [
-        Recording(
-            "masc-meg-sub01-ses0-task0",
-            "meg",
-            "recording sample zero; word onsets from the same MEG run",
-            events_url,
-            response,
-            "CC0-1.0",
-            words,
-            samples,
-            "femtotesla",
-            20,
-        )
-    ]
+    if not geometry:
+        return read_raw_kit(data, preload=False, verbose="ERROR"), []
+    _, manifest = nemar_manifest(cache, "meg")
+    paths = [path for path in _meg_geometry_paths(stem) if path in manifest]
+    source = nemar_files(cache, "meg", paths)
+    mrk, elp, hsp, _ = _meg_geometry_paths(stem)
+    kwargs = {}
+    if mrk in source and elp in source and hsp in source:
+        # FastSCAN .pos files use millimeters in the digitizer frame. MNE
+        # accepts the landmark and head shape arrays in meters.
+        kwargs = {
+            "mrk": source[mrk],
+            "elp": loadtxt(source[elp], comments="%") / 1_000,
+            "hsp": loadtxt(source[hsp], comments="%") / 1_000,
+        }
+    return read_raw_kit(data, preload=False, verbose="ERROR", **kwargs), paths
 
 
 def _alignment_form(word: str) -> str:
@@ -524,7 +832,13 @@ def _alice_sentences(
     return result
 
 
-def alice_fmri(cache: Path, seconds: float | None) -> list[Recording]:
+def alice_fmri(
+    cache: Path,
+    seconds: float | None,
+    subject: int | str = 18,
+    *,
+    all_rois: bool = False,
+) -> list[Recording]:
     events = fetch(
         cache,
         "alice-fmri-annotations.tsv",
@@ -563,34 +877,94 @@ def alice_fmri(cache: Path, seconds: float | None) -> list[Recording]:
         if seconds is None or row["start"] < seconds
     ]
     with ZipFile(data) as archive:
-        raw = archive.read("alice_data_shared/10mm/s18-timecourses.txt").decode("ascii")
-    rows = [line.split() for line in raw.splitlines() if line.strip()]
+        roi_files = {
+            int(match.group(1)): name
+            for name in archive.namelist()
+            if (
+                match := re.fullmatch(
+                    r"alice_data_shared/10mm/s(\d+)-timecourses.txt", name
+                )
+            )
+        }
+        selected = sorted(roi_files) if subject == "all" else [int(subject)]
+        if any(i not in roi_files for i in selected):
+            raise ValueError(f"The Alice 10-mm ROI archive has no subject {subject}.")
+        return [
+            _roi_recording(
+                i,
+                archive.read(roi_files[i]).decode("ascii"),
+                seconds,
+                words,
+                all_rois=all_rois,
+            )
+            for i in selected
+        ]
+
+
+def _roi_recording(
+    subject: int,
+    table_text: str,
+    seconds: float | None,
+    words: list[Word],
+    *,
+    all_rois: bool,
+) -> Recording:
+    rows = [line.split() for line in table_text.splitlines() if line.strip()]
     if len(rows) != 362 or any(len(row) != 6 for row in rows):
         raise ValueError(
-            "The 10-mm sub-18 ROI table must contain 362 rows and six ROIs."
+            f"The 10-mm sub-{subject} ROI table must contain 362 rows and six ROIs."
         )
+    amplitudes = [float(row[0]) for row in rows]
+    status = "observed" if len(set(amplitudes)) > 1 else "constant"
     # The padded audio and word boundaries start in the scanner clock. The
     # published ROI table omitted the first ten 2-second volumes.
-    observations = [
-        Observation(f"volume-{i + 10}", 20.0 + 2 * i, float(row[0]), None, "LATL")
-        for i, row in enumerate(rows)
-        if seconds is None or 20.0 + 2 * i < seconds
-    ]
-    return [
-        Recording(
-            "alice-fmri-sub18",
-            "fmri",
-            "scanner's first volume; published ROI samples start at 20 s",
-            _FMRI,
-            _FMRI_ROI,
-            "CC0-1.0",
-            words,
-            observations,
-            "arbitrary",
-            0.5,
-            source_response_license="CC-BY-4.0",
+    observations = []
+    signal = None
+    if all_rois:
+        from numpy import arange, asarray
+
+        channels = ("LATL", "RATL", "LPTL", "LIPL", "LPreM", "LIFG")
+        values = asarray(rows, dtype=float)
+        times = 20 + 2 * arange(len(rows), dtype=float)
+        keep = times < (seconds if seconds is not None else math.inf)
+        signal = SignalArray(
+            times[keep],
+            values[keep],
+            channels,
+            {
+                "measurement": "BOLD region mean",
+                "region_radius_mm": 10,
+                "region_labels": list(channels),
+                "channel_status": {
+                    name: "observed" if len(set(values[:, j])) > 1 else "constant"
+                    for j, name in enumerate(channels)
+                },
+                "localizer_centers_mni": None,
+                "geometry_sources": [
+                    {"url": _FMRI_ROI, "role": "author ROI time-course archive"}
+                ],
+            },
         )
-    ]
+    else:
+        observations = [
+            Observation(f"volume-{i + 10}", 20.0 + 2 * i, value, None, "LATL", status)
+            for i, value in enumerate(amplitudes)
+            if seconds is None or 20.0 + 2 * i < seconds
+        ]
+    return Recording(
+        f"alice-fmri-sub{subject:02}",
+        "fmri",
+        "scanner's first volume; published ROI samples start at 20 s",
+        _FMRI,
+        _FMRI_ROI,
+        "CC0-1.0",
+        words,
+        observations,
+        "arbitrary",
+        0.5,
+        source_response_license="CC-BY-4.0",
+        signal=signal,
+    )
 
 
 def main() -> None:
@@ -611,6 +985,24 @@ def main() -> None:
     parser.add_argument(
         "--seconds", type=float, help="neural recording cutoff in seconds"
     )
+    parser.add_argument(
+        "--subject",
+        help="numeric source participant ID, or all for the Alice fMRI archive",
+    )
+    parser.add_argument("--session", type=int, default=0, help="MEG session number")
+    parser.add_argument("--task", type=int, default=0, help="MEG task number")
+    parser.add_argument(
+        "--full", action="store_true", help="retain the full neural recording"
+    )
+    parser.add_argument(
+        "--channels", type=Path, help="ordered EEG or MEG channel names, one per line"
+    )
+    parser.add_argument(
+        "--sample-hz", type=int, default=20, help="output EEG or MEG sample rate"
+    )
+    parser.add_argument(
+        "--all-rois", action="store_true", help="store all six 10 mm fMRI regions"
+    )
     args = parser.parse_args()
     if args.participants < 1 or args.item < 1:
         parser.error("Choose positive item and participant counts.")
@@ -618,22 +1010,80 @@ def main() -> None:
         math.isfinite(args.seconds) and args.seconds > 0
     ):
         parser.error("Choose a positive finite recording cutoff.")
+    if (
+        args.subject
+        and args.subject != "all"
+        and not (args.subject.isdecimal() and int(args.subject) > 0)
+    ):
+        parser.error("Choose a positive subject ID.")
+    if args.subject and args.modality in {"spr", "eye"}:
+        parser.error("Use item and participants for reading records.")
+    if args.subject == "all" and args.modality != "fmri":
+        parser.error("Use a numeric subject for each EEG or MEG run.")
+    if args.full and args.seconds is not None:
+        parser.error("Use either a recording cutoff or the full recording.")
+    if (
+        args.session < 0
+        or args.task < 0
+        or ((args.session or args.task) and args.modality != "meg")
+    ):
+        parser.error("Nonnegative session and task numbers select a MEG recording.")
+    end = None if args.full else args.seconds or 90.0
+    if args.sample_hz < 1 or (
+        (args.channels is not None or args.sample_hz != 20)
+        and args.modality not in {"eeg", "meg"}
+    ):
+        parser.error(
+            "Channel selection and sample rate apply to EEG or MEG recordings."
+        )
+    if args.all_rois and args.modality != "fmri":
+        parser.error("The ROI option applies only to fMRI recordings.")
+    channels = None
+    if args.channels is not None:
+        channels = tuple(
+            name.strip()
+            for name in args.channels.read_text(encoding="utf-8").splitlines()
+            if name.strip()
+        )
+        if not channels or len(set(channels)) != len(channels):
+            parser.error("List each requested channel once.")
     match args.modality:
         case "spr":
             recordings = natural_stories(args.cache, args.item, args.participants)
         case "eye":
             recordings = provo(args.cache, args.item, args.participants)
         case "eeg":
-            recordings = alice_eeg(args.cache, args.seconds or 90.0)
+            recordings = alice_eeg(
+                args.cache,
+                end,
+                int(args.subject or 1),
+                requested_channels=channels,
+                sample_hz=args.sample_hz,
+            )
         case "meg":
-            recordings = masc_meg(args.cache, args.seconds or 90.0)
+            recordings = masc_meg(
+                args.cache,
+                end,
+                int(args.subject or 1),
+                args.session,
+                args.task,
+                requested_channels=channels,
+                sample_hz=args.sample_hz,
+            )
         case "fmri":
-            recordings = alice_fmri(args.cache, args.seconds)
+            recordings = alice_fmri(
+                args.cache,
+                args.seconds,
+                args.subject or 18,
+                all_rois=args.all_rois,
+            )
     commit = write_layers(args.out, recordings)
     for run in recordings:
-        print(
-            f"{run.run_id}\t{len(run.words)} words\t{len(run.observations)} observations"
-        )
+        if run.signal is None:
+            count = f"{len(run.observations)} observations"
+        else:
+            count = f"{len(run.signal.times_s)} samples × {len(run.signal.channels)} channels"
+        print(f"{run.run_id}\t{len(run.words)} words\t{count}")
     print(f"Lairs commit {commit}")
 
 

@@ -10,8 +10,10 @@ import unittest
 from examples.recordings.layers_recordings import (
     Observation,
     Recording,
+    SignalArray,
     Word,
     read_layers,
+    read_signal,
     write_layers,
 )
 
@@ -92,6 +94,54 @@ class RecordingLayersTest(unittest.TestCase):
             self.assertEqual(session["clock"], "session-start")
             self.assertEqual(session["streams"][1]["offsetNanos"], 20_000_000_000)
             self.assertEqual(read_layers(output), [run])
+
+    def test_dense_signal_preserves_channels_units_and_verifies_committed_bytes(self):
+        from numpy import array
+        from numpy.testing import assert_array_equal
+
+        source = "https://example.org/eeg"
+        signal = SignalArray(
+            array([2.0, 2.05]),
+            array([[1.25, 4.0], [2.5, 8.0]]),
+            ("27", "30"),
+            {"eeg_reference": "average (offline)", "coordinate_units": "m"},
+        )
+        recording = Recording(
+            "listener",
+            "eeg",
+            "first sample",
+            source,
+            source,
+            "CC-BY-4.0",
+            [Word("1", "word", 2.0, 0.05, "1", 1)],
+            [],
+            "microvolt",
+            20,
+            signal=signal,
+        )
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "recording"
+            write_layers(out, [recording])
+            loaded = read_signal(out, "listener")
+            assert_array_equal(loaded.times_s, signal.times_s)
+            assert_array_equal(loaded.values, signal.values)
+            self.assertEqual(loaded.channels, signal.channels)
+            self.assertEqual(loaded.geometry, signal.geometry)
+            self.assertEqual(
+                len((out / "observations.tsv").read_text().splitlines()), 1
+            )
+            self.assertFalse(
+                read_layers(out, materialize_samples=False)[0].observations
+            )
+            observations = read_layers(out, sample_channels={"30"})[0].observations
+            self.assertEqual(
+                [(row.channel, row.value) for row in observations],
+                [("30", 4.0), ("30", 8.0)],
+            )
+            with (out / "signals" / "listener.npz").open("ab") as artifact:
+                artifact.write(b"changed")
+            with self.assertRaisesRegex(ValueError, "committed SHA-256"):
+                read_signal(out, "listener")
 
     def test_unknown_behavioral_word_is_rejected_before_output(self):
         source = "https://example.org/reading"

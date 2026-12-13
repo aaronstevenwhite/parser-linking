@@ -6,11 +6,20 @@ import csv
 import json
 import math
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Iterable
+from typing import TYPE_CHECKING, Iterable
+
+if TYPE_CHECKING:
+    from numpy import ndarray
+
+if __package__:
+    from .layers_artifacts import artifact_fields, verify_artifact
+else:
+    from layers_artifacts import artifact_fields, verify_artifact
 
 
 @dataclass(frozen=True)
@@ -35,6 +44,14 @@ class Observation:
 
 
 @dataclass(frozen=True)
+class SignalArray:
+    times_s: ndarray
+    values: ndarray
+    channels: tuple[str, ...]
+    geometry: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Recording:
     run_id: str
     modality: str
@@ -47,6 +64,9 @@ class Recording:
     unit: str
     sample_hz: float | None = None
     source_response_license: str | None = None
+    signal: SignalArray | None = None
+    participant_id: str | None = None
+    acquisition_id: str | None = None
 
 
 _LOCAL_AUTHORITY = "did:web:example.invalid:parser-linking"
@@ -65,12 +85,38 @@ _SIGNAL_MODALITY = {"eye": "eye-tracking", "eeg": "eeg", "meg": "meg", "fmri": "
 def _validate(run: Recording) -> None:
     if re.fullmatch(r"[a-zA-Z0-9._-]{1,90}", run.run_id) is None:
         raise ValueError("The run ID must be a restricted identifier.")
-    if run.modality not in _TASK or not run.words or not run.observations:
+    if (
+        run.modality not in _TASK
+        or not run.words
+        or (not run.observations and run.signal is None)
+    ):
         raise ValueError(f"{run.run_id} requires a modality, stimulus, and response.")
     if run.sample_hz is not None and not (
         math.isfinite(run.sample_hz) and run.sample_hz > 0
     ):
         raise ValueError(f"{run.run_id} has an invalid sampling rate.")
+    if run.signal is not None:
+        from numpy import all, diff, isfinite
+
+        values, times, channels = (
+            run.signal.values,
+            run.signal.times_s,
+            run.signal.channels,
+        )
+        if (
+            run.sample_hz is None
+            or run.modality not in {"eeg", "meg", "fmri"}
+            or times.ndim != 1
+            or not len(times)
+            or not channels
+            or len(channels) != len(set(channels))
+            or values.shape != (len(times), len(channels))
+            or times[0] < 0
+            or not all(diff(times) > 0)
+            or not all(isfinite(times))
+            or not all(isfinite(values))
+        ):
+            raise ValueError(f"{run.run_id} has an invalid sampled array.")
     words = {}
     previous = 0.0
     for row in run.words:
@@ -136,7 +182,60 @@ def _license(spdx: str) -> dict:
     return {"licenses": [{"spdx": spdx, "appliesTo": "whole"}]}
 
 
-def _make_records(run: Recording, created: str) -> tuple[dict, dict]:
+def _write_array(directory: Path, run: Recording) -> dict:
+    from numpy import asarray, savez_compressed
+
+    signal = run.signal
+    if signal is None:
+        return {}
+    path = directory / "signals" / f"{run.run_id}.npz"
+    geometry_bytes = (
+        json.dumps(signal.geometry, indent=2, allow_nan=False, sort_keys=True) + "\n"
+    ).encode("utf-8")
+    geometry = path.parent / f"{sha256(geometry_bytes).hexdigest()}.geometry.json"
+    path.parent.mkdir(exist_ok=True)
+    savez_compressed(
+        path,
+        times_s=signal.times_s,
+        values=signal.values,
+        channels=asarray(signal.channels),
+    )
+    if not geometry.exists():
+        geometry.write_bytes(geometry_bytes)
+    fields = artifact_fields(directory, path)
+    geometry_pin = artifact_fields(directory, geometry)
+    fields["features"]["entries"] += [
+        {
+            "key": "geometry_path",
+            "value": geometry_pin["features"]["entries"][0]["value"],
+        },
+        {"key": "geometry_sha256", "value": geometry_pin["contentDigest"]["value"]},
+    ]
+    return fields
+
+
+def _read_array(directory: Path, response: dict) -> SignalArray | None:
+    attrs = _feature_values(response)
+    if "artifact_path" not in attrs:
+        return None
+    from numpy import load
+
+    sample_file = verify_artifact(directory, response)
+    geometry_file = verify_artifact(
+        directory,
+        {
+            "contentDigest": {"algorithm": "sha256", "value": attrs["geometry_sha256"]},
+            "features": _features({"artifact_path": attrs["geometry_path"]}),
+        },
+    )
+    geometry = json.loads(geometry_file.read_text(encoding="utf-8"))
+    with load(sample_file, allow_pickle=False) as data:
+        return SignalArray(
+            data["times_s"], data["values"], tuple(data["channels"].tolist()), geometry
+        )
+
+
+def _make_records(run: Recording, created: str, array: dict) -> tuple[dict, dict]:
     records = {}
 
     def uri(collection: str, name: str) -> str:
@@ -161,17 +260,23 @@ def _make_records(run: Recording, created: str) -> tuple[dict, dict]:
         stream={"recordRef": session, "objectId": {"value": "stimulus"}},
         licensing=_license(run.license),
     )
-    participant = put(
-        "acquisition.participant",
-        "reader",
-        participantId=run.run_id,
-        species="homo-sapiens",
-        consent={
+    participant_key = run.participant_id or run.run_id
+    if re.fullmatch(r"[a-zA-Z0-9._-]{1,90}", participant_key) is None:
+        raise ValueError("The local participant ID must be a restricted identifier.")
+    participant = (
+        f"at://{_LOCAL_AUTHORITY}/pub.layers.acquisition.participant/{participant_key}"
+    )
+    records[participant] = {
+        "$type": "pub.layers.acquisition.participant",
+        "createdAt": created,
+        "participantId": participant_key,
+        "species": "homo-sapiens",
+        "consent": {
             "status": "not-reported",
             "scope": "not-reported",
             "identifiability": "pseudonymous",
         },
-    )
+    }
     source_response = put(
         "media.media",
         "response-source",
@@ -182,13 +287,22 @@ def _make_records(run: Recording, created: str) -> tuple[dict, dict]:
     )
     response_fields = {}
     if run.sample_hz is not None:
-        channels = sorted({row.channel for row in run.observations})
+        channels = (
+            run.signal.channels
+            if run.signal is not None
+            else sorted({row.channel for row in run.observations})
+        )
         response_fields["signal"] = {
             "modality": _SIGNAL_MODALITY[run.modality],
-            "format": "tsv",
+            "format": "custom" if run.signal is not None else "tsv",
             "samplingFrequencyMilliHz": round(1000 * run.sample_hz),
             "channelCount": len(channels),
             "recordingType": "continuous",
+            **(
+                {"numberOfSamples": len(run.signal.times_s)}
+                if run.signal is not None
+                else {}
+            ),
             "channels": [
                 {
                     "uuid": {"value": f"channel-{i}"},
@@ -199,6 +313,12 @@ def _make_records(run: Recording, created: str) -> tuple[dict, dict]:
                 for i, name in enumerate(channels)
             ],
         }
+    if run.signal is not None and (
+        reference := run.signal.geometry.get("eeg_reference")
+    ):
+        response_fields["signal"]["referenceDescription"] = reference
+        if reference.casefold().startswith("average"):
+            response_fields["signal"]["referenceScheme"] = "average"
     response = put(
         "media.media",
         "response",
@@ -208,6 +328,7 @@ def _make_records(run: Recording, created: str) -> tuple[dict, dict]:
         stream={"recordRef": session, "objectId": {"value": "response"}},
         licensing=_license(run.source_response_license or run.license),
         **response_fields,
+        **array,
     )
     role = {"spr": "primary", "eye": "gaze"}.get(run.modality, "neural")
     response_stream = {
@@ -216,8 +337,10 @@ def _make_records(run: Recording, created: str) -> tuple[dict, dict]:
         "mediaRef": response,
     }
     if run.sample_hz is not None:
-        first_sample = min(
-            row.time_s for row in run.observations if row.time_s is not None
+        first_sample = (
+            float(run.signal.times_s[0])
+            if run.signal is not None
+            else min(row.time_s for row in run.observations if row.time_s is not None)
         )
         response_stream["offsetNanos"] = round(first_sample * 1e9)
     put(
@@ -227,7 +350,12 @@ def _make_records(run: Recording, created: str) -> tuple[dict, dict]:
         participantRefs=[participant],
         task=_TASK[run.modality],
         clock="session-start",
-        features=_features({"clock_origin": run.clock}),
+        features=_features(
+            {
+                "clock_origin": run.clock,
+                "source_acquisition": run.acquisition_id or run.run_id,
+            }
+        ),
         streams=[
             {
                 "uuid": {"value": "stimulus"},
@@ -363,9 +491,9 @@ def _make_records(run: Recording, created: str) -> tuple[dict, dict]:
         "observations", "span", response_annotations, mediaRefs=[response]
     )
     metadata = {
-        key: value
-        for key, value in asdict(run).items()
-        if key not in {"words", "observations"}
+        item.name: getattr(run, item.name)
+        for item in fields(run)
+        if item.name not in {"words", "observations", "signal"}
     }
     return records, {
         **metadata,
@@ -452,7 +580,7 @@ def write_layers(directory: Path, recordings: Iterable[Recording]) -> str:
         index = []
         for run in recordings:
             _validate(run)
-            records, meta = _make_records(run, created)
+            records, meta = _make_records(run, created, _write_array(stage, run))
             for value in records.values():
                 model = models[value["$type"]]
                 model.model_validate_json(
@@ -472,12 +600,17 @@ def write_layers(directory: Path, recordings: Iterable[Recording]) -> str:
             + "\n",
             encoding="utf-8",
         )
-        _write_tsvs(stage, read_layers(stage))
+        _write_tsvs(stage, read_layers(stage, materialize_samples=False))
         stage.rename(directory)
     return commit
 
 
-def read_layers(directory: Path) -> list[Recording]:
+def read_layers(
+    directory: Path,
+    *,
+    materialize_samples: bool = True,
+    sample_channels: set[str] | None = None,
+) -> list[Recording]:
     """Read the stimulus and response values committed to the Lairs repository."""
     from lairs.store import Repository
 
@@ -499,13 +632,10 @@ def read_layers(directory: Path) -> list[Recording]:
         segmentations = run.pop("segmentations")
         word_layers = run.pop("word_layers")
         response_layers = run.pop("observation_layers")
-        for key in (
-            "session",
-            "participant",
-            "stimulus",
-            "response",
-            "source_response",
-        ):
+        response = get(run.pop("response"))
+        for key in ("session", "stimulus"):
+            get(run.pop(key))
+        for key in ("participant", "source_response"):
             if key in run:
                 get(run.pop(key))
         words = []
@@ -545,7 +675,43 @@ def read_layers(directory: Path) -> list[Recording]:
                         features["status"],
                     )
                 )
-        recording = Recording(**run, words=words, observations=responses)
+        signal = _read_array(directory, response)
+        if signal is not None and materialize_samples:
+            for column, channel in enumerate(signal.channels):
+                if sample_channels is not None and channel not in sample_channels:
+                    continue
+                responses.extend(
+                    Observation(
+                        f"sample-{i}-c{column}",
+                        float(time),
+                        float(value),
+                        None,
+                        channel,
+                        signal.geometry.get("channel_status", {}).get(
+                            channel, "observed"
+                        ),
+                    )
+                    for i, (time, value) in enumerate(
+                        zip(signal.times_s, signal.values[:, column], strict=True)
+                    )
+                )
+        recording = Recording(**run, words=words, observations=responses, signal=signal)
         _validate(recording)
         runs.append(recording)
     return runs
+
+
+def read_signal(directory: Path, run_id: str) -> SignalArray:
+    """Read one dense response array and its acquisition geometry."""
+    from lairs.store import Repository
+
+    index = json.loads((directory / "recording.json").read_text(encoding="utf-8"))
+    entry = next((row for row in index["runs"] if row["run_id"] == run_id), None)
+    if index["schema"] != 1 or entry is None:
+        raise ValueError(f"The recording index has no supported run {run_id}.")
+    repo = Repository.open(directory / "lairs")
+    response = repo.content_at(index["lairs_commit"])[entry["response"]]
+    signal = _read_array(directory, response)
+    if signal is None:
+        raise ValueError(f"{run_id} stores its observations as individual annotations.")
+    return signal

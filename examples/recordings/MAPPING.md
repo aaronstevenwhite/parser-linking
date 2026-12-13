@@ -33,3 +33,39 @@ The importer writes one acquisition session per run. The session names its clock
 The expression holds the displayed or spoken words. Its segmentation records hold UTF-8 byte spans and acquisition-clock time spans. Word-identity annotations carry the source word ID and sentence position. Response annotations use a time anchor when the acquisition reports one and a token anchor when an observation is tied only to a word. Each time anchor names the session and the media stream. Nanosecond fields retain the source timing precision alongside the millisecond fields.
 
 `recording.json` indexes the records and pins the local commit under `lairs/`. The response model and the TSV export both read that commit. `events.tsv` has one row per stimulus word per run, and `observations.tsv` has one row per measured response and channel. A behavioral row joins to an event by run and word ID. A sample joins to the run by time.
+
+## Preparing recording pools
+
+To set the channel order for a pool, read the released inventories and channel tables before reading the response values. The planner writes the runs, source releases, participant splits, and ordered intersection of the usable primary channels. Add `--stimuli` to export the lexical inputs without downloading the raw recordings.
+
+```sh
+python examples/recordings/prepare_neural_pool.py work/recordings/pool \
+  --cache work/recordings/cache --stimuli
+```
+
+The pinned releases contain 39 EEG recordings with published word annotations and the required BrainVision files, and 196 MEG runs with word annotations, KIT data, and channel tables. The common channel lists contain 60 EEG electrodes and 208 MEG axial gradiometers. The pool assigns subject 1 to development and reserves every fifth subject from the second eligible ID for evaluation. The separate MEG story indicator marks task 3, so an analysis of generalization to a new story can also leave that task out of training.
+
+Use the listed subject, session, and task numbers to prepare an individual run. The data cache and output paths can be anywhere writable.
+
+```sh
+python examples/recordings/import_recordings.py eeg work/recordings/eeg-2 \
+  --cache work/recordings/cache --subject 2 --full \
+  --channels work/recordings/pool/eeg-channels.txt
+
+python examples/recordings/import_recordings.py meg work/recordings/meg-2-0-3 \
+  --cache work/recordings/cache --subject 2 --session 0 --task 3 --full \
+  --channels work/recordings/pool/meg-channels.txt
+
+python examples/recordings/import_recordings.py fmri work/recordings/fmri-pool \
+  --cache work/recordings/cache --subject all --all-rois
+```
+
+The EEG importer retains the full chapter on each listener's acquisition clock. The MEG importer creates a separate response stream for each continuous story stretch between word lists, with acquisition times preserved across stretches. Alice fMRI provides six region time courses from 28 archive subjects, all of whom heard the same chapter. The importer marks constant region series directly from the source, including the all-zero left anterior temporal series for subject 33.
+
+### Signal arrays and geometry
+
+The full EEG and MEG importers commit the response media record to Lairs along with the signal's digest and a relative path to an array under `signals/`. The array has one row per sample and one column per channel. The coordinates in `times_s` are seconds on the acquisition clock. `read_signal(directory, run_id)` checks both that array and its geometry against the SHA-256 digests in the commit. The importer uses the same representation for the optional six-region fMRI response. The TSV response export has only a header when all response values are stored as arrays.
+
+Alice EEG records a CapTrak coordinate system in meters and the offline average reference. The geometry file retains the published electrode positions, fiducials, and cap placement scheme. The MEG geometry file gives the coil position and basis read by MNE from the KIT header. It also records the static device-to-head transform computed from the recorded marker coils and the digitized landmarks, when those files are present. [Alice EEG geometry and references](https://github.com/nemarDatasets/nm000180) · [MEG-MASC BIDS geometry](https://github.com/nemarDatasets/nm000229)
+
+The fMRI response file identifies six 10 mm regions by anatomical label. The ROI archive provides the regional time courses. This importer reads those averages and records their labels and radius, leaving the voxel-level sampling operator unspecified. [Alice ROI release](https://sites.lsa.umich.edu/cnllab/2016/06/11/data-sharing-fmri-timecourses-story-listening/)
