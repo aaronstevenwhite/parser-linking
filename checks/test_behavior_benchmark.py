@@ -1,0 +1,75 @@
+"""Check committed trial ranges, dense observations, and held-out split membership."""
+
+import csv
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples" / "recordings"))
+from behavior_benchmark import _splits
+from behavior_data import EVENT_COLUMNS, StimulusWord, _record, read_benchmark
+
+sys.path.pop(0)
+
+
+class BehaviorBenchmarkTest(unittest.TestCase):
+    def setUp(self):
+        self.words = [
+            StimulusWord("natural-stories-1", 1, "There", "1", 1),
+            StimulusWord("natural-stories-2", 1, "Here", "1", 1),
+            StimulusWord("natural-stories-9", 1, "Now", "1", 1),
+        ]
+        self.data = {
+            "participants": np.asarray([0, 1, 2, 2]),
+            "stimuli": np.asarray([0, 2, 0, 1]),
+            "groups": np.asarray([1, 7, 8]),
+            "y_a": np.asarray([0.2, 0.4, 0.3, 0.5]),
+            "y_b": np.full(4, np.nan),
+            "time_s": np.asarray([0.2, 0.4, 0.3, 0.5]),
+        }
+        self.protocol = {
+            "items": {"validation": [9], "assessment": [2]},
+            "reader_buckets": {
+                "train": list(range(6)),
+                "validation": [6, 7],
+                "assessment": [8, 9],
+            },
+        }
+
+    def test_assessment_requires_both_a_new_story_and_a_new_reader(self):
+        folds = _splits(self.words, self.data, self.protocol, self.data["y_a"])
+        self.assertEqual(folds["train"].tolist(), [True, False, False, False])
+        self.assertEqual(folds["validation"].tolist(), [False, True, False, False])
+        self.assertEqual(folds["refit"].tolist(), [True, True, False, False])
+        self.assertEqual(folds["assessment"].tolist(), [False, False, False, True])
+
+    def test_read_roundtrip_and_artifact_integrity(self):
+        with TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            with (stage / "events.tsv").open(
+                "w", newline="", encoding="utf-8"
+            ) as stream:
+                writer = csv.writer(stream, delimiter="\t")
+                writer.writerow(EVENT_COLUMNS)
+                writer.writerows(
+                    (w.run, w.ordinal, w.form, w.sentence, w.within) for w in self.words
+                )
+            np.savez_compressed(stage / "responses.npz", **self.data)
+            (stage / "split.json").write_text(
+                json.dumps(self.protocol), encoding="utf-8"
+            )
+            commit = _record("spr", stage, self.words, self.data)
+            corpus, words, data, settings, _, snapshot = read_benchmark(stage)
+            self.assertEqual(snapshot, commit)
+            self.assertEqual(
+                (corpus, words, settings), ("spr", self.words, self.protocol)
+            )
+            np.testing.assert_array_equal(data["y_a"], self.data["y_a"])
+            with (stage / "responses.npz").open("ab") as stream:
+                stream.write(b"changed")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                read_benchmark(stage)

@@ -1,0 +1,68 @@
+# Reading times and eye movements across texts
+
+A reader can spend longer on a word because of the current input or because an earlier word still affects processing. We compare models that use parser measures at the current word with models that also use the two preceding words in the same sentence. The comparison holds out both texts and readers, so the fitted coefficients predict responses for readers whose data were unavailable during estimation and on texts whose responses were unavailable during model selection.
+
+## Prepare the recordings
+
+The Natural Stories example uses all ten items. The Provo example uses all 55 passages. To prepare the data, download the public stimulus and response files into a shared cache and run the importers below. The command checks the source file digests before mapping the data. See [the recording guide](MAPPING.md) for the source releases and units.
+
+```sh
+python examples/recordings/behavior_benchmark.py prepare spr work/recordings/behavior-spr \
+  --cache work/recordings/cache
+python examples/recordings/behavior_benchmark.py prepare eye work/recordings/behavior-eye \
+  --cache work/recordings/cache
+```
+
+Each reader has a pseudonymous Layers participant record, and each recorded presentation has an acquisition session and a trial record. The trial names its text and indexes a range in the packed response table. A Layers media record pins that table by digest. The fitter opens the local Lairs commit and checks the digest and the committed trial ranges before reading the responses.
+
+The parser input has one row per word in each text. The response table indexes the same words for every reader. In Natural Stories, a duration is the interval to the next keypress, in seconds. Elapsed time is reconstructible through a contiguous sequence of reveals. Provo contributes a first-pass fixation indicator and, when the reader fixated the word, first-pass gaze duration in seconds. The importer retains the recorded onset when it is available and excludes interest-area rows whose recorded word differs from the stimulus at that coordinate.
+
+## Fit and assess
+
+Run the causal FeatureMG parser over the stimulus tables. The model archive and lexicon are described in [the parser guide](PARSERS.md). The public ParsePort backend supports the count-based comparisons.
+
+```sh
+python examples/recordings/parser_features.py \
+  work/recordings/behavior-spr work/recordings/behavior-eye \
+  --backend trf --checkpoint "$CHECKPOINT" --lexicon "$LEXICON"
+python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-spr \
+  --output work/recordings/behavior-spr/fit.json
+python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-eye \
+  --output work/recordings/behavior-eye/fit.json
+```
+
+The baseline uses word length and the flags for unavailable or truncated parser searches. Both the baseline and the parser model estimate reader intercepts with partial pooling. The model choices use the validation texts and validation readers. After selection, each model is refitted on all readers and texts outside the assessment groups. Its predictive distribution integrates over the intercept of an assessment reader. This adds the reader-intercept variance to the residual variance on the log-duration scale. For fixations, we average the probability over a normal reader intercept by nine-node Gauss–Hermite quadrature. QVR evaluates the resulting lognormal density or Bernoulli mass.
+
+Natural Stories items 2 and 10 are the assessment texts, and item 9 is used for validation. Provo passages 2, 10, 20, 30, 40, and 50 are the assessment texts. Passages 5, 15, 25, 35, 45, and 55 are used for validation. Reader allocation is defined by the first 64 bits of the SHA-256 digest of the source reader identifier with a corpus-specific prefix, reduced modulo ten. Buckets 0–5 are used for fitting, buckets 6–7 for validation, and buckets 8–9 for assessment. Readers from the first prepared examples are ineligible for the assessment fold.
+
+For a lexical comparison, first generate GPT-2 surprisal from preceding words in the same sentence. `--nested-lexical` adds that predictor, sentence position, and length at the current and two preceding words to both models. `--frequency-archive` also adds SUBTLEX-US log frequency from the original text archive, whose digest is recorded with the results.
+
+```sh
+python examples/recordings/word_surprisal.py \
+  work/recordings/behavior-spr work/recordings/behavior-eye
+python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-spr \
+  --nested-lexical --frequency-archive "$SUBTLEX_ARCHIVE" \
+  --output work/recordings/behavior-spr/fit-lexical.json
+python examples/recordings/behavior_benchmark.py fit work/recordings/behavior-eye \
+  --nested-lexical --frequency-archive "$SUBTLEX_ARCHIVE" \
+  --output work/recordings/behavior-eye/fit-lexical.json
+```
+
+The output reports mean held-out log density in nats per observation, its difference between the two models, and the difference by assessment text. The aggregate weights each scored observation equally.
+
+## Held-out Provo results
+
+The assessment contains 4,500 fixation observations and 2,380 positive gaze durations from 15 readers across six passages. We fit the baseline and parser models to 164,565 fixation observations or 91,825 positive gaze durations after validation. The table reports the QVR scores for the reader and passage holdout.
+
+| Comparator | Outcome | Baseline | With parser features | Difference |
+| --- | --- | ---: | ---: | ---: |
+| Word length and search controls | Fixation | −0.614979 | −0.614424 | +0.000555 |
+| Word length and search controls | Gaze duration | 0.944468 | 0.944950 | +0.000483 |
+| Additional lexical controls | Fixation | −0.607636 | −0.608059 | −0.000424 |
+| Additional lexical controls | Gaze duration | 0.949365 | 0.949718 | +0.000353 |
+
+The parser features improve fixation and gaze duration scores relative to the first comparator. With the additional controls, the difference remains positive for gaze duration. The fixation difference varies in sign across passages under both comparisons.
+
+## Tests
+
+The benchmark tests construct a local Layers commit and read its response array back through the committed media record. Changing those bytes causes the reader to reject the array. A split test puts one response from a new reader on a training text and one on a new text. Only the latter enters the assessment.
