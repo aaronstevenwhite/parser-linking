@@ -36,9 +36,9 @@ export vascular
 
 We fit a temporal response function (TRF) to each predictor. Its coefficients weight seven triangular functions of lag. An update available at a word's offset enters as an impulse. A measure of the state before the scan can persist during the word, so its contribution integrates the same basis over that interval. We estimate the response functions using regularized regression on the training recordings. [Crosse et al. (2016), forward TRFs and regularization](https://doi.org/10.3389/fnhum.2016.00604)
 
-The predictors drive signed currents in a shared source basis. For EEG, the conductivity model gives a scalp potential at each electrode. We apply the same average reference to the predicted and observed potentials. For MEG, the direction of the current and the geometry of the coils determine the effect on each magnetic channel. [Baillet (2017), measurement principles and forward models](https://doi.org/10.1038/nn.4504)
+The predictors drive signed currents in a source basis shared across runs within each modality. For EEG, the conductivity model gives a scalp potential at each electrode. We apply the same average reference to the predicted and observed potentials. For MEG, the direction of the current and the geometry of the coils determine the effect on each magnetic channel. [Baillet (2017), measurement principles and forward models](https://doi.org/10.1038/nn.4504)
 
-The MEG-MASC recordings use axial gradiometers. We use their recorded device-to-head transforms with the coil orientations in the acquisition metadata. [Recording geometry](MAPPING.md)
+The MEG-MASC recordings use axial gradiometers. We use device-to-head transforms estimated from the KIT marker and digitizer files, together with the coil orientations in the acquisition metadata. [Recording geometry](MAPPING.md)
 
 We use a spherical head model with the measured sensor coordinates. We estimate coefficients for modes of that forward model, which are combinations of currents in head coordinates. This defines how the source predictions reach the sensors. Inferring a particular person's cortical locations would require individual anatomical models and a spatial prior.
 

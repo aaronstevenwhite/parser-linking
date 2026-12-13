@@ -41,7 +41,20 @@ python examples/recordings/fit_meeg_pool.py work/recordings/decoded/eeg-* \
   --output work/recordings/eeg-assessment.json
 ```
 
-Use `meg-*` and `--modality meg` for MEG. The source basis has twelve modes by default, obtained from the training recordings' calibrated lead fields. QVR verifies the voltages or magnetic values predicted by the fitted source model. The fit report gives its training and assessment run counts, the excluded runs, and the mean log density across assessment runs.
+Use `meg-*` and `--modality meg` for MEG. The source basis has twelve modes by default, obtained from the training recordings' calibrated lead fields. QVR verifies the voltages or magnetic values predicted by the fitted source model. The fit report gives the training and assessment run counts and any exclusions. It averages the marginal Gaussian log densities over channels and samples within each run, then averages the run scores.
+
+## EEG assessment
+
+The EEG fit uses all 39 eligible listeners and 60 EEG channels. The final training set contains 451,018 sample times from 31 listeners. Evaluation uses 116,653 sample times from 8 held-out listeners to the same chapter.
+
+| Model | Held-out mean log density |
+| --- | ---: |
+| Word covariates and parser search controls | -4.47125201 |
+| Baseline plus parser-state measures | -4.47191413 |
+| Lexical baseline with GPT-2 surprisal | -4.47127162 |
+| Lexical baseline plus parser-state measures | -4.47192920 |
+
+Adding the parser-state panel slightly lowers the held-out score in both comparisons. This fit tests whether the panel improves prediction of the sampled waveforms across the recorded channels.
 
 ## fMRI pool
 
