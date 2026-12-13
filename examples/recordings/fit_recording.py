@@ -13,6 +13,7 @@ from scipy.optimize import minimize
 from scipy.special import expit
 
 from layers_recordings import read_layers
+from parser_features import Event, file_hash, parser_word, read_events
 
 PARSER_MEASURES = ("parser_merge_count", "parser_move_count")
 PARSER_CONTROLS = ("parser_failed", "parser_search_truncated")
@@ -26,26 +27,54 @@ PREDICTORS = (
 )
 
 
-def parser_features(path: Path) -> dict:
+def read_parser_features(directory: Path, recordings, *, extra=()) -> tuple[dict, dict]:
+    path = directory / "parser_features.tsv"
+    provenance = json.loads(
+        (directory / "parser_provenance.json").read_text(encoding="utf-8")
+    )
+    events, digest = read_events(directory / "events.tsv")
+    expected = [
+        Event(
+            run.run_id,
+            word.word_id,
+            word.sentence_id,
+            word.position_in_sentence,
+            parser_word(word.word),
+        )
+        for run in recordings
+        for word in run.words
+    ]
+    if events != expected:
+        raise ValueError(
+            "The parser input must match the words and boundaries in the Lairs snapshot."
+        )
+    if (digest, file_hash(path)) != (
+        provenance["events_sha256"],
+        provenance["features_sha256"],
+    ):
+        raise ValueError(
+            "The parser tables must match the digests in parser_provenance.json."
+        )
+    columns = (*PARSER_CONTROLS, *PARSER_MEASURES, *extra)
     records = {}
     with path.open(newline="", encoding="utf-8") as stream:
         rows = csv.DictReader(stream, delimiter="\t")
-        required = {"run_id", "word_id", *PARSER_CONTROLS, *PARSER_MEASURES}
+        required = {"run_id", "word_id", *columns}
         if not required <= set(rows.fieldnames or []):
             raise ValueError(f"{path} needs columns {', '.join(sorted(required))}.")
         for row in rows:
             key = row["run_id"], row["word_id"]
-            values = tuple(
-                float(row[name]) for name in (*PARSER_CONTROLS, *PARSER_MEASURES)
-            )
+            values = tuple(float(row[name]) for name in columns)
             if key in records or not np.isfinite(values).all():
                 raise ValueError(f"Repeated or nonfinite parser record {key!r}.")
             records[key] = values
-    return records
+    if records.keys() != {(event.run_id, event.word_id) for event in events}:
+        raise ValueError("The parser output must have one row per stimulus word.")
+    return records, provenance
 
 
 class QVR:
-    def __init__(self):
+    def __init__(self, filename="recording_models.qvr.md"):
         import torch
         from quivers.continuous.tensor_backend import TensorBackend
         from quivers.dsl import load
@@ -55,7 +84,7 @@ class QVR:
         here = Path(__file__).resolve().parent
         packages = here.parents[1] / "packages"
         roots = (here, packages / "response_models", packages / "timecourse")
-        self.module = load(here / "recording_models.qvr.md", roots=roots).qiec
+        self.module = load(here / filename, roots=roots).qiec
         self.backend = TensorBackend()
 
     def evaluate(self, name, **data):
@@ -337,7 +366,7 @@ def main():
             + ", ".join(row.run_id for row in recordings)
         )
     recording = matches[0]
-    features = parser_features(args.dataset / "parser_features.tsv")
+    features, provenance = read_parser_features(args.dataset, recordings)
     qvr = QVR()
     rows, design, response, names, channel = prepare(
         recording, features, args.outcome, args.channel, qvr
@@ -365,6 +394,7 @@ def main():
         "modality": recording.modality,
         "channel": channel,
         "outcome": args.outcome,
+        "parser_provenance": provenance,
         "training_rows": cutoff,
         "heldout_rows": len(rows) - cutoff,
         "parser_failure_words": sum(

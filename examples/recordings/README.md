@@ -4,6 +4,8 @@ We use five recordings to show how to align parser measures to observations. In 
 
 Each fit selects one run from a public dataset. The behavioral importers can prepare more than one reader. The [importer](import_recordings.py) retains the source version, word identifiers, observation units, and clock in a local Lairs repository. The [parser adapter](parser_features.py) reads the words in stimulus order and writes a row of features per word. The [fitter](fit_recording.py) reads the recording from Lairs and checks that the parser features join by run and word identifier.
 
+The [full behavioral benchmark](BEHAVIOR.md) fits across readers and texts, while the [pooled neural analyses](NEURAL.md) use the source and observation models in [the literate QVR program](neural_models.qvr.md). The smaller runs on this page allow a local check of the same data sources before fitting the pools.
+
 ## Set up the tools
 
 Use Python 3.14 or later in an environment with the Quivers runtime used by the workspace. The runtime is recorded in [the runtime pin](../../.github/quivers-runtime). To create an environment for the worked examples, run these commands from the repository root.
@@ -117,3 +119,18 @@ For each example, we fit a baseline and a model with merge and move counts. Both
 `fit.json` gives the coefficient estimates and the mean held-out log density under each model. A positive difference favors the model with parser measures for the held-out portion of this run. `predictions.tsv` gives the observations and predictions in source units, with the held-out rows flagged. A duration prediction is the conditional median. A fixation prediction is a probability. A sampled prediction is a conditional mean. The [QVR programs](recording_models.qvr.md) evaluate the held-out log densities after fitting.
 
 These examples use one reader or listener and one held-out interval or sequence per fit. The resulting differences describe prediction within those recordings. An analysis of generalization to new readers or stories would require holding out those readers or stories.
+
+## Pilot results
+
+The table reports fits from the causal feature-based parser, using the default split, channels, and penalty. The last column subtracts the baseline's mean held-out log density from that of the model with Merge and Move counts, in nats per observation. We obtain a lower held-out score with the count predictors in each run.
+
+| Outcome | Training observations | Held-out observations | Difference |
+| --- | ---: | ---: | ---: |
+| Natural Stories reading time | 858 | 215 | −0.00440 |
+| Provo first-pass fixation | 45 | 11 | −0.01925 |
+| Provo gaze duration | 30 | 7 | −0.04324 |
+| Alice EEG amplitude | 1,440 | 360 | −0.00075 |
+| MEG-MASC amplitude | 643 | 161 | −0.00024 |
+| Alice fMRI left anterior temporal lobe amplitude | 290 | 72 | −0.00747 |
+
+The estimates compare two predictor sets on a selected portion of each recording. Further analyses could test whether another parser measure, a different observation model, or additional training recordings changes the held-out comparison.
