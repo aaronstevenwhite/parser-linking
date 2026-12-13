@@ -1,0 +1,8 @@
+[package]
+name = "response_models"
+version = "0.1.0"
+quivers = ">=0.88.0"
+modules = ["response_models", "response_models.encoding", "response_models.likelihood"]
+
+[dependencies]
+timecourse = { version = "0.1.0", package = "@did:plc:34mbm5v3umztwvvgnttvcz6e/timecourse" }

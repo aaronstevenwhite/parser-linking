@@ -1,0 +1,29 @@
+name: Set up Quivers
+description: Install the pinned Python, uv, and Quivers release tooling
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      with:
+        version: "0.13.10"
+        python-version: "3.14"
+        no-project: true
+        activate-environment: true
+        enable-cache: false
+    - name: Install Quivers and its atproto client
+      shell: bash
+      env:
+        UV_TORCH_BACKEND: ${{ runner.os == 'Linux' && 'cpu' || 'auto' }}
+      run: |
+        pin=$(cat .github/quivers-runtime)
+        if [[ "$pin" =~ ^[0-9a-f]{40}$ ]]; then
+          reference="quivers[layers] @ git+https://github.com/quivers-dev/quivers.git@$pin"
+        elif [[ "$pin" == "0.88.0" ]]; then
+          reference="quivers[layers]==$pin"
+        else
+          echo "::error::Set .github/quivers-runtime to a reviewed Quivers commit or the bootstrap version."
+          exit 1
+        fi
+        uv pip install "$reference"
+        uv pip check
+        qvr --version

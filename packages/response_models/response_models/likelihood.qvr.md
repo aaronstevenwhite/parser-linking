@@ -1,0 +1,210 @@
+# Scoring responses
+
+A reading duration can be observed, right-censored, or missing. A fixation adds a choice among positions offered by the study. A Gaussian series can have independent residuals or an autoregressive residual of order one. Under the latter model, a missing row advances the residual process and increases uncertainty about the next observed value.
+
+For an ambiguous stimulus, score each complete recording under each parse before summing over parses. This keeps all observations in the recording attached to one hypothesized trajectory.
+
+```qvr
+import response_models as R
+import std.data as D
+import std.math as Math
+import timecourse as T
+
+export family Duration : Type
+    constructor Time : Real -> Duration
+    constructor AtLeast : Real -> Duration
+    constructor Missing : Duration
+
+define normal(value : Real, mean : Real, sd : Real) : Real !{} =
+    let z = (value - mean) / sd
+    return -0.9189385332046727 - log(sd) - 0.5 * z * z
+
+define positive_sd(sd : Real) : Bool !{} =
+    let valid <- T.finite(sd)
+    return valid && sd > 0.0
+
+export define lognormal(
+    response : Duration, log_mean : Real, log_sd : Real,
+) : D.Result[R.Problem, Real] !{} =
+    let valid_mean <- T.finite(log_mean)
+    let valid_sd <- positive_sd(log_sd)
+    if valid_mean && valid_sd then
+        case response
+            Missing =>
+                return D.Ok(0.0)
+            Time(value) =>
+                let valid <- positive_sd(value)
+                if valid then
+                    let log_time = log(value)
+                    let density <- normal(log_time, log_mean, log_sd)
+                    return D.Ok(density - log_time)
+                else
+                    return D.Err(R.InvalidObservation)
+            AtLeast(value) =>
+                let valid <- positive_sd(value)
+                if valid then
+                    return D.Ok(log_ndtr((log_mean - log(value)) / log_sd))
+                else
+                    return D.Err(R.InvalidObservation)
+    else
+        return D.Err(R.InvalidParameters)
+
+export record GaussianRow {mean : Real, value : D.Option[Real]}
+
+# Regularly sampled residuals. Start each run separately. A missing row advances
+# the process and integrates over that sample, retaining the later correlation.
+export define gaussian_ar1(
+    rows : D.List[GaussianRow], innovation_sd : Real, rho : Real,
+) : D.Result[R.Problem, Real] !{} =
+    let valid <- positive_sd(innovation_sd)
+    if valid && abs(rho) < 1.0 then
+        let innovation = innovation_sd * innovation_sd
+        let stationary = innovation / (1.0 - rho * rho)
+        let valid_variance <- positive_sd(stationary)
+        if valid_variance && innovation > 0.0 then
+            gaussian_steps(rows, innovation, rho, 0.0, stationary, 0.0)
+        else
+            return D.Err(R.InvalidParameters)
+    else
+        return D.Err(R.InvalidParameters)
+
+define gaussian_steps(
+    rows : D.List[GaussianRow], innovation : Real, rho : Real,
+    predicted_residual : Real, variance : Real, total : Real,
+) : D.Result[R.Problem, Real] !{} =
+    case rows
+        D.Nil =>
+            return D.Ok(total)
+        D.Cons(row, rest) =>
+            case row.value
+                D.None =>
+                    gaussian_steps(rest, innovation, rho, rho * predicted_residual, innovation + rho * rho * variance, total)
+                D.Some(value) =>
+                    let valid_value <- T.finite(value)
+                    let valid_mean <- T.finite(row.mean)
+                    if valid_value && valid_mean then
+                        let residual = value - row.mean
+                        let density <- normal(residual, predicted_residual, sqrt(variance))
+                        gaussian_steps(rest, innovation, rho, rho * residual, innovation, total + density)
+                    else
+                        return D.Err(R.InvalidObservation)
+
+export define gaussian_iid(rows : D.List[GaussianRow], sd : Real) : D.Result[R.Problem, Real] !{} =
+    gaussian_ar1(rows, sd, 0.0)
+
+export record Alternative {log_weight : Real, log_likelihood : Real}
+
+define log_term(value : Real) : Bool !{} =
+    let bound <- Math.inf()
+    return value < bound
+
+define log_add(a : Real, b : Real) : Real !{} =
+    let upper = max(a, b)
+    let finite <- T.finite(upper)
+    if finite then
+        return upper + log1p(exp(min(a, b) - upper))
+    else
+        return upper
+
+# Each row contains a coherent alternative's complete response log likelihood.
+export define mixture(alternatives : D.List[Alternative]) : D.Result[R.Problem, Real] !{} =
+    let zero <- Math.inf()
+    mixture_terms(alternatives, -zero, -zero)
+
+define mixture_terms(
+    alternatives : D.List[Alternative], numerator : Real, denominator : Real,
+) : D.Result[R.Problem, Real] !{} =
+    case alternatives
+        D.Nil =>
+            let found <- T.finite(denominator)
+            if found then
+                return D.Ok(numerator - denominator)
+            else
+                return D.Err(R.NoAlternatives)
+        D.Cons(alternative, tail) =>
+            let valid_weight <- log_term(alternative.log_weight)
+            let valid_likelihood <- log_term(alternative.log_likelihood)
+            if valid_weight && valid_likelihood then
+                let sum <- log_add(numerator, alternative.log_weight + alternative.log_likelihood)
+                let mass <- log_add(denominator, alternative.log_weight)
+                mixture_terms(tail, sum, mass)
+            else
+                return D.Err(R.InvalidParameters)
+
+# Positions in logits index the offered targets. A stop action can be one of them.
+export define fixation(
+    logits : D.List[Real], selected : Int, duration : Duration, log_mean : Real, log_sd : Real,
+) : D.Result[R.Problem, Real] !{} =
+    let duration_score <- lognormal(duration, log_mean, log_sd)
+    let chosen <- D.nth[Real](logits, selected)
+    case (chosen, duration_score)
+        (D.Some(weight), D.Ok(density)) =>
+            let zero <- Math.inf()
+            let normalization <- log_total(logits, -zero)
+            case normalization
+                D.Err(problem) =>
+                    return D.Err(problem)
+                D.Ok(total) =>
+                    return D.Ok(weight - total + density)
+        (_, D.Err(problem)) =>
+            return D.Err(problem)
+        (D.None, _) =>
+            return D.Err(R.InvalidObservation)
+
+define log_total(values : D.List[Real], total : Real) : D.Result[R.Problem, Real] !{} =
+    case values
+        D.Nil =>
+            let found <- T.finite(total)
+            if found then
+                return D.Ok(total)
+            else
+                return D.Err(R.NoAlternatives)
+        D.Cons(value, rest) =>
+            let valid <- log_term(value)
+            if valid then
+                let sum <- log_add(total, value)
+                log_total(rest, sum)
+            else
+                return D.Err(R.InvalidParameters)
+
+define reading_and_gaze() : Bool !{} =
+    let reading <- lognormal(AtLeast(1.0), 0.0, 0.4)
+    let gaze <- fixation(D.Cons(0.0, D.Cons(0.0, D.Nil)), 1, Missing, 0.0, 0.4)
+    case (reading, gaze)
+        (D.Ok(duration), D.Ok(landing)) =>
+            return abs(duration - log(0.5)) < 1e-12 && abs(landing - log(0.5)) < 1e-12
+        _ =>
+            return false
+
+define pooled() : Bool !{} =
+    let terms : D.List[Alternative] = D.Cons({log_weight = log(3.0), log_likelihood = log(0.2)}, D.Cons({log_weight = 0.0, log_likelihood = log(0.8)}, D.Nil))
+    let result <- mixture(terms)
+    case result
+        D.Ok(value) =>
+            return abs(exp(value) - 0.35) < 1e-12
+        D.Err(_) =>
+            return false
+
+define ar_mask() : Bool !{} =
+    let first : GaussianRow = {mean = 0.0, value = D.Some(2.0)}
+    let missing : GaussianRow = {mean = 0.0, value = D.None}
+    let last : GaussianRow = {mean = 0.0, value = D.Some(0.5)}
+    let values = D.Cons(first, D.Cons(missing, D.Cons(last, D.Nil)))
+    let result <- gaussian_ar1(values, 1.0, 0.5)
+    let a <- normal(2.0, 0.0, sqrt(4.0 / 3.0))
+    let b <- normal(0.5, 0.5, sqrt(1.25))
+    case result
+        D.Ok(value) =>
+            return abs(value - a - b) < 1e-12
+        D.Err(_) =>
+            return false
+
+test "right censoring and a selected fixation have their own likelihoods" [numbers=float64] =
+    expect reading_and_gaze()
+
+test "mixture normalizes the weights on complete trajectories" [numbers=float64] =
+    expect pooled()
+
+test "a missing sample is marginalized during AR propagation" [numbers=float64] =
+    expect ar_mask()
+```
