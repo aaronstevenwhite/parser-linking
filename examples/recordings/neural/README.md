@@ -62,6 +62,23 @@ The EEG fit uses all 39 eligible listeners and 60 EEG channels. The final traini
 
 Adding the parser-state panel slightly lowers the held-out score in both comparisons. This fit tests whether the panel improves prediction of the sampled waveforms across the recorded channels.
 
+## MEG assessment
+
+The first assessment estimated a separate scale for each story segment. In one 5-second calibration window, all 100 samples on one channel were identical. Rounding gave the channel an estimated standard deviation of about `5.8e-11` fT, so later variation on that channel dominated the mean loss under every model. Inspection at the native sampling rate found sustained plateaux and large excursions in several acquisition segments, consistent with sensor clipping.
+
+We rerun the same model comparisons after pooling the calibration windows within each acquisition. The correction uses only the reserved calibration samples and retains all story segments and channels. Since the calibration failure was discovered in the assessment, the corrected comparison reevaluates the same held-out task. The scores still reflect the native acquisition artifacts.
+
+The final fit uses 1,838,404 sample times in 1,911 story segments from 147 acquisitions. The task-3 assessment uses 1,432,579 sample times in 1,470 segments from 49 acquisitions. We average over channels and time within each segment and then average the segment scores.
+
+| Model | Held-out mean log density |
+| −-- | −--: |
+| Word covariates and parser search controls | −2.20930397 |
+| Baseline plus parser-state measures | −2.20937818 |
+| Lexical baseline with GPT-2 surprisal | −2.20930502 |
+| Lexical baseline plus parser-state measures | −2.20938069 |
+
+Adding the structural measures lowers the held-out mean by 0.000074 nats per sensor sample with the word controls and by 0.000076 with the lexical controls.
+
 ## fMRI pool
 
 The regional archive contains 362 retained BOLD frames for each of six regions at each of two sphere radii, 6 mm and 10 mm. The primary analysis uses the 10-mm left anterior temporal lobe (LATL) series. The comparison across regions and radii uses the same listener assignments for every fit. We use the same chapter to estimate the group effects and to predict new listeners' recordings. Subject 33 has constant series at both radii, leaving 27 listeners in each comparison. We use the first 20 retained volumes in each series to calibrate the remaining 342.
