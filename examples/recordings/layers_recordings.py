@@ -97,7 +97,10 @@ def _validate(run: Recording) -> None:
                 row.time_s is not None
                 and (not math.isfinite(row.time_s) or row.time_s < 0)
             )
-            or (row.time_s is None and row.word_id is None)
+            or (
+                row.time_s is None
+                and (row.word_id is None or run.sample_hz is not None)
+            )
             or not math.isfinite(row.value)
         ):
             raise ValueError(
@@ -207,13 +210,23 @@ def _make_records(run: Recording, created: str) -> tuple[dict, dict]:
         **response_fields,
     )
     role = {"spr": "primary", "eye": "gaze"}.get(run.modality, "neural")
+    response_stream = {
+        "uuid": {"value": "response"},
+        "streamRole": role,
+        "mediaRef": response,
+    }
+    if run.sample_hz is not None:
+        first_sample = min(
+            row.time_s for row in run.observations if row.time_s is not None
+        )
+        response_stream["offsetNanos"] = round(first_sample * 1e9)
     put(
         "acquisition.session",
         "session",
         sessionId=run.run_id,
         participantRefs=[participant],
         task=_TASK[run.modality],
-        clock="first-stream-start",
+        clock="session-start",
         features=_features({"clock_origin": run.clock}),
         streams=[
             {
@@ -221,7 +234,7 @@ def _make_records(run: Recording, created: str) -> tuple[dict, dict]:
                 "streamRole": "stimulus",
                 "mediaRef": stimulus,
             },
-            {"uuid": {"value": "response"}, "streamRole": role, "mediaRef": response},
+            response_stream,
         ],
     )
     expression = put(
@@ -493,7 +506,8 @@ def read_layers(directory: Path) -> list[Recording]:
             "response",
             "source_response",
         ):
-            get(run.pop(key))
+            if key in run:
+                get(run.pop(key))
         words = []
         for segmentation, word_layer in zip(segmentations, word_layers, strict=True):
             tokens = get(segmentation)["tokenizations"][0]["tokens"]

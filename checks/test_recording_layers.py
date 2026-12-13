@@ -67,6 +67,32 @@ class RecordingLayersTest(unittest.TestCase):
                 content[run["response"]]["parentMediaRef"], run["source_response"]
             )
 
+    def test_sampled_derivative_retains_session_offset(self):
+        from lairs.store import Repository
+
+        src = "https://example.org/fmri"
+        run = Recording(
+            "listener",
+            "fmri",
+            "scanner first volume",
+            src,
+            src,
+            "CC0-1.0",
+            [Word("1", "word", 20.1, 0.2, "1", 1)],
+            [Observation("volume-10", 20.0, 31.0, None, "LATL")],
+            "arbitrary",
+            0.5,
+        )
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / "fmri"
+            commit = write_layers(output, [run])
+            index = json.loads((output / "recording.json").read_text())
+            repo = Repository.open(output / "lairs")
+            session = repo.content_at(commit)[index["runs"][0]["session"]]
+            self.assertEqual(session["clock"], "session-start")
+            self.assertEqual(session["streams"][1]["offsetNanos"], 20_000_000_000)
+            self.assertEqual(read_layers(output), [run])
+
     def test_unknown_behavioral_word_is_rejected_before_output(self):
         source = "https://example.org/reading"
         run = Recording(
