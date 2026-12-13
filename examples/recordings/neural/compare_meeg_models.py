@@ -605,7 +605,7 @@ def main():
         (directory / "word_surprisal.tsv").exists() for directory in args.directories
     )
     if "lexical" in args.baseline and not lexical:
-        parser.error("Lexical comparisons require GPT-2 scores for every acquisition.")
+        parser.error("Lexical comparisons require language-model scores for every acquisition.")
     design = Design(args.panel, args.acoustic, lexical)
     pool = json.loads(args.pool.read_text(encoding="utf-8"))[args.modality]
     runs, excluded, parser_hashes, lexical_hashes, coverage = read_runs(
