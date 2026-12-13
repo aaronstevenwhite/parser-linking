@@ -202,8 +202,80 @@ def paired_interval(model, comparator, modality):
     ).tolist()
 
 
+def score_known_listeners(
+    observer, training, evaluation, columns, model, lag_count, frozen=None
+):
+    """Adapt source coefficients with each listener's training stories."""
+    fitted, scale = model
+    train_by_listener = {}
+    test_by_listener = {}
+    for rows, groups in ((training, train_by_listener), (evaluation, test_by_listener)):
+        for row in rows:
+            listener, _, _ = acquisition_identity(row.run.identity, "meg")
+            groups.setdefault(listener, []).append(row)
+    regressions = {
+        listener: SourceRegression(
+            rows, columns, observer.precision, lag_count, observer.segment_precision
+        )
+        for listener, rows in train_by_listener.items()
+        if listener in test_by_listener
+    }
+
+    def evaluate(listener_penalty):
+        output = {}
+        for listener, rows in test_by_listener.items():
+            coefficients = fitted
+            if listener in regressions and listener_penalty is not None:
+                coefficients, _ = regressions[listener].fit(
+                    np.full(len(fitted), listener_penalty),
+                    initial=fitted,
+                    center=fitted,
+                )
+            output.update(observer.score((coefficients, scale), rows, columns))
+        return output
+
+    if frozen is not None:
+        multiplier = frozen["listener_penalty"]
+        return evaluate(multiplier), multiplier
+    values = [(None, observer.score(model, evaluation, columns))]
+    values.extend(
+        (multiplier, evaluate(multiplier)) for multiplier in (0.001, 0.1, 10.0, 1000.0)
+    )
+    multiplier, scores = max(values, key=lambda item: np.mean(list(item[1].values())))
+    return scores, multiplier
+
+
+def parser_gain_scores(observer, evaluation, columns, controls, augmented, frozen):
+    """Shrink the parser-associated change in the mean toward the matched baseline."""
+    base_weights, noise = controls
+    added_weights, _ = augmented
+    padded = np.zeros_like(added_weights)
+    padded[: len(base_weights)] = base_weights
+    change = added_weights - padded
+
+    def evaluate(gain):
+        return observer.score((padded + gain * change, noise), evaluation, columns)
+
+    if frozen is None:
+        candidates = (0.0, 0.0625, 0.125, 0.25, 0.5, 0.75, 1.0)
+        scores = [(gain, evaluate(gain)) for gain in candidates]
+        return max(scores, key=lambda item: np.mean(list(item[1].values())))
+    gain = float(frozen["gain"])
+    return gain, evaluate(gain)
+
+
 def compare(
-    runs, design, kind, modality, rank, baselines, grid, frozen=None, smooth=False
+    runs,
+    design,
+    kind,
+    modality,
+    rank,
+    baselines,
+    grid,
+    frozen=None,
+    smooth=False,
+    listener_effects=False,
+    tune_parser_gain=False,
 ):
     groups = {part: [run for run in runs if run.partition == part] for part in GROUPS}
     learning, validation = groups["train"], groups["development"]
@@ -246,6 +318,8 @@ def compare(
         if len(design.bands) > len(first_bands):
             layouts["rich_banded"] = (tuple(design.bands), False)
         methods = {}
+        baseline_model = None
+        last_label = next(reversed(layouts))
         for label, (bands, shared) in layouts.items():
             grouped = control_groups + [
                 design.columns(design.bands[key]) for key in bands
@@ -299,8 +373,22 @@ def compare(
                 lag_count,
                 after.segment_precision,
             )
-            model = refit.fit(np.repeat(penalties, widths))
-            values = after.score(model, final_evaluation, columns)
+            predictor_penalties = np.repeat(penalties, widths)
+            model = refit.fit(predictor_penalties)
+            if label == "controls":
+                baseline_model = model
+            if listener_effects:
+                values, listener_penalty = score_known_listeners(
+                    after,
+                    final_learning,
+                    final_evaluation,
+                    columns,
+                    model,
+                    lag_count,
+                    frozen=None if frozen is None else selection,
+                )
+            else:
+                values = after.score(model, final_evaluation, columns)
             result = {
                 "penalties": dict(zip(penalty_names, penalties, strict=True)),
                 "development_mean_log_density": best,
@@ -322,6 +410,8 @@ def compare(
                     )
                 },
             }
+            if listener_effects:
+                result["listener_penalty"] = listener_penalty
             if label != "controls":
                 base = methods["controls"]
                 result["difference"] = (
@@ -331,6 +421,26 @@ def compare(
                     values, base["scores_by_run"], modality
                 )
             methods[label] = result
+            if tune_parser_gain and label == last_label:
+                frozen_gain = (
+                    None
+                    if frozen is None
+                    else frozen["baselines"][baseline]["gain_adjusted"]
+                )
+                gain, adjusted = parser_gain_scores(
+                    after, final_evaluation, columns, baseline_model, model, frozen_gain
+                )
+                score = float(np.mean(list(adjusted.values())))
+                base = methods["controls"]
+                methods["gain_adjusted"] = {
+                    "gain": gain,
+                    "mean_log_density": score,
+                    "scores_by_run": adjusted,
+                    "difference": score - base["mean_log_density"],
+                    "paired_listener_interval": paired_interval(
+                        adjusted, base["scores_by_run"], modality
+                    ),
+                }
         results[baseline] = methods
     result = {
         "development_rho": development_rho,
@@ -369,6 +479,8 @@ def main():
     )
     parser.add_argument("--acoustic", action="store_true")
     parser.add_argument("--smooth-lags", action="store_true")
+    parser.add_argument("--listener-effects", action="store_true")
+    parser.add_argument("--tune-parser-gain", action="store_true")
     parser.add_argument("--penalties", nargs="+", type=float, default=PENALTIES)
     parser.add_argument("--assessment", action="store_true")
     parser.add_argument("--development-report", type=Path)
@@ -392,6 +504,12 @@ def main():
     grid = tuple(sorted(set(args.penalties)))
     if not np.isfinite(grid).all() or any(penalty <= 0 for penalty in grid):
         parser.error("Penalty candidates must be positive and finite.")
+    if args.listener_effects and args.tune_parser_gain:
+        parser.error("Compare a listener correction and parser gain in separate runs.")
+    if args.listener_effects and args.modality != "meg":
+        parser.error(
+            "Listener effects require separate training and assessment stories."
+        )
     if args.rank <= 0:
         parser.error("--rank must be positive")
     lexical = all(
@@ -433,6 +551,10 @@ def main():
     }
     if args.smooth_lags:
         report["smooth_lags"] = True
+    if args.listener_effects:
+        report["listener_effects"] = True
+    if args.tune_parser_gain:
+        report["tune_parser_gain"] = True
     if args.acoustic:
         report["acoustic_feature_digests"] = design.acoustic_feature_digests
     previous = None
@@ -442,6 +564,8 @@ def main():
         if (
             previous["assessment"]
             or previous.get("smooth_lags", False) != args.smooth_lags
+            or previous.get("listener_effects", False) != args.listener_effects
+            or previous.get("tune_parser_gain", False) != args.tune_parser_gain
             or any(previous.get(key) != report[key] for key in matching)
         ):
             raise ValueError(
@@ -456,6 +580,10 @@ def main():
                 raise ValueError(
                     "The assessment asks for a comparator absent from development."
                 )
+        with args.development_report.open("rb") as stream:
+            report["development_report_sha256"] = file_digest(
+                stream, "sha256"
+            ).hexdigest()
     models = {}
     report["models"] = models
     for kind in args.observation:
@@ -469,6 +597,8 @@ def main():
             grid,
             frozen=None if previous is None else previous["models"][kind],
             smooth=args.smooth_lags,
+            listener_effects=args.listener_effects,
+            tune_parser_gain=args.tune_parser_gain,
         )
         save_report(report, args.output)
         print(

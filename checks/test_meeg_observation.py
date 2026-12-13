@@ -7,6 +7,7 @@ from unittest.mock import patch
 import numpy as np
 from scipy.stats import multivariate_normal, multivariate_t
 
+from examples.recordings.neural.compare_meeg_models import parser_gain_scores
 from examples.recordings.neural.fit_meeg_pool import PEAKS, Moments, prepare_design
 from examples.recordings.neural.neural_predictors import BASELINE, MEASURES
 from examples.recordings.neural.observation_fit import (
@@ -121,6 +122,25 @@ class ObservationFitTest(unittest.TestCase):
             ),
         )
 
+    def test_parser_gain_can_shrink_back_to_the_identical_baseline(self):
+        observer = Observation(0.0, np.ones(1), 0.0)
+        sensor = np.ones((1, 1))
+        y = np.asarray([1.0, 2.0, 3.0])
+        x = np.column_stack((y, [1.0, -1.0, 1.0]))
+        record = Moments(
+            SimpleNamespace(identity="run"),
+            x.T @ x,
+            (x.T @ y)[:, None],
+            np.asarray([y @ y]),
+            sensor,
+            len(x),
+        )
+        base = np.ones((1, 1)), np.ones(1)
+        added = np.asarray([[1.1], [1.0]]), np.full(1, 10.0)
+        gain, scores = parser_gain_scores(observer, [record], (0, 1), base, added, None)
+        self.assertEqual(gain, 0.0)
+        self.assertEqual(scores, observer.score(base, [record], (0,)))
+
     def test_grouped_weighted_fit_matches_expanded_sensor_equations(self):
         design = np.asarray([[1.0, 2.0], [0.0, 1.0], [-1.0, 0.5]])
         field = np.asarray([[0.1, 1.0], [1.0, -0.3]])
@@ -144,6 +164,13 @@ class ObservationFitTest(unittest.TestCase):
             a.T @ a + 6 * np.diag(np.repeat(penalty, 2)), a.T @ y
         )
         np.testing.assert_allclose(actual.ravel(), expected, atol=1e-8)
+        center = np.asarray([[0.4, -0.3], [1.0, 0.7]])
+        anchored, _ = SourceRegression(records, (0, 1), precision).fit(
+            penalty, center=center
+        )
+        prior = 6 * np.diag(np.repeat(penalty, 2))
+        analytical = np.linalg.solve(a.T @ a + prior, a.T @ y + prior @ center.ravel())
+        np.testing.assert_allclose(anchored.ravel(), analytical, atol=1e-8)
         with patch(
             "examples.recordings.neural.observation_fit.cg",
             return_value=(np.zeros(4), 400),

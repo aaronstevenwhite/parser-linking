@@ -264,7 +264,13 @@ class SourceRegression:
             return 1.0
         return self.segment_precision[row.run.identity]
 
-    def fit(self, penalties, initial=None):
+    def regularized_weights(self, values):
+        if self.roughness is None:
+            return values
+        lagged = values.reshape(-1, len(self.roughness), values.shape[1])
+        return values + (self.roughness @ lagged).reshape(values.shape)
+
+    def fit(self, penalties, initial=None, center=None):
         prior = self.total * np.asarray(penalties, dtype=float)[:, None]
         diagonal = self.diagonal + prior
         shape = self.target.shape
@@ -277,13 +283,14 @@ class SourceRegression:
 
         def product(vector):
             weights = vector.reshape(shape)
-            regularized = weights
-            if self.roughness is not None:
-                lagged = weights.reshape(-1, len(self.roughness), shape[1])
-                regularized = weights + (self.roughness @ lagged).reshape(shape)
             return (
-                prior * regularized + ((self.grams @ weights) @ self.fields).sum(axis=0)
+                prior * self.regularized_weights(weights)
+                + ((self.grams @ weights) @ self.fields).sum(axis=0)
             ).ravel()
+
+        target = self.target
+        if center is not None:
+            target = target + prior * self.regularized_weights(center)
 
         dimension = self.target.size
         operator = LinearOperator(
@@ -296,14 +303,14 @@ class SourceRegression:
         )
         solution, status = cg(
             operator,
-            self.target.ravel(),
+            target.ravel(),
             x0=None if initial is None else initial.ravel(),
             M=preconditioner,
             rtol=1e-7,
             maxiter=400,
         )
         if status > 0 and dimension <= 3072:
-            solution = self.solve_dense(prior, dimension)
+            solution = self.solve_dense(prior, dimension, target)
         elif status:
             raise RuntimeError(
                 f"The group-regularized source solve failed (status {status})."
@@ -316,7 +323,7 @@ class SourceRegression:
         variance = squares / self.total
         return weights, np.maximum(np.sqrt(variance), 1e-8)
 
-    def solve_dense(self, prior, dimension):
+    def solve_dense(self, prior, dimension, target):
         if self.dense is None:
             self.dense = sum(
                 np.kron(gram, field)
@@ -334,4 +341,4 @@ class SourceRegression:
                     prior[first // source_count, 0] * self.roughness,
                     np.eye(source_count),
                 )
-        return solve(matrix, self.target.ravel(), assume_a="pos")
+        return solve(matrix, target.ravel(), assume_a="pos")
