@@ -9,6 +9,7 @@ from scipy.stats import multivariate_normal, multivariate_t
 
 from examples.recordings.neural.compare_meeg_models import parser_gain_scores
 from examples.recordings.neural.fit_meeg_pool import PEAKS, Moments, prepare_design
+from examples.recordings.neural.innovation_scale import InnovationScale, Trace
 from examples.recordings.neural.neural_predictors import BASELINE, MEASURES
 from examples.recordings.neural.observation_fit import (
     Observation,
@@ -140,6 +141,25 @@ class ObservationFitTest(unittest.TestCase):
         gain, scores = parser_gain_scores(observer, [record], (0, 1), base, added, None)
         self.assertEqual(gain, 0.0)
         self.assertEqual(scores, observer.score(base, [record], (0,)))
+
+    def test_time_varying_scale_scores_the_density_of_the_same_innovations(self):
+        observer = Observation(0.0, np.ones(1), 0.0)
+        residual = np.asarray([1.0, 3.0])
+        log_scale = np.log([2.0, 4.0])
+        trace = Trace("segment", np.eye(2), residual**2, 1.0)
+        scorer = InnovationScale(observer, np.ones(1))
+        scores = scorer.score((log_scale, 0.0), [trace], (0, 1))
+        covariance = np.diag(np.exp(log_scale))
+        expected = multivariate_normal.logpdf(
+            residual, mean=np.zeros(2), cov=covariance
+        )
+        self.assertAlmostEqual(scores["segment"] * len(residual), expected)
+        observer.degrees_of_freedom = 8.0
+        scores = scorer.score((log_scale, 0.0), [trace], (0, 1))
+        expected = multivariate_t.logpdf(
+            residual, loc=np.zeros(2), shape=covariance, df=8.0
+        )
+        self.assertAlmostEqual(scores["segment"] * len(residual), expected)
 
     def test_grouped_weighted_fit_matches_expanded_sensor_equations(self):
         design = np.asarray([[1.0, 2.0], [0.0, 1.0], [-1.0, 0.5]])

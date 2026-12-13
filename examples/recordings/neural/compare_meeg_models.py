@@ -18,6 +18,7 @@ from examples.recordings.neural.fit_meeg_pool import (
     read_runs,
     source_basis,
 )
+from examples.recordings.neural.innovation_scale import InnovationScale, ScaleRegression
 from examples.recordings.neural.neural_predictors import (
     BASELINE,
     LEXICAL,
@@ -264,6 +265,62 @@ def parser_gain_scores(observer, evaluation, columns, controls, augmented, froze
     return gain, evaluate(gain)
 
 
+def compare_innovation_scale(
+    observer,
+    learning,
+    evaluation,
+    fixed_mean,
+    standardization,
+    controls,
+    layout,
+    grid,
+    frozen,
+    modality,
+):
+    coefficients, sigma = fixed_mean
+    scale = InnovationScale(observer, sigma)
+    training = [
+        scale.trace(row, standardization, controls, coefficients) for row in learning
+    ]
+    testing = [
+        scale.trace(row, standardization, controls, coefficients) for row in evaluation
+    ]
+    results = {}
+    for label, names in layout.items():
+        flattened = [name for block in names.values() for name in block]
+        columns = (0, *(1 + index for index in flattened))
+        widths = [
+            1 + len(block) if index == 0 else len(block)
+            for index, block in enumerate(names.values())
+        ]
+        model = ScaleRegression(training, columns)
+        if frozen is None:
+            fixed = ()
+            if label != "variance_controls":
+                fixed = tuple(results["variance_controls"]["penalties"].values())
+            penalties, _, _ = select(
+                model, scale, testing, widths, fixed, grid, shared=False
+            )
+        else:
+            penalties = tuple(frozen[label]["penalties"][name] for name in names)
+        scores = scale.score(model.fit(np.repeat(penalties, widths)), testing, columns)
+        result = {
+            "penalties": dict(zip(names, penalties, strict=True)),
+            "mean_log_density": float(np.mean(list(scores.values()))),
+            "scores_by_run": scores,
+        }
+        if label != "variance_controls":
+            reference = results["variance_controls"]
+            result["difference"] = (
+                result["mean_log_density"] - reference["mean_log_density"]
+            )
+            result["paired_listener_interval"] = paired_interval(
+                scores, reference["scores_by_run"], modality
+            )
+        results[label] = result
+    return results
+
+
 def compare(
     runs,
     design,
@@ -276,6 +333,7 @@ def compare(
     smooth=False,
     listener_effects=False,
     tune_parser_gain=False,
+    variance_only=False,
 ):
     groups = {part: [run for run in runs if run.partition == part] for part in GROUPS}
     learning, validation = groups["train"], groups["development"]
@@ -317,6 +375,8 @@ def compare(
         }
         if len(design.bands) > len(first_bands):
             layouts["rich_banded"] = (tuple(design.bands), False)
+        if variance_only:
+            layouts = {"controls": ((), False)}
         methods = {}
         baseline_model = None
         last_label = next(reversed(layouts))
@@ -441,6 +501,32 @@ def compare(
                         adjusted, base["scores_by_run"], modality
                     ),
                 }
+        if variance_only:
+            blocks = {
+                "variance_controls": control_bands,
+                "variance_parser": {**control_bands, **design.bands},
+            }
+            layout = {
+                label: {
+                    group: [design.order.index(name) for name in variables]
+                    for group, variables in bands.items()
+                }
+                for label, bands in blocks.items()
+            }
+            methods.update(
+                compare_innovation_scale(
+                    after,
+                    final_learning,
+                    final_evaluation,
+                    baseline_model,
+                    final_scale,
+                    columns,
+                    layout,
+                    grid,
+                    None if frozen is None else frozen["baselines"][baseline],
+                    modality,
+                )
+            )
         results[baseline] = methods
     result = {
         "development_rho": development_rho,
@@ -481,6 +567,7 @@ def main():
     parser.add_argument("--smooth-lags", action="store_true")
     parser.add_argument("--listener-effects", action="store_true")
     parser.add_argument("--tune-parser-gain", action="store_true")
+    parser.add_argument("--variance-only", action="store_true")
     parser.add_argument("--penalties", nargs="+", type=float, default=PENALTIES)
     parser.add_argument("--assessment", action="store_true")
     parser.add_argument("--development-report", type=Path)
@@ -504,8 +591,10 @@ def main():
     grid = tuple(sorted(set(args.penalties)))
     if not np.isfinite(grid).all() or any(penalty <= 0 for penalty in grid):
         parser.error("Penalty candidates must be positive and finite.")
-    if args.listener_effects and args.tune_parser_gain:
-        parser.error("Compare a listener correction and parser gain in separate runs.")
+    if sum((args.listener_effects, args.tune_parser_gain, args.variance_only)) > 1:
+        parser.error(
+            "Run listener effects, parser gain, and variance comparisons separately."
+        )
     if args.listener_effects and args.modality != "meg":
         parser.error(
             "Listener effects require separate training and assessment stories."
@@ -555,6 +644,8 @@ def main():
         report["listener_effects"] = True
     if args.tune_parser_gain:
         report["tune_parser_gain"] = True
+    if args.variance_only:
+        report["variance_only"] = True
     if args.acoustic:
         report["acoustic_feature_digests"] = design.acoustic_feature_digests
     previous = None
@@ -566,6 +657,7 @@ def main():
             or previous.get("smooth_lags", False) != args.smooth_lags
             or previous.get("listener_effects", False) != args.listener_effects
             or previous.get("tune_parser_gain", False) != args.tune_parser_gain
+            or previous.get("variance_only", False) != args.variance_only
             or any(previous.get(key) != report[key] for key in matching)
         ):
             raise ValueError(
@@ -599,6 +691,7 @@ def main():
             smooth=args.smooth_lags,
             listener_effects=args.listener_effects,
             tune_parser_gain=args.tune_parser_gain,
+            variance_only=args.variance_only,
         )
         save_report(report, args.output)
         print(
