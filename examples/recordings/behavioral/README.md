@@ -1,6 +1,6 @@
 # Reading times and eye movements across texts
 
-A reader can spend longer on a word because of the current input or because an earlier word still affects processing. We compare models that use parser measures at the current word with models that also use the two preceding words in the same sentence. The comparison holds out both texts and readers, so the fitted coefficients predict responses for readers whose data were unavailable during estimation and on texts whose responses were unavailable during model selection.
+A reader can spend longer on a word because of the current input or because an earlier word still affects processing. We use validation readers and texts to choose the parser measures and whether to include measures from the two preceding words. We then compare the selected parser model with a baseline on held-out readers and texts.
 
 Run the commands from the repository root after [setting up the recording examples](../README.md#set-up-the-tools).
 
@@ -37,9 +37,12 @@ The baseline uses word length and the flags for unavailable or truncated parser 
 
 Natural Stories items 2 and 10 are the assessment texts, and item 9 is used for validation. Provo passages 2, 10, 20, 30, 40, and 50 are the assessment texts. Passages 5, 15, 25, 35, 45, and 55 are used for validation. Reader allocation is defined by the first 64 bits of the SHA-256 digest of the source reader identifier with a corpus-specific prefix, reduced modulo ten. Buckets 0–5 are used for fitting, buckets 6–7 for validation, and buckets 8–9 for assessment. Readers from the first prepared examples are ineligible for the assessment fold.
 
-For a lexical comparison, first generate GPT-2 surprisal from preceding words in the same sentence. `--nested-lexical` adds that predictor, sentence position, and length at the current and two preceding words to both models. `--frequency-archive` also adds SUBTLEX-US log frequency from the original text archive, whose digest is recorded with the results. [SUBTLEX-US word-frequency archive](https://www.ugent.be/pp/experimentele-psychologie/en/research/documents/subtlexus/subtlexus2.zip)
+For a lexical comparison, first generate GPT-2 surprisal from preceding words in the same sentence. With `--nested-lexical`, both models include surprisal and log word length at the current and two preceding words. Both also include squared log length, the sentence position, and a sentence-initial indicator for the current word. Supplying `--frequency-archive` adds SUBTLEX-US log frequency at the same three lags. The output records the archive digest. [SUBTLEX-US word-frequency archive](https://www.ugent.be/pp/experimentele-psychologie/en/research/documents/subtlexus/subtlexus2.zip)
 
 ```sh
+SUBTLEX_ARCHIVE=work/recordings/cache/subtlexus2.zip
+curl --fail --location --output "$SUBTLEX_ARCHIVE" \
+  https://www.ugent.be/pp/experimentele-psychologie/en/research/documents/subtlexus/subtlexus2.zip
 python -m examples.recordings.shared.word_surprisal \
   work/recordings/behavior-spr work/recordings/behavior-eye
 python -m examples.recordings.behavioral.behavior_benchmark fit work/recordings/behavior-spr \

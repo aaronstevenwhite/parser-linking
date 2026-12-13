@@ -4,7 +4,7 @@ In a duration task, the trial may end while the participant is still reading. Th
 
 When the parser has several analyses of a stimulus, each analysis specifies an entire recording's conditional likelihood. We weight those likelihoods by the corresponding analysis probabilities, so a single analysis accounts for all samples in a given recording.
 
-The indexed scoring functions return one score per observation. Pass strictly positive finite durations and a strictly positive finite log-scale standard deviation to `observed_lognormal`, with finite log-duration centers. Pass Boolean outcomes and finite logits to `bernoulli_logit`. The duration score includes the Jacobian for the original measurement scale. The Bernoulli score evaluates the signed softplus with an exponential bounded by one.
+The indexed scoring functions return one score per observation. Pass strictly positive finite durations and a strictly positive finite log-scale standard deviation to `observed_lognormal`, with finite log-duration centers. Pass Boolean outcomes and finite logits to `bernoulli_logit`. The duration score includes the Jacobian for the original measurement scale. The Bernoulli score computes the log probability of the observed outcome using `exp(-abs(logit))` to avoid overflow.
 
 ```qvr
 import response_models as R

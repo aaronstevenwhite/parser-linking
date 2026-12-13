@@ -37,7 +37,7 @@ mkdir -p work/recordings/models
 curl -fL https://dhstatic.hum.uu.nl/mg-parser/model.tar.gz -o work/recordings/models/model.tar.gz
 ```
 
-Define this shell function for the five commands below. It accepts a data directory and writes `parser_features.tsv` and `parser_provenance.json` there. Use `--device cuda` or `--device mps` if that device is available for the inference backend.
+Define this shell function for the five pilots in the behavioral and neural guides. It accepts a data directory and writes `parser_features.tsv` and `parser_provenance.json` there. Use `--device cuda` or `--device mps` if that device is available for the inference backend.
 
 ```sh
 parse_words () {
@@ -46,11 +46,13 @@ parse_words () {
 }
 ```
 
-ParsePort parses each successive prefix as an input in its own right. Its merge and move counts summarize the returned prefix derivation. Where a prefix does not yield a valid derivation, the adapter records a failure indicator. If a causal feature-based MG model and its lexicon are already available, use the `trf` backend to obtain expected merge and move counts at individual parser steps. The two backends differ in which structures their counts describe. The model and backend in `parser_provenance.json` identify the quantities estimated in a specific run. See [the parser setup](PARSERS.md) for the optional causal backend and its dependencies.
+ParsePort parses each successive prefix as an input in its own right. Its merge and move counts summarize the returned prefix derivation. Where a prefix does not yield a valid derivation, the adapter records a failure indicator. If a causal feature-based MG model and its lexicon are already available, use the `trf` backend to obtain expected merge and move counts at individual parser steps. The two backends differ in which structures their counts describe. The model and backend in `parser_provenance.json` identify the quantities estimated in a specific run. The pilot tables use the causal model. To reproduce their parser predictors, follow the [causal parser setup](PARSERS.md), then use this definition of `parse_words`.
 
 ```sh
-python -m examples.recordings.shared.parser_features work/recordings/spr \
-  --backend trf --lexicon /path/to/lexicon.json --checkpoint /path/to/checkpoint
+parse_words () {
+  python -m examples.recordings.shared.parser_features \
+    --backend trf --lexicon "$LEXICON" --checkpoint "$CHECKPOINT" "$@"
+}
 ```
 
 ## Single-recording pilots

@@ -16,7 +16,7 @@ Regularization is chosen on development recordings. The reported assessment fits
 
 ## EEG and MEG pools
 
-The inventory script lists each source recording, gives its participant assignment, and selects the common good channels from the published channel tables independently of the response. The EEG split holds out listeners to the same chapter. It also assigns nonassessment listeners whose IDs are congruent to 1 modulo 7 to development. The assessed EEG inventory contains 39 listener recordings. The MEG inventory lists 196 eligible acquisitions across 27 listeners. Their imports contain 3,381 annotated story segments. For MEG, tasks 0 and 1 form the training set, task 2 is used for development, and task 3 is held out. The importer keeps the individual story intervals of a task and retains their original placement on the acquisition clock. Both EEG and MEG are resampled to 20 Hz.
+The inventory script lists each source recording, gives its participant assignment, and selects the common good channels from the published channel tables independently of the response. The EEG split holds out listeners to the same chapter. It also assigns nonassessment listeners whose IDs are congruent to 1 modulo 7 to development. The EEG pool contains 39 listeners, eight of whom enter the assessment. The MEG inventory lists 196 eligible acquisitions across 27 listeners. Their imports contain 3,381 annotated story segments. For MEG, tasks 0 and 1 form the training set, task 2 is used for development, and task 3 is held out. The importer keeps the individual story intervals of a task and retains their original placement on the acquisition clock. Both EEG and MEG are resampled to 20 Hz.
 
 ```sh
 python -m examples.recordings.neural.prepare_neural_pool work/recordings/inventory \
@@ -47,7 +47,7 @@ for modality in eeg meg; do
 done
 ```
 
-The source basis has twelve modes by default, obtained from the training recordings' calibrated lead fields. QVR verifies the voltages or magnetic values predicted by the fitted source model. The fit report gives the training and assessment run counts and any exclusions. It averages the marginal Gaussian log densities over channels and samples within each run, then averages the run scores.
+The source basis has twelve modes by default, obtained from the training recordings' calibrated lead fields. For the structural fit paired with the word baseline, we compare NumPy and QVR sensor predictions on the first eight samples of one evaluation run. The fit report gives the training and assessment run counts and any exclusions. It averages the marginal Gaussian log densities over channels and samples within each run, then averages the run scores.
 
 ## EEG assessment
 

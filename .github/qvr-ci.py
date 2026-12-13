@@ -213,14 +213,10 @@ def source(cfg: dict) -> None:
             path.write_text(tomlkit.dumps(doc), encoding="utf-8")
         run("qvr", "lock", "--workspace", cwd=repo)
         run("qvr", "build", "--workspace", "--offline", cwd=repo)
+        neural = repo / "examples" / "recordings" / "neural"
         paths = [repo / path for path, _ in member_manifests(repo).values()]
-        paths.extend(
-            (
-                packages["proof_ports"],
-                repo / "examples" / "recordings" / "neural" / "neural_models.qvr.md",
-            )
-        )
-        roots = [arg for path in packages.values() for arg in ("--root", str(path))]
+        paths.extend((packages["proof_ports"], neural / "neural_models.qvr.md"))
+        roots = [arg for path in (*packages.values(), neural) for arg in ("--root", str(path))]
         run("qvr", "test", "--no-cache", *roots, *map(str, paths), cwd=repo)
         for example in ("fit_parse_timecourse.py", "semiring_example.py"):
             run(sys.executable, f"examples/{example}", cwd=repo)

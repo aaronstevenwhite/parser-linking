@@ -1,6 +1,6 @@
 # Batched scores for reading and fixation
 
-The reader model predicts a log-duration center or a fixation logit at each word. These two programs apply the indexed likelihoods from `response_models.likelihood` to those predictions. The resulting scores enter the validation mean and the assessment comparisons by text.
+The reader model predicts a log-duration center or a fixation probability at each word. The fixation program takes the logit of the probability averaged over the new reader's intercept. These two programs apply the indexed likelihoods from `response_models.likelihood` to those predictions. The resulting scores enter the validation mean and the assessment comparisons by text.
 
 ```qvr
 import response_models.likelihood as L

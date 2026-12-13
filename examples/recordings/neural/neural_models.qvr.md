@@ -1,6 +1,6 @@
 # Generators and measurements in the neural recordings
 
-The parser gives us timed measures, such as the number of continuations available before a word and the change in probability mass after it. We model effects of those measures on a neural response and then specify how that response would be observed. The electromagnetic and vascular models make different assumptions about the quantity that carries the effect to the acquisition.
+The parser gives us timed measures, such as the beam-weighted expected number of outstanding predictions before a scan and the change in probability mass after it. We model effects of those measures on a neural response and then specify how that response would be observed. The electromagnetic and vascular models make different assumptions about the quantity that carries the effect to the acquisition.
 
 ## fMRI
 
