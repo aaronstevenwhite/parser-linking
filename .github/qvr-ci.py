@@ -93,8 +93,6 @@ def member_manifests(root: Path) -> dict:
 
 
 def ordered_members(members: dict, publisher: str) -> list[dict]:
-    from quivers.packages.versions import Version
-
     pending = {}
     for name, (path, manifest) in members.items():
         deps = {}
@@ -114,11 +112,10 @@ def ordered_members(members: dict, publisher: str) -> list[dict]:
                     raise ValueError(
                         f"{name}/{dep} must resolve to the workspace publisher."
                     )
-                minimum = Version.parse(declaration["version"])
-                version = Version.parse(members[dep][1]["package"]["version"])
-                if not minimum.compatible(version) or version.key() < minimum.key():
+                version = members[dep][1]["package"]["version"]
+                if declaration["version"] != version:
                     raise ValueError(
-                        f"{name}/{dep} is incompatible with the workspace member."
+                        f"{name}/{dep} must use the workspace member version {version}."
                     )
             deps[dep] = declaration
         pending[name] = {
@@ -260,10 +257,12 @@ def release_identity(cfg: dict) -> dict:
         raise ValueError(
             "The stable GitHub release tag must match the workspace version."
         )
-    commit = os.environ.get("GITHUB_SHA", "")
+    event_sha = os.environ.get("GITHUB_SHA", "")
+    if not SHA.fullmatch(event_sha):
+        raise ValueError("The release event must identify a complete Git revision.")
+    commit = git("rev-parse", f"{event_sha}^{{commit}}")
     if (
-        not SHA.fullmatch(commit)
-        or git("rev-parse", "HEAD") != commit
+        git("rev-parse", "HEAD") != commit
         or git("rev-parse", f"refs/tags/{tag}^{{commit}}") != commit
     ):
         raise ValueError(
@@ -299,13 +298,25 @@ def require_main_ci(identity: dict) -> None:
     for workflow in github_api(f"{actions}/workflows/check.yml/runs?{query}")[
         "workflow_runs"
     ]:
-        if workflow["head_sha"] != commit or workflow["conclusion"] != "success":
+        if (
+            workflow["head_sha"] != commit
+            or workflow["head_branch"] != branch
+            or workflow["event"] != "push"
+            or workflow["status"] != "completed"
+            or workflow["conclusion"] != "success"
+        ):
             continue
         jobs = github_api(f"{actions}/runs/{workflow['id']}/jobs")["jobs"]
         passed = {
             job["name"]
             for job in jobs
-            if job["head_sha"] == commit and job["conclusion"] == "success"
+            if job["head_sha"] == commit
+            and job["conclusion"] == "success"
+            and any(
+                step["name"] == "Run python .github/qvr-ci.py source"
+                and step["conclusion"] == "success"
+                for step in job["steps"]
+            )
         }
         if checked <= passed:
             return
@@ -445,17 +456,15 @@ def publish(cfg: dict, file: Path) -> None:
             raise ValueError(
                 f"The published record for {member['name']} is not readable."
             )
+    install_as_consumer(identity, members, atindex.Publisher(public))
     workspace_command(identity, "--dry-run")
     workspace_command(identity)
 
 
-def verify(cfg: dict) -> None:
-    from quivers.packages.atindex import Publisher
-
-    identity = release_identity(cfg)
-    publisher = Publisher.open(identity["publisher"])
-    members = ordered_members(member_manifests(ROOT), identity["publisher"])
-    workspace_command(identity, "--check")
+def install_as_consumer(identity: dict, members: list[dict], publisher) -> None:
+    read_only = dict(os.environ)
+    for key in ("QVR_ATPROTO_IDENTIFIER", "QVR_ATPROTO_APP_PASSWORD", "GH_TOKEN"):
+        read_only.pop(key, None)
     with TemporaryDirectory(prefix="qvr-workspace-consumer-") as tmp:
         consumer = Path(tmp)
         manifest = {
@@ -482,7 +491,7 @@ def verify(cfg: dict) -> None:
             "".join(f"import {member['modules'][0]}\n" for member in members),
             encoding="utf-8",
         )
-        run("qvr", "lock", cwd=consumer)
+        run("qvr", "lock", cwd=consumer, env=read_only)
         for package in read(consumer / "qvr.lock")["package"]:
             if (record := records.pop(package["name"], None)) is not None:
                 if (package["commit"], package["record"], package["version"]) != (
@@ -493,14 +502,25 @@ def verify(cfg: dict) -> None:
                     raise ValueError("The consumer locked a different package release.")
         if records:
             raise ValueError("The consumer is missing one or more requested members.")
-        run("qvr", "fetch", cwd=consumer)
+        run("qvr", "fetch", cwd=consumer, env=read_only)
         run(
             "qvr",
             "build",
             "--offline",
             cwd=consumer,
-            env=dict(os.environ, GIT_ALLOW_PROTOCOL=""),
+            env=dict(read_only, GIT_ALLOW_PROTOCOL=""),
         )
+
+
+def verify(cfg: dict) -> None:
+    from quivers.packages.atindex import Publisher
+
+    identity = release_identity(cfg)
+    publisher = Publisher.open(identity["publisher"])
+    for member in ordered_members(member_manifests(ROOT), identity["publisher"]):
+        if check_existing(identity, member, publisher) is None:
+            raise ValueError(f"Missing published version of {member['name']}.")
+    workspace_command(identity, "--check")
 
 
 def main() -> None:

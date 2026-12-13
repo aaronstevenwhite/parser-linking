@@ -1,6 +1,6 @@
 # Expressions over user-defined observations
 
-An atom can read any QVR type and return any QVR type through a pure computation. The user chooses the generating arrows. Composition hides its intermediate type inside the term, and pairing with a combining operation hides the types of both intermediate results. The names on the leaves are for inspection. Program identity also depends on the code that interprets those names.
+An atom names a pure computation whose input and result can be any QVR types. These computations are the generating arrows. Composition hides the intermediate type inside the term, and pairing with a combining operation hides the types of both intermediate results. Use the atom names to inspect which operations a term uses. The code implementing each atom determines its interpretation.
 
 ```qvr
 import std.data as D

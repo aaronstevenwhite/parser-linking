@@ -1,6 +1,6 @@
 # Observing the branching structure of a proof
 
-Erasing node labels and input locations from a projected proof gives an ordered tree of its inferences. Erasure preserves leaf formation, branch formation, and child order. A change in lexical labels commutes with this observation. Contracting a unary inference generally changes the result. A sequent proof can have a branching structure even when its leaves lack surface positions.
+Erasing node labels and input locations from a projected proof leaves an ordered tree of its inferences, preserving leaf formation, branch formation, and child order. Relabeling lexical items preserves the result, while contracting a unary inference generally changes it. Thus the same observation applies to proofs with and without surface positions on their leaves.
 
 ```qvr
 import grammar.derivation as V

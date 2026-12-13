@@ -77,7 +77,7 @@ model CacheAgenda of Ranked
 model CachePreference = reduct CacheAgenda along ranking_preference
 ```
 
-The following indexed family makes expressions over these operations into values. Its indices check the input and result of every substitution. An expression can return a pair of sites and can itself be the input to an interpreter. Finite theory checking above justifies one equality between expressions with different syntax.
+The following indexed family makes expressions over these operations into values. Its indices check the input and result of every substitution. An expression can return a pair of sites and can itself be the input to an interpreter. The finite model above checks that two syntactically distinct expressions return the same preference at every state in its carrier.
 
 ```qvr
 index Sort = AState | ASite | Together(Sort, Sort)

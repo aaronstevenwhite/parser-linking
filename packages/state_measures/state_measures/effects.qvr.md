@@ -16,7 +16,7 @@ export define map_result[A : Type, M : Type, B : Type](
     project(result)
 ```
 
-A parser with two retained analyses issues a request for the analysis used by the current prediction. In the finite marginalization below, the analyses return 0 and 1 with equal weight. In replay, the handler returns the recorded first value and a fixed value on subsequent requests. Squaring a report from one analysis reuses that analysis. Multiplying reports from two requests uses both selected analyses.
+A parser with two retained analyses issues a request for the analysis used by the current prediction. The marginalization handler enumerates values 0 and 1 with equal weight. The replay handler returns one recorded value on the first request and another on subsequent requests. Squaring a single report gives the second moment, while multiplying two independent reports gives the product of their means.
 
 ```qvr
 effect Branch

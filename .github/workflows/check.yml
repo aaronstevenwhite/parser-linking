@@ -96,7 +96,7 @@ jobs:
         run: python .github/qvr-ci.py publish --plan "$RUNNER_TEMP/qvr-release-plan/qvr-publication-plan.json"
 
   verify:
-    name: Verify the public workspace and install as a fresh consumer
+    name: Verify the public workspace and member records
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 60

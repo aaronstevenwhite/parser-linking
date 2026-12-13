@@ -102,6 +102,11 @@ class ReleaseTest(unittest.TestCase):
                 ),
                 patch.object(
                     ci,
+                    "install_as_consumer",
+                    side_effect=lambda *_: self.actions.append("install"),
+                ),
+                patch.object(
+                    ci,
                     "workspace_command",
                     side_effect=lambda _, *args: self.actions.append(
                         ("workspace", args)
@@ -124,7 +129,11 @@ class ReleaseTest(unittest.TestCase):
             uri="at://fixture/partial", entry=entry
         )
         self.release()
-        expected_workspace = [("workspace", ("--dry-run",)), ("workspace", ())]
+        expected_workspace = [
+            "install",
+            ("workspace", ("--dry-run",)),
+            ("workspace", ()),
+        ]
         self.assertEqual(
             self.actions,
             [member["name"] for member in self.members[1:]] + expected_workspace,
@@ -151,6 +160,11 @@ class ReleaseTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "pins different"):
             ci.check_existing(self.identity, member, MemoryPublisher(self.records))
+
+    def test_workspace_members_must_point_to_the_versions_being_released(self):
+        self.manifests["timecourse"][1]["package"]["version"] = "0.1.1"
+        with self.assertRaisesRegex(ValueError, "workspace member version 0.1.1"):
+            ci.ordered_members(self.manifests, self.identity["publisher"])
 
     def test_workspace_can_be_opened_through_a_system_directory_symlink(self):
         with TemporaryDirectory() as tmp:

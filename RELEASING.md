@@ -8,11 +8,11 @@ The pull request and main source jobs run on Linux and macOS. They copy the work
 
 ## Publish a GitHub release
 
-1. Set each member's version in its manifest and changelog. Set the workspace version in `.github/qvr-ci.toml`. The workspace release names the four member versions from a single source commit. For the initial release the workspace and members all use `0.1.0`.
+1. Set each member's version in its manifest and changelog. Set the workspace version in `.github/qvr-ci.toml`. The workspace release names the four member versions from a single source commit. Set each internal dependency requirement to the version in that release so resolution selects the package verified on the workspace source. For the initial release the workspace and members all use `0.1.0`.
 2. Merge the reviewed changes to `main` and wait for both source jobs to pass on that commit. The repository must be public when publication starts so a reader can fetch each package's recorded commit.
 3. Create the GitHub environment `package-index`. Add a dedicated app password for `aaronstevenwhite.io` as its `QVR_ATPROTO_APP_PASSWORD` secret. Limit the environment to stable release tags and require review where GitHub makes that setting available.
 4. Tag the checked commit with the workspace version, e.g. `v0.1.0`, and publish a stable GitHub release. The read-only job checks the exact tag and external dependency versions and saves the publication plan for the publish job.
-5. On approval, the publish job checks the plan digest and publishes the members in dependency order. It checks each version against the live registry before its write. Once all four records are readable, it checks and writes the workspace records. The verification job uses the public workspace reference and installs all four packages as a new consumer by publisher DID.
+5. On approval, the publish job checks the plan digest and publishes the members in dependency order. It checks each version against the live registry before its write. Once all four records are readable, it installs them as a fresh consumer by publisher DID and builds against the pinned records offline. It then checks and writes the workspace records. The read-only verification job checks the resulting public workspace and its members.
 
 The workflow releases into the publisher's repository. Readers install the members by publisher-qualified name. The package index can discover the workspace through its public records.
 

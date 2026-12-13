@@ -1,6 +1,6 @@
 # Measures on states and updates
 
-A measure reads a view. Two indices specify the information used to construct the view and whether it contains one state or two adjacent states. An adapter constructs prefix views from available evidence and replay views from a selected complete analysis. An index records the adapter's claim about the evidence. A prefix-invariance test checks that claim against changes to the unseen suffix.
+A view specifies two properties of the evidence available to a measure. Its horizon distinguishes states constructed from a prefix from those reconstructed by replaying a complete analysis. Its domain distinguishes one state from two adjacent states. To check a prefix adapter, vary the unseen suffix and compare the reports at the common cut.
 
 ```qvr
 export index Horizon = Prefix | Replay

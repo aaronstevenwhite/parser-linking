@@ -1,6 +1,6 @@
 # Parser linking
 
-QVR packages for defining measures of incremental parser states and relating them to time-aligned behavioral and neural observations.
+A parser can resolve one dependency at a word while keeping others active across several words. The packages in this workspace define observations of those states and relate them to reading durations, fixation choices, and neural recordings.
 
 | Package | Responsibility |
 | --- | --- |
