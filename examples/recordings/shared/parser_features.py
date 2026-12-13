@@ -173,6 +173,10 @@ def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("datasets", type=Path, nargs="+")
     cli.add_argument("--backend", required=True, choices=("trf", "parseport"))
+    cli.add_argument(
+        "--rich", action="store_true",
+        help="include FeatureMG frontier ages, revision, retrieval distance and availability",
+    )
     cli.add_argument("--checkpoint", type=Path, required=True)
     cli.add_argument("--lexicon", type=Path)
     cli.add_argument("--cache", type=Path)
@@ -185,6 +189,8 @@ def main() -> None:
         cli.error("--threads and --batch-size must be positive")
     if (options.backend == "trf") != (options.lexicon is not None):
         cli.error("--lexicon is required for the trf backend")
+    if options.rich and options.backend != "trf":
+        cli.error("--rich requires the trf backend")
     datasets = []
     sentences = {}
     for directory in options.datasets:
@@ -204,7 +210,7 @@ def main() -> None:
     }
     if options.backend == "trf":
         predictions, metadata = trf_readouts(
-            list(sentences), lexicon=options.lexicon, **configuration
+            list(sentences), lexicon=options.lexicon, rich=options.rich, **configuration
         )
     else:
         predictions, metadata = parseport_readouts(list(sentences), **configuration)

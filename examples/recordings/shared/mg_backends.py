@@ -50,13 +50,19 @@ def parser_word(word: str) -> str:
     return word if any(character.isalnum() for character in word) else ""
 
 
-def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batch_size):
+def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batch_size, rich=False):
     import torch
     from trf_tenure.feature_mg import FeatureMG
     from trf_tenure.feature_stimuli import LexicalProposals, parse_aligned_words
     from trf_tenure.io import read_json
     from trf_tenure.train import load_checkpoint
 
+    from examples.recordings.neural.state_readouts import NATIVE_MEASURES, native_readouts
+
+    additional = {
+        name: {"source_field": source, "available": horizon}
+        for name, (source, horizon) in TRF_MEASURES.items()
+    }
     torch.set_num_threads(threads)
     parser = FeatureMG(
         read_json(lexicon),
@@ -91,8 +97,17 @@ def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batc
             max_words=len(sentence),
             sentence_ends={len(sentence) - 1},
             prepared_proposals=[proposals],
+            **({"state_summaries": True, "dependency_readouts": True} if rich else {}),
         )
-        predictions[tuple(sentence)] = [trf_readout(row) for row in rows]
+        rich_values = native_readouts(rows) if rich else ({} for _ in rows)
+        predictions[tuple(sentence)] = [
+            trf_readout(row, extra=extra) for row, extra in zip(rows, rich_values, strict=True)
+        ]
+    if rich:
+        additional.update({
+            name: {"source_field": source, "available": horizon, "unit": unit}
+            for name, (source, horizon, unit) in NATIVE_MEASURES.items()
+        })
     return predictions, {
         "formalism": "minimalist grammar",
         "parser": "trf-tenure FeatureMG",
@@ -102,10 +117,7 @@ def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batc
         "lexicon_sha256": _digest(lexicon),
         "evidence": "through the current word",
         "operations": "beam-weighted expected Merge and Move counts at the current scan",
-        "additional_measures": {
-            name: {"source_field": source, "available": horizon}
-            for name, (source, horizon) in TRF_MEASURES.items()
-        },
+        "additional_measures": additional,
         "tokenization": "casefolded words with edge punctuation removed",
         "beam": 12,
         "expansions": 24,
@@ -115,7 +127,7 @@ def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batc
     }
 
 
-def trf_readout(row) -> Readout:
+def trf_readout(row, *, extra=None) -> Readout:
     truncated = bool(row["search_truncated"])
     failed = bool(row["parse_failure"])
     # The pre-scan beam can still be observed if the current scan fails.
@@ -128,7 +140,7 @@ def trf_readout(row) -> Readout:
         0.0 if failed else float(row["move_count"]),
         failed=failed,
         truncated=truncated,
-        measures=measures,
+        measures=measures if extra is None else {**measures, **extra},
     )
 
 

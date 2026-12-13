@@ -96,6 +96,62 @@ class ParserFeaturesTest(unittest.TestCase):
         self.assertEqual(actual.measures["parser_update_nll"], -0.5)
         self.assertEqual(actual.measures["parser_parse_depth"], 5.5)
 
+    def test_native_frontier_age_precedes_current_word_reanalysis(self):
+        from examples.recordings.neural.state_readouts import (
+            NATIVE_CONTROLS, NATIVE_HELD, NATIVE_MEASURES, NATIVE_OFFSET, native_readouts,
+        )
+
+        def observed(pending, mover, revision, *, restart=0, failed=0):
+            return {
+                "parse_failure": failed, "parser_restart": restart,
+                "post_queue_word_age": pending, "post_mover_word_age": mover,
+                "previous_scan_attachment_jsd": revision,
+                "entropy_reduction": None if failed else -0.5,
+                "overt_head_retrieval_age_seconds": None if failed else 1.5,
+                "overt_argument_retrieval_age_seconds": None if failed else 0,
+            }
+
+        rows = [observed(7, 3, None), observed(2, 0, None, restart=1),
+                observed(4, 1, 0.25), observed(None, None, None, failed=1),
+                observed(1, 0, None, restart=1)]
+        panel = list(native_readouts(rows))
+        self.assertEqual([row[NATIVE_HELD[0]] for row in panel], [0, 7, 2, 4, 0])
+        self.assertEqual([row[NATIVE_HELD[1]] for row in panel], [0, 3, 0, 1, 0])
+        self.assertEqual([row[NATIVE_CONTROLS[1]] for row in panel], [0, 0, 1, 0, 0])
+        self.assertEqual([panel[2][name] for name in NATIVE_OFFSET], [-0.5, 0.25, 1.5, 0])
+        self.assertEqual([panel[3][name] for name in NATIVE_OFFSET], [0.0] * 4)
+        # The same previous frontier supplies the held terms if the current scan fails.
+        revised = list(native_readouts([rows[0], rows[3]]))
+        self.assertEqual([revised[1][k] for k in NATIVE_HELD], [panel[1][k] for k in NATIVE_HELD])
+        self.assertEqual(panel[:3], list(native_readouts(rows[:3])))
+        self.assertEqual(tuple(NATIVE_MEASURES), (*NATIVE_HELD, *NATIVE_OFFSET, *NATIVE_CONTROLS))
+        with self.assertRaisesRegex(ValueError, "Nonfinite"):
+            list(native_readouts([observed(float("nan"), 0, None)]))
+
+    def test_history_depends_only_on_the_observed_prefix(self):
+        import numpy as np
+        from examples.recordings.neural.state_readouts import HISTORY_INPUTS, history_readouts
+
+        words = [SimpleNamespace(sentence_id=s, position_in_sentence=p)
+                 for s, p in [("a", 1), ("a", 2), ("a", 3), ("a", 4), ("b", 1), ("b", 3)]]
+        rows = np.array([
+            [0, 1, 1, 4, 1.5], [0, 2, 0, 1, 3], [1, 0, 0, 0, 0],
+            [0, 3, 0, 1, 1], [0, 2, 0, 5, 2], [0, 0, 1, 0, 7],
+        ])
+        held, after = history_readouts(words, rows, HISTORY_INPUTS)
+        np.testing.assert_allclose(held[:, 0], [0, 2, 2 + 2**0.5, 0, 0, 0])
+        np.testing.assert_allclose(after, [[0, 0], [3, 1.5], [0, 0], [0, 0], [0, 0], [0, 0]])
+        for stop in range(1, len(words) + 1):
+            before_prefix, after_prefix = history_readouts(words[:stop], rows[:stop], HISTORY_INPUTS)
+            np.testing.assert_array_equal(before_prefix, held[:stop])
+            np.testing.assert_array_equal(after_prefix, after[:stop])
+        changed = rows.copy()
+        changed[1] = [1, 0, 0, 0, 0]
+        before_change, _ = history_readouts(words, changed, HISTORY_INPUTS)
+        self.assertEqual(before_change[1, 0], held[1, 0])
+        with self.assertRaisesRegex(ValueError, "Nonfinite"):
+            history_readouts(words, rows * np.nan, HISTORY_INPUTS)
+
     def test_lexical_surprisal_scores_the_first_subtoken_from_bos(self):
         import math
         import torch
