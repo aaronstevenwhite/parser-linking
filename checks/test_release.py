@@ -98,7 +98,9 @@ class ReleaseTest(unittest.TestCase):
                 patch.object(ci, "release_identity", return_value=self.identity),
                 patch.object(ci, "require_main_ci"),
                 patch.object(
-                    ci, "run", side_effect=FileNotFoundError if missing_cli else None
+                    ci,
+                    "check_workspace_tool",
+                    side_effect=FileNotFoundError if missing_cli else None,
                 ),
                 patch.object(
                     ci,

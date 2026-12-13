@@ -4,7 +4,7 @@ The repository root holds the workspace manifest and the shared release workflow
 
 ## Check the source
 
-The pull request and main source jobs run on Linux and macOS. They copy the workspace into a temporary directory and link the packages against the reviewed dependency commits in `.github/qvr-ci.toml`. They build from the resulting locks offline, run the literate tests, and check the synthetic parser fit. The temporary manifests allow the first release to be tested before the workspace members have public package records.
+The pull request and main source jobs run on Linux and macOS. Both install the Quivers commit pinned in `.github/quivers-runtime` and check for exact workspace publication and public read-back. They copy the workspace into a temporary directory and link the packages against the reviewed dependency commits in `.github/qvr-ci.toml`. They build from the resulting locks offline, run the literate tests, and check the synthetic parser fit. The temporary manifests allow the first release to be tested before the workspace members have public package records.
 
 ## Publish a GitHub release
 

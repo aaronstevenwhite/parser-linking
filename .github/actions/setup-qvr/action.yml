@@ -16,14 +16,10 @@ runs:
         UV_TORCH_BACKEND: ${{ runner.os == 'Linux' && 'cpu' || 'auto' }}
       run: |
         pin=$(cat .github/quivers-runtime)
-        if [[ "$pin" =~ ^[0-9a-f]{40}$ ]]; then
-          reference="quivers[layers] @ git+https://github.com/quivers-dev/quivers.git@$pin"
-        elif [[ "$pin" == "0.88.0" ]]; then
-          reference="quivers[layers]==$pin"
-        else
-          echo "::error::Set .github/quivers-runtime to a reviewed Quivers commit or the bootstrap version."
+        if [[ ! "$pin" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::Set .github/quivers-runtime to a reviewed Quivers commit."
           exit 1
         fi
-        uv pip install "$reference"
+        uv pip install "quivers[layers] @ git+https://github.com/quivers-dev/quivers.git@$pin"
         uv pip check
         qvr --version

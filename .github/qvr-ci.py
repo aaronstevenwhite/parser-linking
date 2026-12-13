@@ -143,6 +143,7 @@ def source(cfg: dict) -> None:
     from quivers.packages.versions import Version
 
     member_manifests(ROOT)
+    check_workspace_tool()
     run(sys.executable, "-m", "unittest", "discover", "-s", "checks")
     with TemporaryDirectory(prefix="qvr-workspace-") as tmp:
         stage = Path(tmp)
@@ -387,6 +388,19 @@ def plan(cfg: dict, output: Path) -> None:
     )
 
 
+def check_workspace_tool() -> None:
+    help_text = subprocess.check_output(
+        ("qvr", "publish-workspace", "--help"), text=True
+    )
+    if any(
+        option not in help_text
+        for option in ("--exact-members", "--dry-run", "--check")
+    ):
+        raise ValueError(
+            "The runtime must support exact workspace publication and public read-back."
+        )
+
+
 def workspace_command(identity: dict, *options: str) -> None:
     run(
         "qvr",
@@ -405,6 +419,8 @@ def workspace_command(identity: dict, *options: str) -> None:
         identity["description"],
         "--docs",
         f"{identity['git'].removesuffix('.git')}/blob/{identity['commit']}/README.md",
+        "--exact-members",
+        "--json",
         *options,
     )
 
@@ -430,7 +446,7 @@ def publish(cfg: dict, file: Path) -> None:
         raise ValueError("The approved plan must match this checkout and its digest.")
 
     # Fail before publishing any member if the runner lacks workspace support.
-    run("qvr", "publish-workspace", "--help")
+    check_workspace_tool()
     actor = "at://" + identity["publisher"]
     public = atindex.connect_repository(actor)
     owned = atindex.connect_owned_repository(actor)
