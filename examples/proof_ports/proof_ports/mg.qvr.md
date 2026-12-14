@@ -1,10 +1,32 @@
 # Prefix recognition in a minimalist grammar
 
-At each cut we ask whether the words received so far form a complete
-expression of the start category. The state stores the words in reverse
-order as they arrive. The adapter restores their order and runs
-`mg.recognizer` on that prefix, recording its verdict for the occurrence
-that triggered the call.
+A measure enters a model of incremental comprehension only if it can be computed from the words received so far. The simplest such measure for a grammar is a verdict: at each word, do the words received so far form a complete expression of the start category? This module computes that verdict for a [minimalist grammar](https://en.wikipedia.org/wiki/Minimalist_grammar) by running the recognizer of the official [`mg`](https://github.com/quivers-dev/mg) package, [`mg.recognizer`](https://github.com/quivers-dev/mg/blob/main/mg/recognizer.qvr.md), at each cut of the input. The result is a list of [prefix reports](../../../packages/parser_observers/parser_observers/runs.qvr.md), one for each input occurrence, each stamped with the number of words that were available when it was computed.
+
+The module is an adapter in the sense of [`proof_ports`](../proof_ports.qvr.md): it supplies a state, a transition, and a measure to [`scan`](../../../packages/parser_observers/parser_observers/runs.qvr.md), and the recognizer itself is used unchanged.
+
+## The recognizer at each cut
+
+Let the input be the occurrences $o_1, \ldots, o_n$ with words $w_1, \ldots, w_n$, and let a grammar $G$ consist of a rule set, a lexicon, and a start category. The state after $t$ words is the list of words received so far in reverse order,
+
+$$
+s_0 = (), \qquad s_t = \mathrm{extend}(s_{t-1}, w_t) = (w_t, w_{t-1}, \ldots, w_1). \tag{1}
+$$
+
+`scan` evaluates a measure on the pair of states on either side of each transition, a step view under the prefix horizon of [`state_measures`](../../../packages/state_measures/state_measures.qvr.md). The measure `recognize` ignores the earlier state, restores the order of the later one, and passes the prefix to the recognizer:
+
+$$
+m(G; s_{t-1}, s_t) = \mathrm{recognize}_G(w_1 \cdots w_t) \in \lbrace \mathrm{Parsed}(d), \mathrm{Rejected}, \mathrm{Unsupported} \rbrace. \tag{2}
+$$
+
+Here $\mathrm{Parsed}(d)$ carries a derivation $d$ of the prefix from the start category, $\mathrm{Rejected}$ reports that the search of [Shieber, Schabes, & Pereira (1995)](https://doi.org/10.1016/0743-1066(95)00035-I) was exhausted without reaching a goal, and $\mathrm{Unsupported}$ reports a request outside the domain in which that search is guaranteed to terminate. The report for cut $t$ is the triple
+
+$$
+r_t = \bigl(o_t, t, m(G; s_{t-1}, s_t)\bigr), \tag{3}
+$$
+
+in which the second component is the availability index. Since $s_t$ is a function of $w_1, \ldots, w_t$ alone, so is $r_t$: two inputs that agree on their first $t$ words receive the same first $t$ reports, whatever follows.
+
+We note two limits on what (2) measures. First, it asks whether the prefix is itself in the language of $G$, and not whether the prefix can be extended to a member. The word *sees* in the tests below begins a sentence of the grammar and is rejected, because a verb without its object is not an expression of category `v`. Second, the recognizer starts again from the lexicon at every cut, so a run over $n$ words performs $n$ independent recognitions and retains no chart between them. A measure of what a parser holds between words, such as the analyses still under consideration at a prefix, needs the parser's agenda as its state and not the bare history in (1).
 
 ```qvr
 import mg.chains as G
@@ -38,10 +60,7 @@ define recognize(grammar : Grammar, view : M.View[D.List[String], M.Prefix](M.St
 
 ## Tests
 
-The verb *sees* requires an expression of category `d`, and *Jo* has that
-category. At cut 1 the recognizer rejects *sees*, both when the next word
-will be *Jo* and when it will be *different*. The full prefix *sees Jo*
-is accepted at cut 2.
+The fixture grammar has two entries: *sees*, which selects a `d` and has category `v`, and *Jo*, of category `d`. The start category is `v`. We run it on *sees Jo* and on *sees different*, where *different* has no entry. At cut 1, the report should be $(\text{first}, 1, \mathrm{Rejected})$ for both inputs, which checks that $r_1$ does not depend on the second word. At cut 2 of *sees Jo*, the report should be $(\text{second}, 2, \mathrm{Parsed}(d))$ for some derivation $d$.
 
 ```qvr
 define fixture(suffix : String) : D.List[O.Report[R.Recognition](M.Prefix)] !{} =
@@ -81,3 +100,9 @@ test "the real MG recognizer derives the accepted prefix without seeing future i
     expect first_result("different")
     expect second_result()
 ```
+
+[`proof_ports.study`](study.qvr.md) places the accepting report from this fixture on a trial clock and carries it through to four likelihoods. For measures of a derivation that $\mathrm{Parsed}(d)$ returns, see [`proof_ports.mg_memory`](mg_memory.qvr.md).
+
+## References
+
+- Shieber, S. M., Schabes, Y., & Pereira, F. C. N. (1995). Principles and implementation of deductive parsing. *The Journal of Logic Programming*, 24(1–2), 3–36. [doi:10.1016/0743-1066(95)00035-I](https://doi.org/10.1016/0743-1066(95)00035-I)

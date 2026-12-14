@@ -1,16 +1,64 @@
 # Memory along a completed MG derivation
 
-Given a completed MG proof, we can ask how long a parser following that proof
-would hold each prediction before expanding or scanning it. A node’s *tenure* is
-the number of steps from its introduction until the parser expands or scans
-it. `mg.memory` also measures the intervals between the introduction of a landing site and the introduction of the
-subtree that moves to it. We read these quantities from one proof under the
-replay horizon. [Graf, Monette, and Zhang (2017)](https://doi.org/10.15398/jlm.v5i1.157)
+A derivation tree says which lexical items a proof combines, but not how long a parser working through the string would have to hold each of them. Work on minimalist parsing answers that question by annotating the derivation with the steps at which a top-down parser predicts and discharges each node, and by reading measures of memory usage from the annotation ([Kobele, Gerth, & Hale, 2013](https://doi.org/10.1007/978-3-642-39998-5_3); [Graf & Marcinek, 2014](https://doi.org/10.3115/v1/W14-2004); [Graf, Monette, & Zhang, 2017](https://doi.org/10.15398/jlm.v5i1.157)). The [`mg.memory`](https://github.com/quivers-dev/mg/blob/main/mg/memory.qvr.md) module of the official [`mg`](https://github.com/quivers-dev/mg) package computes that annotation and six measures over it.
 
-The atom receives the grammar and a point view of the proof. If the memory
-annotation is undefined, it returns `D.None`. A converging proof with no
-movers has a movement count of zero. Thus the option distinguishes a missing
-annotation from a measured zero.
+This module makes those measures available as a [state measure](../../../packages/state_measures/state_measures.qvr.md). It provides (i) `memory`, an observation of a completed proof that returns the six measures or reports that they are undefined; (ii) `value` and `change`, which select one measure as a real number on one proof or as a difference between two; and (iii) a worked comparison of two proofs of *sees Jo* that differ in tenure, with a check that the leaf tenures agree with those of an independent parser.
+
+The measures are defined on a completed proof, and so every view in this module carries the replay horizon. The step at which a parser discharges a node is fixed only once the entire derivation is, and thus the quantities below describe what a parser following the given derivation would have held, not what an incremental parser holds at a prefix, where several derivations remain open.
+
+## Tenure and movement dependencies
+
+We state the definitions that `mg.memory` implements, following [Graf, Monette, & Zhang (2017)](https://doi.org/10.15398/jlm.v5i1.157). Let $d$ be a proof that converges at the start category of a grammar $G$, let $N(d)$ be its nodes, and let $\rho(l)$ be the *rank* of a leaf $l$, its position in the string that $d$ derives, counting silent leaves. The *key* of a node is the least rank among the leaves it dominates,
+
+$$
+\kappa(n) = \min \lbrace \rho(l) : l \text{ is a leaf and } n \text{ reflexively dominates } l \rbrace. \tag{1}
+$$
+
+The top-down parser of [Stabler (2013)](https://doi.org/10.1111/tops.12031) is simulated with a queue of predicted nodes that initially holds the root. At step $c = 1, 2, \ldots$ the node $n_c$ with the least key leaves the queue and its daughters enter it. The *index* $\iota(n)$ is the step at which $n$ is predicted and the *outdex* $o(n)$ is the step at which the parser has finished with it:
+
+$$
+\iota(\mathrm{root}) = 1, \qquad o(n_c) = c + 1, \qquad \iota(n) = o(\mathrm{mother}(n)) \text{ for } n \neq \mathrm{root}. \tag{2}
+$$
+
+A leaf is finished by scanning it, which also takes one step. The *tenure* of a node is the number of steps for which the parser holds it,
+
+$$
+\mathrm{ten}(n) = o(n) - \iota(n), \tag{3}
+$$
+
+and a tenure of at most 2 is called *trivial*, since the second of two sisters to be expanded waits two steps in any derivation. The three tenure-based measures are the maximum tenure, the summed nontrivial tenure, and the number of nodes with nontrivial tenure, which Graf and Marcinek term the *payload*:
+
+$$
+\mathrm{MaxT}(d) = \max_{n \in N(d)} \mathrm{ten}(n), \qquad
+\mathrm{SumT}(d) = \sum_{n : \mathrm{ten}(n) > 2} \mathrm{ten}(n), \qquad
+\mathrm{Box}(d) = \bigl| \lbrace n \in N(d) : \mathrm{ten}(n) > 2 \rbrace \bigr|. \tag{4}
+$$
+
+For movement, let $M(d)$ be the set of nodes that root a subtree undergoing movement, and for $m \in M(d)$ let $f(m)$ be the highest Move node that checks a feature of $m$. The *size* of the dependency is the number of steps between the prediction of the landing site and the prediction of the phrase that lands there, $\iota(m) - \iota(f(m))$, which is positive because $f(m)$ dominates $m$. The three size-based measures are
+
+$$
+\mathrm{Movers}(d) = |M(d)|, \qquad
+\mathrm{MaxS}(d) = \max_{m \in M(d)} \bigl(\iota(m) - \iota(f(m))\bigr), \qquad
+\mathrm{SumS}(d) = \sum_{m \in M(d)} \bigl(\iota(m) - \iota(f(m))\bigr), \tag{5}
+$$
+
+with $\mathrm{MaxS}(d) = 0$ when $M(d)$ is empty. $\mathrm{SumS}$ is the measure that [Graf et al. (2015)](https://doi.org/10.3115/v1/W15-2301) introduce. The record `Memory` holds the six quantities of (4) and (5) in the fields `max_tenure`, `sum_tenure`, `payload`, `movers`, `max_size`, and `sum_size`.
+
+## The observation
+
+The observation is a partial function of a grammar and a proof,
+
+$$
+\mu(G, d) =
+\begin{cases}
+\mathrm{Some}\bigl(\mathrm{MaxT}(d), \mathrm{SumT}(d), \mathrm{Box}(d), \mathrm{Movers}(d), \mathrm{MaxS}(d), \mathrm{SumS}(d)\bigr) & \text{if } d \text{ converges at the start category of } G \text{ and every leaf has a rank,} \\
+\mathrm{None} & \text{otherwise.}
+\end{cases} \tag{6}
+$$
+
+The second condition excludes a proof in which a chain is discarded without being pronounced, for which (1) is undefined. A converging proof with no movers has $\mathrm{Movers}(d) = 0$, a measured zero. The option thus distinguishes a missing annotation from a zero, and a model that reads $\mu$ cannot mistake a proof the grammar does not license for one that places no demand on memory.
+
+`memory` packages (6) as a named atom of [`state_measures.expressions`](../../../packages/state_measures/state_measures/expressions.qvr.md), parameterized by the grammar in the sense of [`state_measures.weighted`](../../../packages/state_measures/state_measures/weighted.qvr.md), over a point view of the proof under the replay horizon.
 
 ```qvr
 import grammar.address as A
@@ -38,12 +86,14 @@ export define memory() : W.Parameterized[P.Grammar, ReplayView, D.Option[K.Memor
 
 ## Selecting a number
 
-Each field gives a real-valued point measure on a replay view of an available
-memory record. The records can thus enter `M.combine` or `M.change` through the
-same field selector. `value` selects a field from a proof evaluation and
-`change` takes the difference between two proof evaluations. `value` returns
-`D.None` when the annotation is missing. `change` returns `D.None` when either
-endpoint lacks an annotation.
+A response model needs a real-valued predictor, and (6) returns a record inside an option. Write $\phi_k$ for the projection of a `Memory` record onto its field $k$, one of the six constructors of `Field`. `field` is $\phi_k$ as a point measure on a replay view of a record, so it composes with [`combine`](../../../packages/state_measures/state_measures.qvr.md) and [`change`](../../../packages/state_measures/state_measures.qvr.md) like any other measure. The two exported selectors lift it through the option:
+
+$$
+\mathrm{value}_k(G, d) = \phi_k(\mu(G, d)), \qquad
+\mathrm{change}_k(G, d, d') = \phi_k(\mu(G, d')) - \phi_k(\mu(G, d)), \tag{7}
+$$
+
+where $\mathrm{value}_k$ is defined just in case $\mu(G, d)$ is, and $\mathrm{change}_k$ just in case both $\mu(G, d)$ and $\mu(G, d')$ are. The step view that `change` takes pairs two completed proofs. It does not pair two parser states at successive words, and (7) is thus a contrast between analyses, such as two structural proposals for one sentence.
 
 ```qvr
 export family Field : Type
@@ -96,20 +146,39 @@ where
         field(which, view)
 ```
 
-## Agreement on one proof
+## Two proofs of *sees Jo*
 
-Under head-initial Merge, the overt head in *sees Jo* can select *Jo*
-directly. The same lexicon also
-permits a derivation in which a silent head first selects the overt verb
-and then selects *Jo*. In the direct proof, the predictions
-for *sees* and *Jo* wait one and two steps, respectively. In the proof with
-the silent selector, they wait two and four steps.
+The fixture lexicon licenses two proofs of *sees Jo* under head-initial Merge. In the *direct proof* $d_1$, an entry *sees* that selects a `d` and has category `s` merges with *Jo*. In the *nested proof* $d_2$, a silent head first selects an entry *sees* of category `v` and then selects *Jo*. Applying (2) and (3) to $d_1$, whose nodes we name by address, gives the annotation in (8).
 
-The native FeatureMG replay computes overt leaf tenures on the completed
-proof. We compare those tenures by address after checking that the addresses
-name the right surface tokens. Native prefix persistence answers a different
-question. Its prediction can inherit an earlier birth step across a head
-continuation, and each prefix can have a distribution of retained analyses.
+$$
+\begin{array}{lllll}
+\text{address} & \text{node} & \iota & o & \mathrm{ten} \\
+\hline
+\varepsilon & \text{Merge} & 1 & 2 & 1 \\
+0 & \textit{sees} & 2 & 3 & 1 \\
+1 & \textit{Jo} & 2 & 4 & 2
+\end{array} \tag{8}
+$$
+
+In $d_2$ the silent head precedes *sees* in the derived string, so the parser scans it before either word, and the annotation is the one in (9).
+
+$$
+\begin{array}{lllll}
+\text{address} & \text{node} & \iota & o & \mathrm{ten} \\
+\hline
+\varepsilon & \text{Merge} & 1 & 2 & 1 \\
+0 & \text{Merge} & 2 & 3 & 1 \\
+00 & \text{silent head} & 3 & 4 & 1 \\
+01 & \textit{sees} & 3 & 5 & 2 \\
+1 & \textit{Jo} & 2 & 6 & 4
+\end{array} \tag{9}
+$$
+
+The two proofs derive the same string, but the prediction for *Jo* waits two steps in $d_1$ and four in $d_2$, while the parser works through the nested head. Thus $\mathrm{MaxT}(d_1) = 2$ and $\mathrm{MaxT}(d_2) = 4$, and $\mathrm{change}_{\mathrm{MaxT}}(G, d_1, d_2) = 2$. Only *Jo* in $d_2$ has a nontrivial tenure, so $\mathrm{SumT}(d_2) = 4$ and $\mathrm{Box}(d_2) = 1$, against zero for both in $d_1$. Neither proof has a mover.
+
+`replay_agrees` checks the leaf rows of (8) and (9) against expected tenures passed as arguments. It first confirms through [`grammar.address`](https://github.com/quivers-dev/grammar/blob/main/grammar/address.qvr.md) that the addresses compared are the leaves located at tokens 0 and 1, and then compares the tenure of each. The workspace check [`test_mg_replay_memory.py`](../../../checks/test_mg_replay_memory.py) calls it with leaf tenures recorded from the FeatureMG parser described in the [parser guide](../../recordings/PARSERS.md), which builds the same two proofs, and requires agreement on each proof and disagreement when the tenures of one proof are paired with the other.
+
+A potential worry is that this agreement might be taken to validate the measures used in the recording examples. While it shows that the two implementations assign the same tenures to the overt leaves of a completed proof, it cannot bear on the prefix measures of that parser, which answer a different question: a prediction held at a prefix can inherit an earlier starting step from the head it continues, and each prefix has a distribution over retained analyses in place of one proof.
 
 ```qvr
 define fixture(nested : Bool) : P.Grammar * T.Tree !{} =
@@ -175,9 +244,7 @@ define replay_agrees(nested : Bool, first : Int, second : Int) : Bool !{} =
 
 ## Tests
 
-The direct proof and the proof with the silent selector differ in maximum
-tenure. A proof that tries to use *Jo* as the selector fails to converge.
-We test both the available difference and the propagation of absence.
+The first test evaluates `memory` on $d_1$ and reads $\mathrm{MaxT} = 2$ and $\mathrm{Movers} = 0$ through `combine`, then checks $\mathrm{value}_{\mathrm{MaxT}}(G, d_1) = 2$ and $\mathrm{change}_{\mathrm{MaxT}}(G, d_1, d_2) = 2$. The second exchanges the two leaves of $d_1$, which asks *Jo* to select *sees*. That proof fails to converge, and by (7) neither its value nor a change that ends at it is defined. The third checks the leaf tenures of (8) and (9), and the fourth checks the summed tenure and payload of both proofs.
 
 ```qvr
 define combined(summary : K.Memory) : Real * Real !{} =
@@ -225,4 +292,31 @@ test "a proof that fails to converge has no memory value or change" =
 test "the two licensed proofs have different overt leaf tenures" =
     expect replay_agrees(false, 1, 2)
     expect replay_agrees(true, 2, 4)
+
+define checks_sums() : Bool !{} =
+    let (grammar, direct) <- fixture(false)
+    let (_, nested) <- fixture(true)
+    let direct_sum <- value(grammar, SumTenure, M.At(M.AtReplay(direct)))
+    let direct_payload <- value(grammar, Payload, M.At(M.AtReplay(direct)))
+    let nested_sum <- value(grammar, SumTenure, M.At(M.AtReplay(nested)))
+    let nested_payload <- value(grammar, Payload, M.At(M.AtReplay(nested)))
+    let nested_movers <- value(grammar, Movers, M.At(M.AtReplay(nested)))
+    case (direct_sum, direct_payload, nested_sum, nested_payload, nested_movers)
+        (D.Some(a), D.Some(b), D.Some(c), D.Some(e), D.Some(f)) =>
+            return a == 0.0 && b == 0.0 && c == 4.0 && e == 1.0 && f == 0.0
+        _ =>
+            return false
+
+test "only the nested proof has a nontrivial tenure" =
+    expect checks_sums()
 ```
+
+These measures idealize the parser as one that never pursues a wrong analysis, and they are relative to an analysis, which is what lets them compare structural proposals. For the annotation itself, including repeated and silent leaves and the identification of movement dependencies, see [`mg.memory`](https://github.com/quivers-dev/mg/blob/main/mg/memory.qvr.md) and its [worked example](https://github.com/quivers-dev/mg/blob/main/mg/examples/memory.qvr.md). For a verdict that is available at a prefix, see [`proof_ports.mg`](mg.qvr.md).
+
+## References
+
+- Graf, T., Fodor, B., Monette, J., Rachiele, G., Warren, A., & Zhang, C. (2015). A refined notion of memory usage for minimalist parsing. *Proceedings of the 14th Meeting on the Mathematics of Language (MoL 2015)*, 1–14. [doi:10.3115/v1/W15-2301](https://doi.org/10.3115/v1/W15-2301)
+- Graf, T., & Marcinek, B. (2014). Evaluating evaluation metrics for minimalist parsing. *Proceedings of the Fifth Workshop on Cognitive Modeling and Computational Linguistics*, 28–36. [doi:10.3115/v1/W14-2004](https://doi.org/10.3115/v1/W14-2004)
+- Graf, T., Monette, J., & Zhang, C. (2017). Relative clauses as a benchmark for Minimalist parsing. *Journal of Language Modelling*, 5(1), 57–106. [doi:10.15398/jlm.v5i1.157](https://doi.org/10.15398/jlm.v5i1.157)
+- Kobele, G. M., Gerth, S., & Hale, J. (2013). Memory resource allocation in top-down minimalist parsing. *Formal Grammar*, 32–51. [doi:10.1007/978-3-642-39998-5_3](https://doi.org/10.1007/978-3-642-39998-5_3)
+- Stabler, E. P. (2013). Two models of minimalist, incremental syntactic analysis. *Topics in Cognitive Science*, 5(3), 611–633. [doi:10.1111/tops.12031](https://doi.org/10.1111/tops.12031)
