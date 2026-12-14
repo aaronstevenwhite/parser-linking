@@ -1,12 +1,12 @@
 # Vascular dynamics and the BOLD signal
 
-Functional magnetic resonance imaging does not record neural activity. It records [blood oxygenation level dependent](https://en.wikipedia.org/wiki/Blood-oxygen-level-dependent_imaging) (BOLD) contrast, which depends on how much deoxygenated hemoglobin a volume of tissue contains, and that quantity changes only after neural activity has changed blood flow. A linking hypothesis for BOLD recordings must thus say how a parser measure, taken as a neural drive, moves through the vasculature before it reaches the signal. The [double-gamma kernel](encoding.qvr.md#the-double-gamma-hemodynamic-response-function) answers with a fixed curve. The model in this module answers with a mechanism whose parameters have physiological interpretations.
+Functional magnetic resonance imaging does not record neural activity: it records [blood oxygenation level dependent](https://en.wikipedia.org/wiki/Blood-oxygen-level-dependent_imaging) (BOLD) contrast, which depends on how much deoxygenated hemoglobin a volume of tissue contains, and that quantity changes only after neural activity has changed blood flow. A linking hypothesis for BOLD recordings must thus say how a parser measure, taken as a neural drive, moves through the vasculature before it reaches the signal. The [double-gamma kernel](encoding.qvr.md#the-double-gamma-hemodynamic-response-function) answers with a fixed curve, whereas the model in this module answers with a mechanism whose parameters have physiological interpretations.
 
 That mechanism is the *balloon model* of [Buxton et al. (1998)](https://doi.org/10.1002/mrm.1910390602), in which a venous compartment inflates when inflow exceeds outflow, with the outflow given by the [Windkessel](https://en.wikipedia.org/wiki/Windkessel_effect) relation of [Mandeville et al. (1999)](https://doi.org/10.1097/00004647-199906000-00012) and the coupling from neural activity to inflow added by [Friston et al. (2000)](https://doi.org/10.1006/nimg.2000.0630) (equations 1 to 7 and the Appendix). We provide (i) the four state variables and the time derivative of each; (ii) the BOLD readout as a function of the state; and (iii) the [linearization](https://en.wikipedia.org/wiki/Linearization) of both at rest, from which a caller obtains a hemodynamic response function. The module defines the differential equations and leaves their integration to the caller.
 
 ## State and parameters
 
-The state at time $t$ consists of four quantities: the *flow-inducing signal* $s$; the *inflow* $f$ of blood to the venous compartment; the *venous volume* $v$; and the *deoxyhemoglobin content* $q$. The last three are normalized by their resting values, so the resting state is
+The state at time $t$ consists of four quantities: the *flow-inducing signal* $s$; the *inflow* $f$ of blood to the venous compartment; the *venous volume* $v$; and the *deoxyhemoglobin content* $q$. The last three are normalized by their resting values, and so the resting state is
 
 $$(s, f, v, q) = (0, 1, 1, 1). \tag{1}$$
 
@@ -58,11 +58,11 @@ The drive raises the signal, the signal decays at rate $1/\tau_s$, and inflow ab
 
 $$\tau_0 \, \dot{v} = f - f_{\mathrm{out}}(v), \qquad \tau_0 \, \dot{q} = f \, \frac{E(f)}{E_0} - f_{\mathrm{out}}(v) \, \frac{q}{v}. \tag{3}$$
 
-Volume grows when inflow exceeds outflow. Deoxyhemoglobin enters with the inflow, in proportion to the fraction of oxygen extracted from it, and leaves with the outflow at its current concentration $q / v$. The outflow and the extraction fraction are
+Volume grows when inflow exceeds outflow, while deoxyhemoglobin enters with the inflow, in proportion to the fraction of oxygen extracted from it, and leaves with the outflow at its current concentration $q / v$. The outflow and the extraction fraction are
 
 $$f_{\mathrm{out}}(v) = v^{1/\alpha}, \qquad E(f) = 1 - (1 - E_0)^{1/f}. \tag{4}$$
 
-The first is the Windkessel relation: at steady state $f = f_{\mathrm{out}}(v)$, so $v = f^{\alpha}$, the power law between blood volume and flow that [Grubb et al. (1974)](https://doi.org/10.1161/01.STR.5.5.630) measured. The second says that faster flow leaves less time for extraction. The code computes both through logarithms, as $\exp(\log v / \alpha)$ and $1 - \exp(\log(1 - E_0) / f)$.
+The first is the Windkessel relation: at steady state $f = f_{\mathrm{out}}(v)$, and so $v = f^{\alpha}$, the power law between blood volume and flow that [Grubb et al. (1974)](https://doi.org/10.1161/01.STR.5.5.630) measured. The second says that faster flow leaves less time for extraction. The code computes both through logarithms, as $\exp(\log v / \alpha)$ and $1 - \exp(\log(1 - E_0) / f)$.
 
 These equations have one steady state for each constant drive $u$. Setting the derivatives in (2) and (3) to zero gives
 
@@ -94,7 +94,7 @@ $$y(v, q) = V_0 \left[ k_1 (1 - q) + k_2 \left(1 - \frac{q}{v}\right) + k_3 (1 -
 
 $$k_1 = 7 E_0, \qquad k_2 = 2, \qquad k_3 = 2 E_0 - 0.2. \tag{7}$$
 
-At rest every term vanishes, so $y = 0$. The coefficients in (7) are those that Buxton et al. (1998) derive for a field strength of 1.5 tesla and that Friston et al. (2000) adopt. [Stephan et al. (2007)](https://doi.org/10.1016/j.neuroimage.2007.07.040) compare variants of the model and give coefficients that depend on the echo time and the field strength. The module implements the fixed coefficients (7), so a caller who needs the revised readout must compute it from the state.
+At rest every term vanishes, and so $y = 0$. The coefficients in (7) are those that Buxton et al. (1998) derive for a field strength of 1.5 tesla and that Friston et al. (2000) adopt. [Stephan et al. (2007)](https://doi.org/10.1016/j.neuroimage.2007.07.040) compare variants of the model and give coefficients that depend on the echo time and the field strength. The module implements the fixed coefficients (7), and so a caller who needs the revised readout must compute it from the state.
 
 ```qvr
 export define bold(p : Parameters, s : State) : D.Result[R.Problem, Real] !{} =
@@ -128,9 +128,9 @@ The linear system (8) has the [impulse response](https://en.wikipedia.org/wiki/I
 
 $$h(t) = c^{\top} e^{A t} \, b \quad \text{for } t \ge 0, \tag{12}$$
 
-and its response to any drive is the [convolution](https://en.wikipedia.org/wiki/Convolution) of $h$ with $u$. This $h$ is a hemodynamic response function derived from the parameters, and it can serve as the kernel of a [point or interval encoding](encoding.qvr.md). The module does not compute the matrix exponential in (12). The [neural recording models](https://github.com/aaronstevenwhite/parser-linking/blob/main/examples/recordings/neural/neural_models.qvr.md) of this workspace show one discretization, which propagates the impulse on a regular grid.
+and its response to any drive is the [convolution](https://en.wikipedia.org/wiki/Convolution) of $h$ with $u$. This $h$ is a hemodynamic response function derived from the parameters, and it can serve as the kernel of a [point or interval encoding](encoding.qvr.md). The module does not compute the matrix exponential in (12), though the [neural recording models](https://github.com/aaronstevenwhite/parser-linking/blob/main/examples/recordings/neural/neural_models.qvr.md) of this workspace show one discretization, which propagates the impulse on a regular grid.
 
-A potential worry about (8) is that the balloon model was introduced to capture nonlinearities of the BOLD response, which a linearization discards by construction. While this is a real loss for long or closely spaced stimulation, the approximation error is of second order in the deviation from rest, and `rates` and `bold` remain available to a caller who integrates the full system. What the linearization cannot tell a caller is whether a given drive is small enough for it to hold.
+A potential worry about (8) is that the balloon model was introduced to capture nonlinearities of the BOLD response, which a linearization discards by construction. While this is a real loss for long or closely spaced stimulation, the approximation error is of second order in the deviation from rest, and `rates` and `bold` remain available to a caller who integrates the full system. The linearization cannot itself tell a caller, though, whether a given drive is small enough for it to hold.
 
 ```qvr
 export define linearize(p : Parameters) : D.Result[R.Problem, Linearization] !{} =
