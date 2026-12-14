@@ -74,7 +74,7 @@ force, since a measure cannot pass by being insensitive to its input.
 
 ## Ranked agendas
 
-A parser does not usually store a preference as such. It keeps an agenda of
+A parser does not usually store a preference as such: it keeps an agenda of
 candidates in some order, and the preferred candidate is the first. The theory
 `Ranked` describes this arrangement with sorts $\mathrm{Agenda}$ and
 $\mathrm{Candidate}$, renamings of each, and an operation `first_candidate`,
@@ -86,10 +86,10 @@ operation of the first theory to a sort or operation of the second:
 $\mathrm{Analysis}$ to $\mathrm{Agenda}$, $\mathrm{Site}$ to
 $\mathrm{Candidate}$, $\rho$ to `rename_agenda`, $\varepsilon$ to
 `rename_candidate`, and $\pi$ to `first_candidate`. Quivers accepts a view
-only if the image of every equation of its domain holds in its codomain. Here
-the images of (1) and (2) are the three equations that `Ranked` declares. The view thus records that an agenda whose
-first candidate is renamed along with the agenda is one way of having a
-preference in the sense of (2).
+only if the image of every equation of its domain holds in its codomain, and
+here the images of (1) and (2) are the three equations that `Ranked` declares.
+The view thus records that an agenda whose first candidate is renamed along
+with the agenda is one way of having a preference in the sense of (2).
 
 ```qvr
 export theory Preference
@@ -124,7 +124,7 @@ view ranking_preference : Preference -> Ranked
 
 ## A finite agenda
 
-To see (2) hold of something, we need a model. The type `Ref` has the two
+To exhibit an instance of (2), we need a model. The type `Ref` has the two
 sites, `SiteA` and `SiteB`, which `rename_ref` exchanges. The type `Queue` has
 four agendas, each determined by which site comes first and by whether a cache
 is cold or warm:
@@ -142,11 +142,10 @@ $$
 $$
 
 Equation (2) then holds by calculation, since both $\pi(\rho(s, c))$ and
-$\varepsilon(\pi(s, c))$ equal $\varepsilon(s)$. The cache is
-present so that the model is not simply a copy of $\mathrm{Ref}$. It stands
-for whatever else a parser state contains that a renaming of sites must leave
-untouched, and it gives each site two agendas on which the equation can fail
-independently.
+$\varepsilon(\pi(s, c))$ equal $\varepsilon(s)$. The cache is present so that
+the model is not simply a copy of $\mathrm{Ref}$: it stands for whatever else
+a parser state contains that a renaming of sites must leave untouched, and it
+gives each site two agendas on which the equation can fail independently.
 
 The declaration `model CacheAgenda of Ranked` asks Quivers to confirm this
 calculation. For a model whose sorts are finite types, the checker runs each
@@ -165,8 +164,8 @@ $$
 $$
 
 and so `CachePreference` interprets $\mathrm{Analysis}$ as `Queue`,
-$\mathrm{Site}$ as `Ref`, and the choice of a site as `first`. We obtain a model of the
-preference theory without restating any equation.
+$\mathrm{Site}$ as `Ref`, and the choice of a site as `first`. We thus obtain
+a model of the preference theory without restating any equation.
 
 ```qvr
 family Queue : Type
@@ -359,9 +358,9 @@ test "reading a renamed preference commutes for either cache state and either si
 
 The general [expression language](expressions.qvr.md) of the package differs
 from `Arrow` in taking arbitrary named functions as atoms, where `Arrow` has
-one generator for each operation of a theory. The sorts that index `Arrow` play the role that the
-[horizon and domain](../state_measures.qvr.md#horizons) play for views: each
-restricts which terms can be composed.
+one generator for each operation of a theory. The sorts that index `Arrow`
+play the role that the [horizon and domain](../state_measures.qvr.md#horizons)
+play for views: each restricts which terms can be composed.
 
 ## References
 
