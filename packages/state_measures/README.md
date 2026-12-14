@@ -14,7 +14,7 @@ composition, transport along a change of representation, aggregation over
 alternative analyses, and expectation.
 
 Each module is a [literate
-program](https://quivers.dev/reference/qvr/literate-modules/). It states a
+program](https://quivers.dev/reference/qvr/literate-modules/) that states a
 problem, defines the objects that address it, gives the code that realizes the
 definitions, and tests the equations it states.
 
@@ -44,8 +44,8 @@ version constraints and lockfiles.
 
 ## Defining a measure
 
-Start from the [root module](state_measures.qvr.md). Decide first what your
-measure reads. A level, such as the number of unresolved dependencies at a
+Start from the [root module](state_measures.qvr.md), and decide first what
+your measure reads. A level, such as the number of unresolved dependencies at a
 word, reads a point view, which holds one state. An increment, such as the
 change in that number across a word, reads a step view, which holds the states
 on either side. `change` turns a real-valued level into the corresponding
