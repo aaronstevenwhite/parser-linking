@@ -1,6 +1,6 @@
 # Running the crossed EEG and MEG fits
 
-The [factorial design](FACTORIAL.md) defines 44 parser measures and reports their gains for GPT-2 Small and OLMo 2 1B on the EEG and MEG pools. Those results rest on a long chain of computation: a parser run over every word, a language-model score for every candidate word in every left context, a decomposition of those scores, and 12 fit reports per partition, each covering every measure. A reader who wants to check the results needs to enter that chain at a point they can afford. This guide thus gives two routes. The first refits the reported comparisons from the published predictor tables, and needs the public recordings and no parser or language model. The second recomputes the tables themselves, and needs the FeatureMG runtime and model.
+The [factorial design](FACTORIAL.md) defines 44 parser measures and reports their gains for GPT-2 Small and OLMo 2 1B on the EEG and MEG pools. Those results rest on a long chain of computation: a parser run over every word, a language-model score for every candidate word in every left context, a decomposition of those scores, and 12 fit reports per partition, each covering every measure. Checking the results requires entering that chain at an affordable point, and this guide thus gives two routes. The first refits the reported comparisons from the published predictor tables, and needs the public recordings and no parser or language model. The second recomputes the tables themselves, and needs the FeatureMG runtime and model.
 
 We describe the replay first, then each stage of regeneration in order (parser measures, candidate scores, the formal and lexical decomposition, the matched fits, and the contrasts), and finally the stages for further checkpoints. Run every command from the repository root in the [reference recording environment](../REPRODUCE.md#reference-environment).
 
@@ -24,7 +24,7 @@ The predictor tables are published as `parser-linking-anchor-predictors.zip`, an
 python -m examples.recordings.reproduce fetch --only anchor
 ```
 
-The [Quivers data manifest](anchor_data/qvr.toml) declares the archive, and its [lock](anchor_data/qvr.lock) pins a BLAKE3 digest that Quivers checks when a fit reads the archive. The archive contains the rich FeatureMG controls, the 44-cell measures, the original raw word surprisals, and the three formal and lexical score tables for each checkpoint, together with the summaries of the original fits under `reference/`. The tables contain event identifiers and predictors. Recording arrays, transcript strings, and model weights are not in the archive. The recordings come from the preparation step above, and regeneration obtains the model weights separately.
+The [Quivers data manifest](anchor_data/qvr.toml) declares the archive, and its [lock](anchor_data/qvr.lock) pins a BLAKE3 digest that Quivers checks when a fit reads the archive. The archive contains the rich FeatureMG controls, the 44-cell measures, the original raw word surprisals, and the three formal and lexical score tables for each checkpoint, together with the summaries of the original fits under `reference/`. The tables contain event identifiers and predictors, whereas recording arrays, transcript strings, and model weights are not in the archive. The recordings come from the preparation step above, and regeneration obtains the model weights separately.
 
 ### Refit and compare
 
@@ -106,7 +106,7 @@ $$
 p^C_M(w\mid h)=\frac{\exp a_M(w,h)}{\sum_{v\in C}\exp a_M(v,h)} \tag{2}
 $$
 
-concern the declared finite support, whereas the archived raw word scores use their original scoring convention. The shared support has 2,314 candidate words and 7,992 distinct left contexts. Its SHA-256 is `237d52b0f1a03ffe6aae5db35c46fcd7e2ac3a350ab807d97c5ba1833411eb0f`.
+concern the declared finite support, whereas the archived raw word scores use their original scoring convention. The shared support has 2,314 candidate words and 7,992 distinct left contexts, and its SHA-256 is `237d52b0f1a03ffe6aae5db35c46fcd7e2ac3a350ab807d97c5ba1833411eb0f`.
 
 ```sh
 python -m examples.recordings.shared.candidate_words support \
@@ -227,7 +227,7 @@ An unavailable measure contributes no matched settings to (4). We report explora
 
 ## Additional checkpoints
 
-The 100-checkpoint comparison of the [checkpoint panel](MODEL-SAMPLE.md) has not been run. The commands below describe its stages.
+The 100-checkpoint comparison of the [checkpoint panel](MODEL-SAMPLE.md) has not been run, and the commands below describe its stages.
 
 Use the [checkpoint driver](crossed_checkpoint.py) after both anchors have complete assessment reports for the two recording pools. Its first stage verifies those reports and records the event tables, native measures, candidate vocabulary, parser forecasts, and fit manifest that the subsequent stages must use.
 
