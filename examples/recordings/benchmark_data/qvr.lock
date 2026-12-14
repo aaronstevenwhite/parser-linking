@@ -7,10 +7,10 @@ dependencies = ["std"]
 name = "predictors"
 source = "file"
 location = "data/parser-linking-predictors.zip"
-blake3 = "5ad00ebf9618696d2bbe6c00f50fbb141a189d5a0946489f76ee2b95ae189bd5"
+blake3 = "92a486b58cd3a187e03ea797188393057f4373873a5c5388ae58f5b183fd75ef"
 
 [[package]]
 name = "std"
-version = "0.88.0"
+version = "0.89.0"
 source = "builtin"
 dependencies = []

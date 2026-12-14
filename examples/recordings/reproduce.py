@@ -6,6 +6,7 @@ from errno import EXDEV
 from hashlib import sha256
 from io import BytesIO
 import json
+import math
 from os import link
 from pathlib import Path
 from shutil import copy2, copytree
@@ -14,10 +15,103 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from quivers.packages.workspace import Workspace
+
 from examples.recordings.shared.import_recordings import fetch
 from examples.recordings.shared.parser_features import file_hash
 
 DATA_PACKAGE = Path(__file__).with_name("benchmark_data")
+ANCHOR_PACKAGE = Path(__file__).parent / "neural" / "anchor_data"
+RELEASE = "https://github.com/aaronstevenwhite/parser-linking/releases/download/v0.1.0"
+ARCHIVES = {
+    "benchmark": (
+        DATA_PACKAGE,
+        "parser-linking-predictors.zip",
+        "4e4fc3b2b766e21eea5659c3ab3efb136ef7cc40def549cd07be67ed386d70d2",
+    ),
+    "anchor": (
+        ANCHOR_PACKAGE,
+        "parser-linking-anchor-predictors.zip",
+        "70f03c8d68ec35caff39d730390224083f641a97801865157e134cfd7ed87ca5",
+    ),
+}
+# Fields of a fit report that describe its inputs and design rather than scores.
+# The comparison reports differences in them without treating them as failures,
+# because a digest of a locally recomputed sidecar can change with its metadata
+# while every array it holds is equal.
+REPORT_CONFIGURATION = (
+    "modality",
+    "split",
+    "rank",
+    "calibration_scale",
+    "legacy_expectation_anchor",
+    "planned_channels",
+    "coverage",
+    "samples_by_partition",
+    "training_runs",
+    "training_samples",
+    "evaluation_runs",
+    "evaluation_samples",
+    "excluded_runs",
+    "panel",
+    "acoustic",
+    "assessment",
+    "smooth_lags",
+    "penalty_grid",
+    "listener_effects",
+    "tune_parser_gain",
+    "variance_only",
+    "parser_feature_digests",
+    "lexical_feature_digests",
+    "acoustic_feature_digests",
+)
+REPORT_SCORES = (
+    "mean_log_density",
+    "difference",
+    "paired_listener_interval",
+    "scores_by_run",
+    "development_mean_log_density",
+    "development_trials",
+    "coefficient_norms",
+    "development_rho",
+    "fitted_rho",
+    "fitted_ar_coefficients",
+)
+REPORT_SETTINGS = (
+    "penalties",
+    "baseline_penalty",
+    "parser_penalty",
+    "listener_penalty",
+    "gain",
+)
+TOLERANCE = 1e-10
+MEEG_REPORTS = {
+    "eeg": (
+        "history",
+        "history-ar2",
+        "history-spatial",
+        "combined",
+        "combined-alternative",
+        "combined-scale",
+    ),
+    "meg": (
+        "history",
+        "history-ar2",
+        "combined",
+        "combined-alternative",
+        "combined-scale",
+    ),
+}
+# The original reports of the EEG and MEG benchmark fits, named as `fit` writes them.
+REFERENCE_REPORTS = frozenset(
+    {f"{suite}-assessment.json" for suite in MEEG_REPORTS}
+    | {
+        f"{suite}-{label}-{stage}.json"
+        for suite, labels in MEEG_REPORTS.items()
+        for label in labels
+        for stage in ("development", "assessment")
+    }
+)
 SUITES = ("spr", "eye", "eeg", "meg", "fmri", "pilots")
 PARSER_FILES = ("parser_features.tsv", "parser_provenance.json")
 LEXICAL_FILES = ("word_surprisal.tsv", "word_surprisal_provenance.json")
@@ -349,39 +443,205 @@ def fit(root, cache, archive, staging, reports, suites):
 
 
 def read_predictors(data_package):
-    from quivers.packages.workspace import Workspace
-
     return Workspace(data_package).data("predictors")
+
+
+def fetch_archives(names):
+    """Download the derived predictor archives from the workspace release."""
+    for name in names:
+        package, filename, digest = ARCHIVES[name]
+        path = fetch(package / "data", filename, f"{RELEASE}/{filename}", digest)
+        print(f"{path} matches its SHA-256 digest.")
+
+
+class ReportComparison:
+    """Compare a replayed fit report with the original report of the same fit."""
+
+    def __init__(self):
+        self.configuration = {}
+        self.settings = {}
+        self.outside_tolerance = {}
+        self.largest_difference = {}
+        self.missing = []
+        self.values = 0
+
+    def scores(self, key, original, replay):
+        if isinstance(original, bool) or isinstance(replay, bool):
+            if original != replay:
+                self.outside_tolerance[key] = self.outside_tolerance.get(key, 0) + 1
+        elif isinstance(original, (int, float)) and isinstance(replay, (int, float)):
+            self.values += 1
+            difference = abs(original - replay)
+            if difference:
+                self.largest_difference[key] = max(
+                    self.largest_difference.get(key, 0.0), difference
+                )
+            if not math.isclose(original, replay, rel_tol=TOLERANCE, abs_tol=TOLERANCE):
+                self.outside_tolerance[key] = self.outside_tolerance.get(key, 0) + 1
+        elif (
+            isinstance(original, dict)
+            and isinstance(replay, dict)
+            and original.keys() == replay.keys()
+        ):
+            for field in original:
+                self.scores(key, original[field], replay[field])
+        elif (
+            isinstance(original, list)
+            and isinstance(replay, list)
+            and len(original) == len(replay)
+        ):
+            for value, other in zip(original, replay, strict=True):
+                self.scores(key, value, other)
+        elif original != replay:
+            self.outside_tolerance[key] = self.outside_tolerance.get(key, 0) + 1
+
+    def model(self, name, original, replay):
+        for field in REPORT_SCORES:
+            if field in original:
+                self.scores(f"{name}.{field}", original[field], replay.get(field))
+        for field in REPORT_SETTINGS:
+            if field in original and original[field] != replay.get(field):
+                self.settings[f"{name}.{field}"] = {
+                    "original": original[field],
+                    "replay": replay.get(field),
+                }
+
+    def report(self, original, replay):
+        for field in REPORT_CONFIGURATION:
+            if field in original and original[field] != replay.get(field):
+                self.configuration[field] = {
+                    "original": original[field],
+                    "replay": replay.get(field),
+                }
+        for tag, fitted in original["models"].items():
+            if tag not in replay["models"]:
+                self.missing.append(tag)
+                continue
+            self.model(tag, fitted, replay["models"][tag])
+            for control, branches in fitted.get("baselines", {}).items():
+                replayed = replay["models"][tag].get("baselines", {}).get(control, {})
+                for label, branch in branches.items():
+                    if label not in replayed:
+                        self.missing.append(f"{tag}.{control}.{label}")
+                    else:
+                        self.model(f"{tag}.{control}.{label}", branch, replayed[label])
+
+    def summary(self):
+        return {
+            "scores_match": not self.outside_tolerance and not self.missing,
+            "settings_match": not self.settings,
+            "numeric_values_compared": self.values,
+            "values_outside_tolerance": self.outside_tolerance,
+            "largest_absolute_differences": self.largest_difference,
+            "missing_models": self.missing,
+            "setting_differences": self.settings,
+            "configuration_differences": self.configuration,
+        }
+
+
+def compare(archive, reports):
+    """Compare each replayed report with its original in the archive."""
+    originals = sorted(
+        name
+        for name in archive.namelist()
+        if name.startswith("reference/") and name.endswith(".json")
+    )
+    if {name.removeprefix("reference/") for name in originals} != REFERENCE_REPORTS:
+        raise ValueError(
+            "The predictor archive does not hold the original reports of the "
+            "EEG and MEG benchmark fits."
+        )
+    results, unreplayed = {}, []
+    for member in originals:
+        name = member.removeprefix("reference/")
+        replay = reports / name
+        if not replay.is_file():
+            unreplayed.append(name)
+            continue
+        comparison = ReportComparison()
+        comparison.report(
+            json.loads(archive.read(member)),
+            json.loads(replay.read_text(encoding="utf-8")),
+        )
+        results[name] = comparison.summary()
+    if not results:
+        raise ValueError(f"{reports} holds none of the reports the archive records.")
+    summary = {
+        "tolerance": TOLERANCE,
+        "reports_compared": len(results),
+        "numeric_values_compared": sum(
+            result["numeric_values_compared"] for result in results.values()
+        ),
+        "all_scores_match": all(
+            result["scores_match"] and result["settings_match"]
+            for result in results.values()
+        ),
+        "not_replayed": unreplayed,
+        "reports": results,
+    }
+    (reports / "comparison.json").write_text(
+        json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return summary
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("stage", choices=("prepare", "fit"))
-    cli.add_argument(
-        "--prepared", type=Path, required=True, help="root for the Layers imports"
+    stages = cli.add_subparsers(dest="stage", required=True)
+    download = stages.add_parser(
+        "fetch", help="download the derived predictor archives"
     )
-    cli.add_argument(
-        "--cache", type=Path, required=True, help="cache for public source downloads"
+    download.add_argument(
+        "--only", choices=tuple(ARCHIVES), nargs="+", default=tuple(ARCHIVES)
     )
-    cli.add_argument(
-        "--data-package",
-        type=Path,
-        default=DATA_PACKAGE,
-        help="Quivers package with the locked predictor archive",
+    for stage in ("prepare", "fit"):
+        command = stages.add_parser(stage)
+        command.add_argument(
+            "--prepared", type=Path, required=True, help="root for the Layers imports"
+        )
+        command.add_argument(
+            "--cache",
+            type=Path,
+            required=True,
+            help="cache for public source downloads",
+        )
+        command.add_argument("--only", choices=SUITES, nargs="+", default=SUITES)
+        if stage == "fit":
+            command.add_argument(
+                "--reports",
+                type=Path,
+                required=True,
+                help="new directory for development and assessment results",
+            )
+    for command in (stages.choices["fit"], stages.add_parser("compare")):
+        command.add_argument(
+            "--data-package",
+            type=Path,
+            default=DATA_PACKAGE,
+            help="Quivers package with the locked predictor archive",
+        )
+    stages.choices["compare"].add_argument(
+        "--reports", type=Path, required=True, help="directory written by fit"
     )
-    cli.add_argument(
-        "--reports",
-        type=Path,
-        help="new directory for development and assessment results",
-    )
-    cli.add_argument("--only", choices=SUITES, nargs="+", default=SUITES)
     args = cli.parse_args()
+    if args.stage == "fetch":
+        fetch_archives(tuple(dict.fromkeys(args.only)))
+        return
+    if args.stage == "compare":
+        with ZipFile(BytesIO(read_predictors(args.data_package))) as archive:
+            summary = compare(archive, args.reports)
+        print(
+            f"{summary['reports_compared']} reports and "
+            f"{summary['numeric_values_compared']} values compared; "
+            f"scores {'match' if summary['all_scores_match'] else 'differ'}."
+        )
+        if not summary["all_scores_match"]:
+            sys.exit(1)
+        return
     suites = tuple(dict.fromkeys(args.only))
     if args.stage == "prepare":
         prepare(args.prepared, args.cache, suites)
         return
-    if args.reports is None:
-        cli.error("fit requires --reports.")
     with ZipFile(BytesIO(read_predictors(args.data_package))) as archive:
         args.reports.mkdir(parents=True)
         with TemporaryDirectory(dir=args.reports, prefix=".inputs-") as work:

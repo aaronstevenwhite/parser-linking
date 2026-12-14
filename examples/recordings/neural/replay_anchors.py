@@ -11,6 +11,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from quivers.packages.workspace import Workspace
+
 from examples.recordings.neural.acoustic_controls import FILENAME as ACOUSTICS
 from examples.recordings.neural.compare_meeg_models import PENALTIES, save_report
 from examples.recordings.neural.crossed_checkpoint import (
@@ -153,8 +155,6 @@ def read_archive(prepared, archive, manifest, destination=None):
 
 
 def prepare(prepared, cache, workspace, data_package, *, validate_only=False):
-    from quivers.packages.workspace import Workspace
-
     with ZipFile(BytesIO(Workspace(data_package).data("anchor_predictors"))) as archive:
         manifest = json.loads(archive.read("manifest.json"))
         if validate_only:
@@ -355,8 +355,8 @@ def comparison_rows(summary):
 def compare_summaries(workspace):
     reference = workspace / "inputs" / "reference"
     differences = {}
-    for stage in ("development", "assessment"):
-        filename = f"{stage}-summary.json"
+    for phase in ("development", "assessment"):
+        filename = f"{phase}-summary.json"
         original = json_file(reference / filename)
         rebuilt = json_file(workspace / filename)
         expected = comparison_rows(original)
@@ -366,13 +366,13 @@ def compare_summaries(workspace):
             or expected.keys() != observed.keys()
             or any(original[key] != rebuilt[key] for key in ("evaluation", "required"))
         ):
-            raise ValueError(f"The rebuilt {stage} summary has a different comparison inventory.")
+            raise ValueError(f"The rebuilt {phase} summary has a different comparison inventory.")
         gain = interval = 0.0
         for key, (gain_before, lower_before, upper_before) in expected.items():
             gain_after, lower_after, upper_after = observed[key]
             gain = max(gain, abs(gain_before - gain_after))
             interval = max(interval, abs(lower_before - lower_after), abs(upper_before - upper_after))
-        differences[stage] = {
+        differences[phase] = {
             "rows": len(expected),
             "max_absolute_gain_difference": gain,
             "max_absolute_interval_endpoint_difference": interval,
