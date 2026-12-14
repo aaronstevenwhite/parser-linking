@@ -2,15 +2,15 @@
 name = "proof_ports"
 version = "0.1.0"
 quivers = ">=0.88.0"
-modules = ["proof_ports", "proof_ports.mg", "proof_ports.study"]
+modules = ["proof_ports", "proof_ports.mg", "proof_ports.mg_memory", "proof_ports.study"]
 
 [dependencies]
-categorial = { git = "https://github.com/quivers-dev/categorial.git", rev = "b9760641c55cb2fa23efa0ea610f1ff0854c3b35" }
-ccg = { git = "https://github.com/quivers-dev/ccg.git", rev = "8fdd8644a534a52db6882093d3515200b39474f2" }
-grammar = { git = "https://github.com/quivers-dev/grammar.git", rev = "72b395b874ea38f4066f7cde69d5f28aff97d61d" }
-mg = { git = "https://github.com/quivers-dev/mg.git", rev = "9566f631141ffe996ee51500e4dc5bcfd4818da3" }
+categorial = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/categorial" }
+ccg = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/ccg" }
+grammar = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/grammar" }
+mg = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/mg" }
 parser_observers = { path = "../../packages/parser_observers" }
 state_measures = { path = "../../packages/state_measures" }
 response_models = { path = "../../packages/response_models" }
 timecourse = { path = "../../packages/timecourse" }
-tlg = { git = "https://github.com/quivers-dev/tlg.git", rev = "4a9f8d10c5985a950f1e6e883a753bd86da237c4" }
+tlg = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/tlg" }

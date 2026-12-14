@@ -216,8 +216,24 @@ def source(cfg: dict) -> None:
         neural = repo / "examples" / "recordings" / "neural"
         paths = [repo / path for path, _ in member_manifests(repo).values()]
         paths.extend((packages["proof_ports"], neural / "neural_models.qvr.md"))
-        roots = [arg for path in (*packages.values(), neural) for arg in ("--root", str(path))]
-        run("qvr", "test", "--no-cache", *roots, *map(str, paths), cwd=repo)
+        roots = [str(path) for path in (*packages.values(), neural)]
+        root_args = [arg for root in roots for arg in ("--root", root)]
+        run("qvr", "test", "--no-cache", *root_args, *map(str, paths), cwd=repo)
+        run(
+            sys.executable,
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "checks",
+            "-p",
+            "test_mg_replay_memory.py",
+            cwd=repo,
+            env={
+                **os.environ,
+                "PARSER_LINKING_MG_REPLAY_ROOTS": json.dumps(roots),
+            },
+        )
         for example in ("fit_parse_timecourse.py", "semiring_example.py"):
             run(sys.executable, f"examples/{example}", cwd=repo)
 

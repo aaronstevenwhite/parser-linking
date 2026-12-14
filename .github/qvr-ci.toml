@@ -11,20 +11,20 @@ description = "QVR packages for relating parser-state measures to time-aligned b
 
 [bootstrap.grammar]
 repository = "quivers-dev/grammar"
-commit = "bc735402a5f72b67c8792bb3c53c42281324b41c"
+commit = "b77d07626e33b30714f3151ff0e2f4214d69c93c"
 
 [bootstrap.categorial]
 repository = "quivers-dev/categorial"
-commit = "b9760641c55cb2fa23efa0ea610f1ff0854c3b35"
+commit = "7979a22f74feb42651ce9be190497247f5c6d627"
 
 [bootstrap.ccg]
 repository = "quivers-dev/ccg"
-commit = "8fdd8644a534a52db6882093d3515200b39474f2"
+commit = "c936e3631548ee2e1eb1e047f6fdb77c126f15c3"
 
 [bootstrap.mg]
 repository = "quivers-dev/mg"
-commit = "9566f631141ffe996ee51500e4dc5bcfd4818da3"
+commit = "880195413cd1e5da9294dc50479f42ccb1efe7e0"
 
 [bootstrap.tlg]
 repository = "quivers-dev/tlg"
-commit = "4a9f8d10c5985a950f1e6e883a753bd86da237c4"
+commit = "8640250aaed7eaab884c278e8c8e569aa7b1b7eb"

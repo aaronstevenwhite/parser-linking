@@ -5,5 +5,5 @@ quivers = ">=0.88.0"
 modules = ["parser_observers", "parser_observers.runs"]
 
 [dependencies]
-grammar = { version = "0.2.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/grammar" }
+grammar = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/grammar" }
 state_measures = { version = "0.1.0", package = "@did:plc:34mbm5v3umztwvvgnttvcz6e/state_measures" }
