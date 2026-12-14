@@ -213,10 +213,29 @@ def source(cfg: dict) -> None:
             path.write_text(tomlkit.dumps(doc), encoding="utf-8")
         run("qvr", "lock", "--workspace", cwd=repo)
         run("qvr", "build", "--workspace", "--offline", cwd=repo)
-        neural = repo / "examples" / "recordings" / "neural"
+        recordings = repo / "examples" / "recordings"
+        modules = {
+            repo / "examples": "parse_timecourse.qvr.md",
+            recordings / "behavioral": "behavior_scores.qvr.md",
+            recordings / "neural": "neural_models.qvr.md",
+            recordings / "shared": "recording_models.qvr.md",
+        }
         paths = [repo / path for path, _ in member_manifests(repo).values()]
-        paths.extend((packages["proof_ports"], neural / "neural_models.qvr.md"))
-        roots = [str(path) for path in (*packages.values(), neural)]
+        paths.append(packages["proof_ports"])
+        paths.extend(root / name for root, name in modules.items())
+        roots = [str(path) for path in (*packages.values(), *modules)]
+        literate = {
+            file
+            for file in (repo / "examples").rglob("*.qvr.md")
+            if ".qvr" not in file.relative_to(repo).parts
+        }
+        untested = sorted(
+            str(file.relative_to(repo))
+            for file in literate
+            if not any(file == path or file.is_relative_to(path) for path in paths)
+        )
+        if untested:
+            raise ValueError(f"The source check does not run {', '.join(untested)}.")
         root_args = [arg for root in roots for arg in ("--root", root)]
         run("qvr", "test", "--no-cache", *root_args, *map(str, paths), cwd=repo)
         run(
