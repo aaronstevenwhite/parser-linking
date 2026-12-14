@@ -109,8 +109,7 @@ makes one request. Two functions consume its result: `square`, which is
 pure and multiplies the result by itself, and `product_with_fresh`, which
 makes a second request and multiplies the two results. In the notation of the
 first section, both compute a product of two reads with $f$ and $g$ the
-identity. The first reads a shared analysis and the second reads separate
-ones.
+identity, the first reading a shared analysis and the second separate ones.
 
 Two handlers give the request a meaning. In (5) and (6), $k$ is the
 [continuation](https://en.wikipedia.org/wiki/Continuation) of a request, that
@@ -132,7 +131,7 @@ is an independent draw of $Z$ from the
 [Bernoulli distribution](https://en.wikipedia.org/wiki/Bernoulli_distribution)
 with parameter $\tfrac{1}{2}$.
 
-The handler `replay` is deterministic. It carries two parameters, an answer
+The handler `replay` is deterministic and carries two parameters, an answer
 for the next request and an answer for every request after it:
 
 $$
