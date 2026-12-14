@@ -24,7 +24,7 @@ recording benchmarks are not part of this job; the
 1. Set each changed member's version and changelog, and set the workspace
    `version` in `.github/qvr-ci.toml`. Each member version must satisfy the
    requirements of the members that depend on it. While `exact_members = true`,
-   every member record must pin the release commit; remove it to let a later
+   every member record must pin the release commit; remove that setting to let a later
    release reuse a member version whose directory has the same Git tree.
 2. Merge the change to `main` as one squashed commit and wait for both source
    jobs to pass on it. Publication refuses a commit whose source jobs did not
