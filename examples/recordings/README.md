@@ -1,6 +1,6 @@
 # Fitting parser predictors to public recordings
 
-An incremental parser assigns measures to words: how many operations a word triggered, how uncertain the parser was before it, how much the set of analyses changed after it. A recording assigns values to something else. A self-paced reading time or a first-pass fixation refers to one word, whereas a sample of an EEG, MEG, or fMRI signal refers to a time on an acquisition clock and can reflect activity that follows several words. Testing whether parser measures predict a response thus requires two commitments beyond the parser itself: (i) a link between word-level measures and the coordinates of the response; and (ii) a comparison that could come out against the measures.
+An incremental parser assigns measures to words: how many operations a word triggered, how uncertain the parser was before it, how much the set of analyses changed after it. A recording assigns values to other coordinates: a self-paced reading time or a first-pass fixation refers to one word, whereas a sample of an EEG, MEG, or fMRI signal refers to a time on an acquisition clock and can reflect activity that follows several words. Testing whether parser measures predict a response thus requires two commitments beyond the parser itself: (i) a link between word-level measures and the coordinates of the response; and (ii) a comparison that could come out against the measures.
 
 These examples make both commitments on five public recordings. We link behavioral responses by word identifier and place predictors of sampled signals on the acquisition clock at the time the parser could have computed them. We then compare a baseline model with a model that adds parser measures, scoring both by the log density they assign to observations held out from fitting. Let $H$ be the held-out observations and $\hat\theta_m$ the parameters of model $m$ estimated on the remaining data. Every table in these guides reports the *mean held-out log density*
 
@@ -46,7 +46,7 @@ All commands in these guides run from the repository root. The importer caches e
 
 ### Obtain parser measures for the pilots
 
-A pilot needs a table of parser measures for its words. The public ParsePort release provides a model trained to emit Minimalist Grammar (MG) derivations. Download the [ParsePort model archive](https://dhstatic.hum.uu.nl/mg-parser/model.tar.gz). The adapter checks the archive against the release it supports.
+A pilot needs a table of parser measures for its words. The public ParsePort release provides a model trained to emit Minimalist Grammar (MG) derivations. Download the [ParsePort model archive](https://dhstatic.hum.uu.nl/mg-parser/model.tar.gz), which the adapter checks against the release it supports.
 
 ```sh
 mkdir -p work/recordings/models
@@ -71,7 +71,7 @@ parse_words () {
 }
 ```
 
-The pooled benchmarks read their measures from the published predictor archives. The [replication guide](REPRODUCE.md) gives that route.
+The pooled benchmarks instead read their measures from the published predictor archives, by the route that the [replication guide](REPRODUCE.md) gives.
 
 ## Single-recording pilots
 
@@ -86,11 +86,11 @@ The [pilot importer](shared/import_recordings.py) retains source versions, word 
 
 For each pilot, we fit a baseline and a model that adds the Merge and Move counts. Both include log word length and indicators for parser failure and search truncation. Behavioral fits read the features of the current word, and the observed reading duration, gaze duration, or first-pass fixation enters the likelihood. In the sampled models, a unit impulse is anchored at each word onset, and word length, word duration, the two indicators, and the two counts are anchored at the word offset, after the parser has received the current word. The same lag basis applies at each anchor. The [pilot likelihoods](shared/recording_models.qvr.md) define the linear predictor, the lag basis, and the three observation models.
 
-We hold out the last fifth of the observations by default (`--holdout 0.2`) and estimate the standardization, coefficients, and residual scale on the training portion. The coefficient penalty is fixed (`--penalty 10`). Both models thus share everything except the two count predictors.
+We hold out the last fifth of the observations by default (`--holdout 0.2`) and estimate the standardization, coefficients, and residual scale on the training portion, with the coefficient penalty fixed (`--penalty 10`). Both models thus share everything except the two count predictors.
 
 `fit.json` gives the coefficient estimates and the mean held-out log density in (1) under each model, with their difference in `heldout_log_density_difference`. `predictions.tsv` gives the observations and predictions in source units, with the held-out rows flagged. A duration prediction is the conditional median, a fixation prediction is a probability, and a sampled prediction is a conditional mean.
 
-A pilot uses one reader or listener and one held-out stretch of one run. Its difference thus describes prediction later in the same recording. It cannot speak to new readers or new stories, and the pooled benchmarks reserve those units for that reason.
+A pilot uses one reader or listener and one held-out stretch of one run. Its difference thus describes prediction later in the same recording and cannot speak to new readers or new stories, which the pooled benchmarks reserve for that reason.
 
 ## References
 
