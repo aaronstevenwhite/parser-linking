@@ -31,7 +31,7 @@ $$
 \ell^{\mathrm{dur}}_i=-\tfrac12\log 2\pi-\log s-\tfrac12 z_i^2-\log y_i. \tag{3}
 $$
 
-The last term is the Jacobian of the logarithm. It makes (3) a density over seconds, so two models that predict the same log-scale center are compared on the scale on which the duration was measured.
+The last term is the Jacobian of the logarithm, which makes (3) a density over seconds, so two models that predict the same log-scale center are compared on the scale on which the duration was measured.
 
 The fixation score is the [Bernoulli](https://en.wikipedia.org/wiki/Bernoulli_distribution) log mass of the observed outcome at the averaged probability,
 
@@ -43,7 +43,7 @@ $$
 
 The library evaluates the right-hand side as $-\max(a_i,0)-\log\big(1+e^{-|a_i|}\big)$, which is the same quantity without overflow for large $|c_i|$.
 
-Each program returns the vector of scores. The driver averages that vector over the scored observations, which gives the mean held-out log density in nats per observation that selects a model on the validation fold and that the assessment tables report.
+Each program returns the vector of scores, and the driver averages that vector over the scored observations, which gives the mean held-out log density in nats per observation that selects a model on the validation fold and that the assessment tables report.
 
 ```qvr
 import response_models.likelihood as L
