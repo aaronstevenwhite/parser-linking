@@ -8,7 +8,7 @@ number does not say what about the word was unexpected. A word may be
 improbable because it forces an improbable analysis, as *fell* does in *the
 horse raced past the barn fell*, or because it is a rare word in an expected
 position, as *aardvark* is after *the*. A parser gives us a way to separate
-the two. It licenses a set of *formal outcomes* at each word, such as the
+the two: it licenses a set of *formal outcomes* at each word, such as the
 word's syntactic category or the parser action it triggers, and the observed
 word changes the distribution over those outcomes.
 
@@ -69,7 +69,7 @@ is the identity between surprisal and the divergence over analyses shown by
 [Levy (2008)](https://doi.org/10.1016/j.cognition.2007.05.006). Third, if the
 word carries no information about the outcome, then $q = p$, the formal score
 vanishes, and all of the surprisal is lexical. The coarser the outcomes, the
-more of the surprisal is thus assigned to the word, and so the two scores are
+more of the surprisal is assigned to the word, and so the two scores are
 always relative to a choice of outcome variable.
 
 ## What the code computes
@@ -92,7 +92,7 @@ $$
 $$
 
 and so the two scores sum to the surprisal exactly when the posterior sums to
-one. The function checks neither condition, and so the caller is responsible
+one. The function checks neither condition. The caller is thus responsible
 for passing a normalized posterior and for computing the prior and the
 posterior from one joint distribution, with the same projection from analyses
 to outcomes in both.
@@ -101,15 +101,15 @@ Three conventions make (4) agree with (3).
 
 1. *The index covers the support of the posterior.* The sums in (3) range
    over the outcomes with $q(z) > 0$. An outcome that the word excludes
-   contributes nothing to either sum, and its posterior log probability is not
-   a finite number, and so it is left out of the arrays.
+   contributes nothing to either sum and has no finite posterior log
+   probability, and so it is left out of the arrays.
 2. *The prior is not renormalized.* The prior log probabilities are those of
    the original distribution over all outcomes, including the ones the word
    excludes, and so the $p_i$ may sum to less than one. Renormalizing the
    prior over the $n$ indexed outcomes would subtract $-\log \sum_i p_i$ from
    the formal score, which is the part of the update that consists in
-   excluding outcomes. In the first limiting case above, that part is all of
-   it.
+   excluding outcomes and which, in the first limiting case above, is all of
+   the update.
 3. *The unit is the caller's.* Nothing in (4) fixes the base of the logarithm.
    The scores are in nats if the three logarithmic inputs are, and in bits if
    they are.
