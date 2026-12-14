@@ -1,0 +1,16 @@
+# Written by `qvr lock` from qvr.toml and the package indexes; do not edit.
+lock-version = 2
+root = "neural_anchor_data"
+dependencies = ["std"]
+
+[[data]]
+name = "anchor_predictors"
+source = "file"
+location = "data/parser-linking-anchor-predictors.zip"
+blake3 = "680214fdf81a222cdce320c96a55a65ea1432482ddf649a40c13217a84ccdd6c"
+
+[[package]]
+name = "std"
+version = "0.89.0"
+source = "builtin"
+dependencies = []

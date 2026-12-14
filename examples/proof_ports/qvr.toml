@@ -1,0 +1,16 @@
+[package]
+name = "proof_ports"
+version = "0.1.0"
+quivers = ">=0.89"
+modules = ["proof_ports", "proof_ports.mg", "proof_ports.mg_memory", "proof_ports.study"]
+
+[dependencies]
+categorial = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/categorial" }
+ccg = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/ccg" }
+grammar = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/grammar" }
+mg = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/mg" }
+parser_observers = { path = "../../packages/parser_observers" }
+state_measures = { path = "../../packages/state_measures" }
+response_models = { path = "../../packages/response_models" }
+timecourse = { path = "../../packages/timecourse" }
+tlg = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/tlg" }

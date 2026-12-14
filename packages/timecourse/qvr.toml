@@ -1,0 +1,5 @@
+[package]
+name = "timecourse"
+version = "0.1.0"
+quivers = ">=0.89"
+modules = ["timecourse", "timecourse.alignment", "timecourse.layers"]

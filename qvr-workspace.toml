@@ -1,0 +1,7 @@
+[workspace]
+members = [
+    "packages/state_measures",
+    "packages/parser_observers",
+    "packages/timecourse",
+    "packages/response_models",
+]

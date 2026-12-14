@@ -1,0 +1,245 @@
+# Expressions over observations
+
+A [measure](../state_measures.qvr.md#measures) is a function, and a function
+can only be applied. Once two measures have been composed, nothing in the
+result records that one of them read the candidate antecedents of a pronoun
+and the other tested that list for a subject. A study that reports which
+observations a predictor was built from thus needs a second representation of
+the predictor, and that representation must not be able to drift from the
+function that was run.
+
+This module provides one syntax with two interpretations. We define (i) a
+family of *typed expressions*, whose terms name the functions they contain;
+(ii) the *denotation* of an expression, which is the function it computes; and
+(iii) its *record of operations*, which lists the names in the order in which
+the denotation evaluates them. Since both interpretations are defined by
+recursion on the same term, the record describes the function by construction.
+
+## Typed expressions
+
+An expression from $A$ to $B$ is built by three constructors: an *atom* pairs
+a name $n$ with a pure function; a *composite* joins two expressions through
+an intermediate type $M$; and a *combination* applies two expressions to the
+same input and passes their values to a named function $j$. The typing rules
+are as follows, where $n$ ranges over strings.
+
+$$
+\begin{gathered}
+\frac{f : A \to B}{\mathrm{Atom}(n, f) : \mathrm{Expr}(A, B)}
+\qquad
+\frac{s : \mathrm{Expr}(A, M) \quad t : \mathrm{Expr}(M, B)}{\mathrm{Compose}(s, t) : \mathrm{Expr}(A, B)}
+\\
+\frac{s : \mathrm{Expr}(A, L) \quad t : \mathrm{Expr}(A, R) \quad j : L \times R \to B}{\mathrm{Combine}(s, t, n, j) : \mathrm{Expr}(A, B)}
+\end{gathered}
+\tag{1}
+$$
+
+The types $M$, $L$, and $R$ in (1) do not appear in the type of the
+conclusion. In the code they are parameters of the constructors `Compose` and
+`Combine`, and a `case` on an expression binds them again in each branch
+([indexed case
+analysis](https://quivers.dev/reference/qvr/types-and-indexed-families/)), so
+that the two halves of a composite can be evaluated at the type on which they
+agree. Neither $A$ nor $B$ need be numeric: an expression may return a list, a
+Boolean, or a pair of the two, as the test below does.
+
+```qvr
+import std.data as D
+
+export family Expr[A : Type, B : Type] : Type
+    constructor Atom : String * (A -> B !{}) -> Expr[A, B]
+    constructor Compose[M : Type] : Expr[A, M] * Expr[M, B] -> Expr[A, B]
+    constructor Combine[L : Type, R : Type] : Expr[A, L] * Expr[A, R] * String * (L * R -> B !{}) -> Expr[A, B]
+```
+
+## Denotation
+
+The denotation $⟦t⟧ : A \to B$ of an expression $t : \mathrm{Expr}(A, B)$
+is defined by recursion on $t$ in (2), following the usual practice of
+[denotational semantics](https://en.wikipedia.org/wiki/Denotational_semantics).
+
+$$
+\begin{aligned}
+⟦\mathrm{Atom}(n, f)⟧(x) &= f(x) \\
+⟦\mathrm{Compose}(s, t)⟧(x) &= ⟦t⟧\bigl(⟦s⟧(x)\bigr) \\
+⟦\mathrm{Combine}(s, t, n, j)⟧(x) &= j\bigl(⟦s⟧(x),\ ⟦t⟧(x)\bigr)
+\end{aligned}
+\tag{2}
+$$
+
+`run` implements (2), with `run(t, x)` computing $⟦t⟧(x)$. A composite
+denotes the [composition](https://en.wikipedia.org/wiki/Function_composition)
+of its parts in diagrammatic order, with the first argument applied first. A
+combination evaluates its left expression before its right one and gives both
+the same input $x$.
+
+Two derived forms complete the vocabulary. `identity` is the atom named
+`"identity"` whose function returns its argument, and `pair` is the
+combination named `"pair"` whose function forms a tuple. Their denotations are
+the identity function and the
+[pairing](https://en.wikipedia.org/wiki/Product_%28category_theory%29) of two
+functions:
+
+$$
+⟦\mathrm{identity}⟧(x) = x, \qquad ⟦\mathrm{pair}(s, t)⟧(x) = \bigl(⟦s⟧(x),\ ⟦t⟧(x)\bigr). \tag{3}
+$$
+
+```qvr
+export define run[A : Type, B : Type](term : Expr[A, B], x : A) : B !{} =
+    case term
+        Atom(_, f) =>
+            f(x)
+        Compose[M](left, right) =>
+            let y <- run[A, M](left, x)
+            run[M, B](right, y)
+        Combine[L, R](left, right, _, join) =>
+            let l <- run[A, L](left, x)
+            let r <- run[A, R](right, x)
+            join(l, r)
+```
+
+## The record of operations
+
+The second interpretation sends an expression to a list of names, that is, to
+an element of the [free monoid](https://en.wikipedia.org/wiki/Free_monoid) on
+strings. Writing $\cdot$ for concatenation, we define it in (4).
+
+$$
+\begin{aligned}
+\mathrm{ops}(\mathrm{Atom}(n, f)) &= n \\
+\mathrm{ops}(\mathrm{Compose}(s, t)) &= \mathrm{ops}(s) \cdot \mathrm{ops}(t) \\
+\mathrm{ops}(\mathrm{Combine}(s, t, n, j)) &= \mathrm{ops}(s) \cdot \mathrm{ops}(t) \cdot n
+\end{aligned}
+\tag{4}
+$$
+
+`operations` implements (4). The order of the names in (4) is the order in
+which (2) calls the corresponding functions: the first part of a composite
+before the second, and the two parts of a combination, left before right,
+before the function that joins them. The length of the record is the number of
+`Atom` and `Combine` constructors in the term, and so it is the number of named
+functions that one evaluation calls.
+
+Two consequences of (4) bear on how the record should be read. First, the
+record counts occurrences: an expression that uses the same atom in two places
+lists its name twice, and `run` evaluates it twice, since a term has no way to
+share a subterm's value. Second, the record is finer than the denotation.
+From (2) and (3), composing with the identity leaves the function unchanged,
+
+$$
+⟦\mathrm{Compose}(\mathrm{identity}, t)⟧ = ⟦t⟧, \tag{5}
+$$
+
+but the record of the left side begins with `"identity"` and that of the
+right side does not. Expressions are thus compared as syntax, and two
+expressions with different records may still compute the same function.
+
+```qvr
+export define operations[A : Type, B : Type](term : Expr[A, B]) : D.List[String] !{} =
+    case term
+        Atom(name, _) =>
+            return D.Cons(name, D.Nil)
+        Compose[M](left, right) =>
+            let a <- operations[A, M](left)
+            let b <- operations[M, B](right)
+            D.append[String](a, b)
+        Combine[L, R](left, right, name, _) =>
+            let a <- operations[A, L](left)
+            let b <- operations[A, R](right)
+            let tail <- D.append[String](b, D.Cons(name, D.Nil))
+            D.append[String](a, tail)
+
+define unchanged[A : Type](x : A) : A !{} =
+    return x
+
+export define identity[A : Type]() : Expr[A, A] !{} =
+    return Atom("identity", unchanged)
+
+define together[L : Type, R : Type](left : L, right : R) : L * R !{} =
+    return (left, right)
+
+export define pair[A : Type, L : Type, R : Type](left : Expr[A, L], right : Expr[A, R]) : Expr[A, L * R] !{} =
+    return Combine(left, right, "pair", together)
+```
+
+## Tests
+
+Suppose that, on reaching a pronoun, a parser state lists *object* and
+*subject* as the positions of its candidate antecedents. The atom `eligible`
+reads that list, and the atom `contains_subject` tests whether a list contains
+*subject*. Writing $e$ for the first atom and $c$ for the second, the expression
+under test pairs the list with the result of the test:
+
+$$
+\mathrm{pair}\bigl(e,\ \mathrm{Compose}(e, c)\bigr). \tag{6}
+$$
+
+The first test checks both interpretations of (6). By (2) and (3), its value
+on this state is the list paired with `true`. By (4), its record is
+`eligible`, `eligible`, `contains_subject`, `pair`, with one entry for each of
+the two occurrences of `eligible`. The values here are a list and a Boolean,
+and so the test also exercises expressions at result types that are not
+numeric.
+
+The second test checks (5) and the remark that follows it. Composing
+`contains_subject` with the identity leaves its value on the list containing
+*subject* unchanged, while the record grows from one name to two.
+
+```qvr
+record Binding {candidates : D.List[String]}
+
+define eligible(x : Binding) : D.List[String] !{} =
+    return x.candidates
+
+define contains_subject(xs : D.List[String]) : Bool !{} =
+    case xs
+        D.Nil =>
+            return false
+        D.Cons(first, rest) =>
+            if first == "subject" then
+                return true
+            else
+                contains_subject(rest)
+
+define report() : Expr[Binding, D.List[String] * Bool] !{} =
+    let candidates : Expr[Binding, D.List[String]] = Atom("eligible", eligible)
+    let probe : Expr[D.List[String], Bool] = Atom("contains_subject", contains_subject)
+    let query = Compose(candidates, probe)
+    pair[Binding, D.List[String], Bool](candidates, query)
+
+define answer() : Bool !{} =
+    let term <- report()
+    let names <- operations[Binding, D.List[String] * Bool](term)
+    let a = D.Cons("object", D.Cons("subject", D.Nil))
+    let result <- run[Binding, D.List[String] * Bool](term, {candidates = a})
+    let expected = D.Cons("eligible", D.Cons("eligible", D.Cons("contains_subject", D.Cons("pair", D.Nil))))
+    let same_names <- D.List.eq[String](D.eq_string, names, expected)
+    let same_values <- D.List.eq[String](D.eq_string, result[0], a)
+    return same_names && same_values && result[1]
+
+test "one syntax supports execution and inspection at nonnumeric result types" =
+    expect answer()
+
+define padded() : Bool !{} =
+    let probe : Expr[D.List[String], Bool] = Atom("contains_subject", contains_subject)
+    let same <- identity[D.List[String]]()
+    let longer = Compose(same, probe)
+    let input = D.Cons("subject", D.Nil)
+    let short_value <- run[D.List[String], Bool](probe, input)
+    let long_value <- run[D.List[String], Bool](longer, input)
+    let short_names <- operations[D.List[String], Bool](probe)
+    let long_names <- operations[D.List[String], Bool](longer)
+    let expected = D.Cons("identity", D.Cons("contains_subject", D.Nil))
+    let one_name <- D.List.eq[String](D.eq_string, short_names, D.Cons("contains_subject", D.Nil))
+    let two_names <- D.List.eq[String](D.eq_string, long_names, expected)
+    return short_value && long_value && one_name && two_names
+
+test "composing with the identity preserves the value and lengthens the record" =
+    expect padded()
+```
+
+An expression whose input is a product of parameters and a parser view is a
+[parameterized observation](weighted.qvr.md), which an inference program can
+evaluate at different parameter values. The [attachment
+example](attachment.qvr.md) defines a second, smaller expression language whose
+types are indexed by sorts, and uses it to compare two orders of operation.

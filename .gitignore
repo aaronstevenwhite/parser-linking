@@ -1,0 +1,11 @@
+.qvr/
+qvr.lock
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+/work/recordings/
+!/examples/recordings/benchmark_data/qvr.lock
+/examples/recordings/benchmark_data/data/
+!/examples/recordings/neural/anchor_data/qvr.lock
+/examples/recordings/neural/anchor_data/data/

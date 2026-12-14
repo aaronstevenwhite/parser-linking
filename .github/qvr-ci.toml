@@ -1,0 +1,30 @@
+[release]
+repository = "aaronstevenwhite/parser-linking"
+branch = "main"
+publisher = "did:plc:34mbm5v3umztwvvgnttvcz6e"
+handle = "aaronstevenwhite.io"
+version = "0.1.0"
+exact_members = true
+workspace = "parser_linking"
+display_name = "Parser linking"
+description = "QVR packages for relating parser-state measures to time-aligned behavioral and neural data."
+
+[bootstrap.grammar]
+repository = "quivers-dev/grammar"
+commit = "b77d07626e33b30714f3151ff0e2f4214d69c93c"
+
+[bootstrap.categorial]
+repository = "quivers-dev/categorial"
+commit = "7979a22f74feb42651ce9be190497247f5c6d627"
+
+[bootstrap.ccg]
+repository = "quivers-dev/ccg"
+commit = "c936e3631548ee2e1eb1e047f6fdb77c126f15c3"
+
+[bootstrap.mg]
+repository = "quivers-dev/mg"
+commit = "880195413cd1e5da9294dc50479f42ccb1efe7e0"
+
+[bootstrap.tlg]
+repository = "quivers-dev/tlg"
+commit = "8640250aaed7eaab884c278e8c8e569aa7b1b7eb"
