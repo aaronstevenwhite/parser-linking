@@ -57,7 +57,7 @@ $$
 \max_k\big|D_k-D'_k\big|\qquad\text{and}\qquad\max_k\max\big\{|a_k-a'_k|,\ |b_k-b'_k|\big\}. \tag{1}
 $$
 
-The stage reports the differences in (1) and applies no tolerance of its own, so the reader judges them against the size of the gains, which for the single cells reported are of order $10^{-6}$ nats per sensor sample in EEG and $10^{-8}$ in MEG. The results in the [factorial design](FACTORIAL.md#anchor-results) are those of the original summaries. We do not report a replayed value of (1) here.
+The stage accepts the replay when both quantities in (1) are at most $10^{-10}$ in each partition, and it exits with status 1 otherwise. That bound lies two orders of magnitude below the smallest gains reported for single cells, which are of order $10^{-6}$ nats per sensor sample in EEG and $10^{-8}$ in MEG. The results in the [factorial design](FACTORIAL.md#anchor-results) are those of the original summaries. We have not replayed the full set of fits, so we report no replayed value of (1). We did refit one of them, the GPT-2 development fit of the EEG pool under the category projection, from freshly imported recordings, and it reproduced all 7,088 numerical values of the original report exactly. Its acoustic-feature digests differ for all 39 acquisitions, as they do in the [benchmark replay](../REPRODUCE.md), where the recomputed sidecars hold equal arrays but record their alignment metadata under different fields.
 
 Use `raw-development` to repeat the earlier rich-panel and intact 44-cell comparisons against ordinary surprisal.
 

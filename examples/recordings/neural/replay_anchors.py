@@ -8,6 +8,7 @@ import json
 import math
 from os import link
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
@@ -37,6 +38,8 @@ from examples.recordings.shared.word_surprisal import MODELS
 
 DATA_PACKAGE = Path(__file__).with_name("anchor_data")
 ANCHORS = ("gpt2", "olmo2-1b")
+# The largest absolute difference in a gain or an interval endpoint that compare accepts.
+TOLERANCE = 1e-10
 CELLS = tuple(cell.id for cell in MEASURE_CELLS)
 RANK = 12
 MEASURE_FILES = ("factorial_measures.tsv", "factorial_measures.json")
@@ -377,6 +380,15 @@ def compare_summaries(workspace):
             "max_absolute_gain_difference": gain,
             "max_absolute_interval_endpoint_difference": interval,
         }
+    differences["tolerance"] = TOLERANCE
+    differences["all_match"] = all(
+        differences[phase][field] <= TOLERANCE
+        for phase in ("development", "assessment")
+        for field in (
+            "max_absolute_gain_difference",
+            "max_absolute_interval_endpoint_difference",
+        )
+    )
     save_report(differences, workspace / "reference-comparison.json")
     return differences
 
@@ -402,7 +414,10 @@ def main():
     if args.stage != "validate" and workspace is None:
         cli.error(f"{args.stage} requires --workspace.")
     if args.stage == "compare":
-        print(json.dumps(compare_summaries(workspace), indent=2))
+        differences = compare_summaries(workspace)
+        print(json.dumps(differences, indent=2))
+        if not differences["all_match"]:
+            sys.exit(1)
         return
     if args.prepared is None:
         cli.error(f"{args.stage} requires --prepared.")
