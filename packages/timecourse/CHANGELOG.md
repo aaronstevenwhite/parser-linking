@@ -2,4 +2,13 @@
 
 ## 0.1.0
 
-- Represent timed events and signals, calibrate clocks, and translate checked Layers token matches to weighted anchors.
+- `timecourse` represents streams of point events, intervals, and samples on
+  a named clock, with each value carrying its occurrence and availability. It
+  validates times, restricts a stream to an evidence cut, converts a stream
+  by an affine calibration that must name the stream's clock, and holds
+  samples over a declared extent.
+- `timecourse.alignment` allocates a mark to one or more anchors by shares
+  that sum to one, and it names the occurrence whose anchors are missing or
+  incomplete.
+- `timecourse.layers` derives anchors with equal shares from a checked Layers
+  token alignment and a table of acquisition times.
