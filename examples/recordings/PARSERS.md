@@ -40,13 +40,13 @@ $$
 
 The entropies are [Shannon entropies](https://en.wikipedia.org/wiki/Entropy_(information_theory)) in nats. The FeatureMG runtime computes these quantities, and the adapter reads them from its output.
 
-The update readout resembles a [surprisal](https://en.wikipedia.org/wiki/Information_content) ([Hale, 2001](https://doi.org/10.3115/1073336.1073357); [Levy, 2008](https://doi.org/10.1016/j.cognition.2007.05.006)), since it is a difference of log prefix masses. It is not one. The masses in (2) are sums over a pruned beam, so the difference may be negative and depends on the search budget. Its interpretation thus differs from the surprisal of a word under a normalized language model, which the [lexical control](#lexical-surprisal) supplies separately.
+The update readout resembles a [surprisal](https://en.wikipedia.org/wiki/Information_content) ([Hale, 2001](https://doi.org/10.3115/1073336.1073357); [Levy, 2008](https://doi.org/10.1016/j.cognition.2007.05.006)), since it is a difference of log prefix masses. But the masses in (2) are sums over a pruned beam, so the difference may be negative and depends on the search budget. Its interpretation thus differs from the surprisal of a word under a normalized language model, which the [lexical control](#lexical-surprisal) supplies separately.
 
 For speech, the evidence column fixes where a response model may place a readout. A measure whose evidence includes the current word belongs at that word's offset, and a measure of the previous beam is available from the previous word's offset onward. The [source model](neural/neural_models.qvr.md#lag-basis-and-design-matrix) states the anchors that the pooled fits use.
 
 ### Reference inputs
 
-The benchmark reports use the SmolLM2 encoder at revision `f8027fd0eaeea54caa13c31d31b9fdc459c38b49`. The parser retains 12 beam states, with at most 24 expansions, 36 epsilon steps, 32 shortlisted lexical tags, and 16 POS-backoff tags. The fitted checkpoint and lexicon are external inputs. Their SHA-256 digests identify the exact pair used for the reported scores.
+The benchmark reports use the SmolLM2 encoder at revision `f8027fd0eaeea54caa13c31d31b9fdc459c38b49`. The parser retains 12 beam states, with at most 24 expansions, 36 epsilon steps, 32 shortlisted lexical tags, and 16 POS-backoff tags. The fitted checkpoint and lexicon are external inputs, and their SHA-256 digests identify the exact pair used for the reported scores.
 
 | Input | SHA-256 |
 | --- | --- |
@@ -66,7 +66,7 @@ Add `--rich` to write the richer state readouts with this backend.
 
 ## Public ParsePort model
 
-ParsePort releases a BART-base model ([Lewis et al., 2020](https://doi.org/10.18653/v1/2020.acl-main.703)) trained on about 80,000 MGBank derivations ([model description](https://parseport.hum.uu.nl/minimalist-parser/about); [release instructions](https://github.com/CentreForDigitalHumanities/parseport)). The model maps a string to one MG term, so we obtain word-by-word readouts by parsing prefixes. To predict a readout at *the committee met*, we give the model those three words. At *the committee*, we give it only the first two. The adapter counts the Merge and Move operations in the single term for each prefix. It checks that the brackets balance, that Merge and Move have the required arity, and that the multiset of overt lexical items matches the prefix.
+ParsePort releases a BART-base model ([Lewis et al., 2020](https://doi.org/10.18653/v1/2020.acl-main.703)) trained on about 80,000 MGBank derivations ([model description](https://parseport.hum.uu.nl/minimalist-parser/about); [release instructions](https://github.com/CentreForDigitalHumanities/parseport)). The model maps a string to one MG term, so we obtain word-by-word readouts by parsing prefixes. To predict a readout at *the committee met*, we give the model those three words; at *the committee*, we give it only the first two. The adapter counts the Merge and Move operations in the single term for each prefix, and it checks that the brackets balance, that Merge and Move have the required arity, and that the multiset of overt lexical items matches the prefix.
 
 ```sh
 python -m pip install torch 'transformers>=4.57,<6'
@@ -98,7 +98,7 @@ The [surprisal scorer](shared/word_surprisal.py) writes `word_surprisal.tsv` and
 
 ## Failures and truncation
 
-A beam search can fail at a word, and a generator can reach its length limit. A word receives zero operation counts and `parser_failed=1` if the current scan fails. Quantities that use the previous beam can still be observed. We encode unavailable values as zero and include the failure indicator alongside the readouts, which allows failed scans to shift the fitted response by their own coefficient and keeps the zeros from being read as small values of the readout. The `parser_search_truncated` column marks scans cut short by the FeatureMG search budget or prefixes cut short by the ParsePort generation limit. The provenance file records how the counts were computed and gives hashes for the model and the joined tables.
+A beam search can fail at a word, and a generator can reach its length limit. A word receives zero operation counts and `parser_failed=1` if the current scan fails, though quantities that use the previous beam can still be observed. We encode unavailable values as zero and include the failure indicator alongside the readouts, which allows failed scans to shift the fitted response by their own coefficient and keeps the zeros from being read as small values of the readout. The `parser_search_truncated` column marks scans cut short by the FeatureMG search budget or prefixes cut short by the ParsePort generation limit. The provenance file records how the counts were computed and gives hashes for the model and the joined tables.
 
 The [behavioral](behavioral/README.md) and [neural](neural/README.md) guides describe the models that read these tables, and the [factorial design](neural/FACTORIAL.md) defines a larger family of readouts over the same beam.
 
