@@ -1,6 +1,6 @@
 # Likelihoods for the worked recordings
 
-A reading duration refers to one word, whereas a sample of an EEG, MEG, or fMRI signal can carry the delayed contributions of several words. The single-recording pilots nonetheless ask the same question of every recording: does a model with parser measures assign higher density to held-out observations than a model without them? This module gives the pilots a common form for that comparison. It defines one linear predictor, three likelihoods over it (durations, first-pass fixations, and sampled amplitudes), and the lag kernels that turn word-level measures into predictors of a sampled signal. The [pilot fitter](fit_recording.py) estimates the coefficients and calls these programs to score the held-out observations.
+A reading duration refers to one word, whereas a sample of an EEG, MEG, or fMRI signal can carry the delayed contributions of several words. The single-recording pilots nonetheless ask the same question of every recording: does a model with parser measures assign higher density to held-out observations than a model without them? This module gives the pilots a common form for that comparison: it defines one linear predictor, three likelihoods over it (durations, first-pass fixations, and sampled amplitudes), and the lag kernels that turn word-level measures into predictors of a sampled signal. The [pilot fitter](fit_recording.py) estimates the coefficients and calls these programs to score the held-out observations.
 
 ## One linear predictor, three likelihoods
 
@@ -22,7 +22,7 @@ $$
 \log p(y_i)=-\tfrac12\log2\pi-\log\sigma-\frac{(\tilde y_i-\eta_i)^2}{2\sigma^2}-\log u. \tag{3}
 $$
 
-The amplitude program evaluates the normal density of $\tilde y_i$. The fitter subtracts $\log u$ per held-out sample afterward, which is the change of variables that makes (3) a density over the recorded units. Each program conditions on its observations and returns the centers $\eta$, which the fitter compares with its own linear predictions before it accepts a score.
+The amplitude program evaluates the normal density of $\tilde y_i$, and the fitter subtracts $\log u$ per held-out sample afterward, which is the change of variables that makes (3) a density over the recorded units. Each program conditions on its observations and returns the centers $\eta$, which the fitter compares with its own linear predictions before it accepts a score.
 
 ```qvr
 import response_models.encoding as E
@@ -66,7 +66,7 @@ export amplitude
 
 ## Estimation and the held-out comparison
 
-The fitter orders the $n$ observations of a run by word position or by sample time and reserves the last $h=\max(1,\operatorname{round}(0.2\,n))$ of them. The fraction is the `--holdout` option. The remaining observations form the training portion $T$. Every column of $X$ is centered and scaled by its mean and standard deviation over $T$, and a column that is constant on $T$ is set to zero.
+The fitter orders the $n$ observations of a run by word position or by sample time and reserves the last $h=\max(1,\operatorname{round}(0.2\,n))$ of them, where the fraction is the `--holdout` option. The remaining observations form the training portion $T$. Every column of $X$ is centered and scaled by its mean and standard deviation over $T$, and a column that is constant on $T$ is set to zero.
 
 For durations and amplitudes, the coefficients minimize a [ridge](https://en.wikipedia.org/wiki/Ridge_regression) criterion ([Hoerl & Kennard, 1970](https://doi.org/10.1080/00401706.1970.10488634)) with response $r_i=\log y_i$ or $r_i=\tilde y_i$ and an unpenalized intercept:
 
@@ -86,7 +86,7 @@ in nats per observation. The fitter computes (5) once for the baseline columns a
 
 ## Lag kernels
 
-A sampled signal does not respond to a word at one instant. Following the temporal response function approach ([Crosse et al., 2016](https://doi.org/10.3389/fnhum.2016.00604)), we let each predictor act through a kernel of the lag $u=t-\tau$ between a sample time $t$ and the anchor $\tau$ of a word, both in seconds on the recording clock. For EEG and MEG, the kernel is a weighted sum of seven triangular basis functions. With $\Lambda(v)=\max\{0,\min(v/0.1,\ (0.2-v)/0.1)\}$,
+A sampled signal does not respond to a word at one instant. Thus, following the temporal response function approach ([Crosse et al., 2016](https://doi.org/10.3389/fnhum.2016.00604)), we let each predictor act through a kernel of the lag $u=t-\tau$ between a sample time $t$ and the anchor $\tau$ of a word, both in seconds on the recording clock. For EEG and MEG, the kernel is a weighted sum of seven triangular basis functions. With $\Lambda(v)=\max\{0,\min(v/0.1,\ (0.2-v)/0.1)\}$,
 
 $$
 b_k(u)=\Lambda(u-d_k),\qquad d_k\in\{0,0.1,\dots,0.6\}, \tag{6}
@@ -100,7 +100,7 @@ $$
 X_{t,(j,k)}=\sum_{v:\ 0\le t-\tau_{vj}\le 0.8} a_{vj}\,b_k(t-\tau_{vj}). \tag{7}
 $$
 
-The anchor depends on the predictor. A unit impulse marks each word onset. Log word length, spoken duration, the parser failure and truncation indicators, and the Merge and Move counts are anchored at the word offset, because the parser has received the whole word only then. With seven predictors, (7) gives 49 columns for EEG and MEG.
+The anchor depends on the predictor: a unit impulse marks each word onset, whereas log word length, spoken duration, the parser failure and truncation indicators, and the Merge and Move counts are anchored at the word offset, because the parser has received the whole word only then. With seven predictors, (7) gives 49 columns for EEG and MEG.
 
 For fMRI, each predictor has one column and the kernel is the double-gamma [hemodynamic response](https://en.wikipedia.org/wiki/Haemodynamic_response) function of [`response_models.encoding`](../../../packages/response_models/response_models/encoding.qvr.md),
 
