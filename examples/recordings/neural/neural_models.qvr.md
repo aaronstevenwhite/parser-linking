@@ -1,10 +1,10 @@
 # Generators and measurements in the neural recordings
 
-A parser yields timed measures, such as the expected number of outstanding predictions before a scan and the change in retained probability mass after it. A recording yields sensor or regional values on an acquisition clock. Comparing the two requires a statement of what the measures drive and how that quantity reaches the instrument, since a regression of raw sensor values on word-locked predictors leaves both implicit. We separate the *generator*, the neural or vascular quantity that a measure perturbs, from the *measurement*, the map from that quantity to recorded values. For fMRI, the generator is a vascular state whose response to a brief input is slow and has a fixed shape. For EEG and MEG, the generator is a set of source currents whose sensor pattern is fixed by the recording geometry. This module states both models, exports the programs that the [pooled fitters](README.md) call, and gives the Gaussian autoregressive score used for correlated sensor noise.
+A parser yields timed measures, such as the expected number of outstanding predictions before a scan and the change in retained probability mass after it, whereas a recording yields sensor or regional values on an acquisition clock. Comparing the two requires a statement of what the measures drive and how that quantity reaches the instrument, since a regression of raw sensor values on word-locked predictors leaves both implicit. We separate the *generator*, the neural or vascular quantity that a measure perturbs, from the *measurement*, the map from that quantity to recorded values. For fMRI, the generator is a vascular state whose response to a brief input is slow and has a fixed shape, whereas for EEG and MEG, the generator is a set of source currents whose sensor pattern is fixed by the recording geometry. This module states both models, exports the programs that the [pooled fitters](README.md) call, and gives the Gaussian autoregressive score used for correlated sensor noise.
 
 ## The vascular model for fMRI
 
-We use the hemodynamic model of [Friston et al. (2000)](https://doi.org/10.1006/nimg.2000.0630), which couples a flow-inducing signal to the balloon model of [Buxton et al. (1998)](https://doi.org/10.1002/mrm.1910390602). An input $u(t)$ drives a signal $s$. The signal changes normalized inflow $f$, which changes normalized venous volume $v$ and deoxyhemoglobin content $q$:
+We use the hemodynamic model of [Friston et al. (2000)](https://doi.org/10.1006/nimg.2000.0630), which couples a flow-inducing signal to the balloon model of [Buxton et al. (1998)](https://doi.org/10.1002/mrm.1910390602). An input $u(t)$ drives a signal $s$, which changes normalized inflow $f$, which in turn changes normalized venous volume $v$ and deoxyhemoglobin content $q$:
 
 $$
 \begin{aligned}
@@ -40,7 +40,7 @@ $$
 g(t)=c^\top e^{At}\,b,\qquad t\ge0. \tag{4}
 $$
 
-The kernel is fitted in the sense that its shape follows from the vascular parameters and is the same for every listener, region, and predictor. The encoding model estimates one amplitude per predictor. We set $\epsilon=1$, $\tau_s=1.54$, $\tau_f=2.46$, $\tau_0=0.98$, $\alpha=0.33$, $E_0=0.34$, and $V_0=0.02$, the rounded values described in Friston et al.'s discussion.
+The kernel is fitted in the sense that its shape follows from the vascular parameters and is the same for every listener, region, and predictor, with the encoding model estimating one amplitude per predictor. We set $\epsilon=1$, $\tau_s=1.54$, $\tau_f=2.46$, $\tau_0=0.98$, $\alpha=0.33$, $E_0=0.34$, and $V_0=0.02$, the rounded values described in Friston et al.'s discussion.
 
 A potential worry about (3) is that the model in (1) is nonlinear, and a first-order response cannot express the nonlinear effects that Friston et al. characterize. While this is a real restriction, the linear form is what allows the contributions of all words that precede a frame to be summed in one design matrix for an entire chapter. This approximation holds for small perturbations about rest, and it cannot settle whether a nonlinear vascular response would change a comparison.
 
@@ -73,13 +73,13 @@ The `vascular` program returns the four rows of $A$, then $b$, then $c$. Invalid
 
 ### Sampling the impulse response
 
-The [fMRI fitter](fit_fmri_pool.py) evaluates (4) on the grid $t_i=0.02\,i$ seconds for $0\le t_i\le32$. It starts from $x(t_0)=b$, the state immediately after the impulse, and advances with the [matrix exponential](https://en.wikipedia.org/wiki/Matrix_exponential), $x(t_i)=e^{0.02A}\,x(t_{i-1})$. The `vascular_samples` definition then computes three rows from those states. The first is the raw trace $g_i=c^\top x(t_i)$. The second is the peak-scaled kernel $h_i=g_i/\max_m g_m$. The third is its running integral by the trapezoidal rule,
+The [fMRI fitter](fit_fmri_pool.py) evaluates (4) on the grid $t_i=0.02\,i$ seconds for $0\le t_i\le32$. It starts from $x(t_0)=b$, the state immediately after the impulse, and advances with the [matrix exponential](https://en.wikipedia.org/wiki/Matrix_exponential), $x(t_i)=e^{0.02A}\,x(t_{i-1})$. The `vascular_samples` definition then computes three rows from those states: the raw trace $g_i=c^\top x(t_i)$, the peak-scaled kernel $h_i=g_i/\max_m g_m$, and its running integral by the trapezoidal rule,
 
 $$
 H_i=\sum_{m=1}^{i}(t_m-t_{m-1})\,\frac{h_{m-1}+h_m}{2},\qquad H_0=0. \tag{5}
 $$
 
-A predictor that occurs at a word anchor $\tau$ with amplitude $a$ contributes $a\,h(t-\tau)$ to the frame at time $t$. A predictor held from $\tau^{\mathrm s}$ to $\tau^{\mathrm e}$ contributes $a\,[H(t-\tau^{\mathrm s})-H(t-\tau^{\mathrm e})]$, the integral of the kernel over the lags at which the predictor was present. The fitter interpolates $h$ and $H$ linearly between grid points. It takes $h$ to be zero outside the grid, and $H$ to be zero before it and constant after it.
+A predictor that occurs at a word anchor $\tau$ with amplitude $a$ contributes $a\,h(t-\tau)$ to the frame at time $t$. A predictor held from $\tau^{\mathrm s}$ to $\tau^{\mathrm e}$ contributes $a\,[H(t-\tau^{\mathrm s})-H(t-\tau^{\mathrm e})]$, the integral of the kernel over the lags at which the predictor was present. The fitter interpolates $h$ and $H$ linearly between grid points, taking $h$ to be zero outside the grid, and $H$ to be zero before it and constant after it.
 
 ```qvr
 object VascularKernel : Real 1
@@ -111,7 +111,7 @@ export vascular_kernel
 
 ### Tests
 
-The first test checks entries of (3) at the parameter values above: $-1/\tau_s$, $\gamma/\tau_0$ with $\gamma\approx0.193411$, and the readout $c=(0,0,0.0304,-0.0876)$. The second reads volume from three states spaced 0.5 and 1.5 seconds apart. The readout yields 0, 2, and −1. After scaling by the peak, (5) gives a signed area of 0.25 over the first interval and 0.625 after the second.
+The first test checks entries of (3) at the parameter values above: $-1/\tau_s$, $\gamma/\tau_0$ with $\gamma\approx0.193411$, and the readout $c=(0,0,0.0304,-0.0876)$. The second reads volume from three states spaced 0.5 and 1.5 seconds apart, where the readout yields 0, 2, and −1. After scaling by the peak, (5) gives a signed area of 0.25 over the first interval and 0.625 after the second.
 
 ```qvr
 define linearization_fixture() : Bool !{} =
@@ -151,7 +151,7 @@ Z_{t,(j,k)}=\sum_w a_{wj}\,b_k(t-\tau_{wj})
 Z_{t,(j,k)}=\sum_w a_{wj}\,\big[B_k(t-\tau^{\mathrm s}_{wj})-B_k(t-\tau^{\mathrm e}_{wj})\big]. \tag{7}
 $$
 
-The anchor encodes the evidence a predictor requires. A unit impulse sits at each word onset. Word length, word duration, the parser search indicators, operation counts, and the measures computed from the scan of $w$ sit at the offset of $w$. A measure of the beam before the scan of $w$ is available earlier, and the first pooled fits hold it from $\max(\tau^{\mathrm{on}}_w,\tau^{\mathrm{off}}_{w-1})$ to $\tau^{\mathrm{off}}_w$ within a sentence. With $p$ predictors, $Z$ has $7p$ columns. The fitters center and scale each column by its mean and standard deviation over the training samples.
+The anchor encodes the evidence a predictor requires: a unit impulse sits at each word onset, whereas word length, word duration, the parser search indicators, operation counts, and the measures computed from the scan of $w$ sit at the offset of $w$. A measure of the beam before the scan of $w$ is available earlier, and the first pooled fits hold it from $\max(\tau^{\mathrm{on}}_w,\tau^{\mathrm{off}}_{w-1})$ to $\tau^{\mathrm{off}}_w$ within a sentence. With $p$ predictors, $Z$ has $7p$ columns, and the fitters center and scale each column by its mean and standard deviation over the training samples.
 
 ### Currents, lead fields, and sensors
 
@@ -166,7 +166,7 @@ For EEG, $G_r$ gives a scalp potential at each electrode and $R$ applies the ave
 
 We compute $G_r$ with a spherical head model centered 4 cm above the head origin, from the published EEG montage or from the coil positions, orientations, and device-to-head transform of the KIT recording ([recording geometry](../MAPPING.md#signal-arrays-and-geometry)). The sources lie on a 30 mm grid within a sphere of radius 7.5 cm, with three orthogonal components per position. The modes come from the calibrated training lead fields. With $D_r$ the diagonal matrix of calibration scales for run $r$, the columns of $\Phi$ are the $m$ leading eigenvectors of the average of $(D_r^{-1}RG_r)^\top(D_r^{-1}RG_r)$ over training runs, divided by the square root of the largest eigenvalue. The default is $m=12$.
 
-[Das et al. (2020)](https://doi.org/10.1016/j.neuroimage.2020.116528) estimate temporal response functions for currents by fitting their lead-field projections to continuous-speech MEG, and our model has the same form. It differs in what the sources mean. Our modes are combinations of currents under a spherical model, which defines how source predictions reach the sensors. Inferring the cortical locations of a particular listener would require individual anatomical models and a spatial prior.
+[Das et al. (2020)](https://doi.org/10.1016/j.neuroimage.2020.116528) estimate temporal response functions for currents by fitting their lead-field projections to continuous-speech MEG, and our model has the same form but differs in what the sources mean. Our modes are combinations of currents under a spherical model, which defines how source predictions reach the sensors, whereas inferring the cortical locations of a particular listener would require individual anatomical models and a spatial prior.
 
 ```qvr
 object ElectromagneticSamples : Real 1
@@ -211,7 +211,7 @@ $$
 \sum_r Z_r^\top Z_r\,W\,A_r^\top A_r+N\Lambda W=\sum_r Z_r^\top\tilde Y_r\,A_r,\qquad \Lambda=\operatorname{diag}(\lambda_j). \tag{10}
 $$
 
-Stacking rows of $W$ into a vector, (10) is the ordinary ridge system for the design $\big[Z_r\otimes A_r\big]_r$ with penalty $N(\Lambda\otimes I_m)$. The [recording checks](../../../checks/test_recording_models.py) build that [Kronecker](https://en.wikipedia.org/wiki/Kronecker_product) system explicitly for two runs with different fields and require the fitter's solution to match it. The fitter itself never forms the expanded design. It keeps $Z_r^\top Z_r$, $Z_r^\top\tilde Y_r$, and the channel sums of squares for each run, and solves (10) by preconditioned conjugate gradients. The residual scale $\hat\sigma_c$ is the root mean squared training residual on channel $c$, and the score of a held-out run is its mean Gaussian log density over channels and samples.
+Stacking rows of $W$ into a vector, (10) is the ordinary ridge system for the design $\big[Z_r\otimes A_r\big]_r$ with penalty $N(\Lambda\otimes I_m)$. The [recording checks](../../../checks/test_recording_models.py) build that [Kronecker](https://en.wikipedia.org/wiki/Kronecker_product) system explicitly for two runs with different fields and require the fitter's solution to match it. The fitter itself never forms the expanded design: it keeps $Z_r^\top Z_r$, $Z_r^\top\tilde Y_r$, and the channel sums of squares for each run, and solves (10) by preconditioned conjugate gradients. The residual scale $\hat\sigma_c$ is the root mean squared training residual on channel $c$, and the score of a held-out run is its mean Gaussian log density over channels and samples.
 
 ## Sensor noise in continuous recordings
 
