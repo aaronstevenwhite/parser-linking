@@ -2,15 +2,15 @@
 
 A [measure](../state_measures.qvr.md#measures) reads one parser state, but two
 things about a linking hypothesis tend to remain open after the measure has
-been chosen. First, the measure may have free parameters. A count of
+been chosen. First, the measure may have free parameters: a count of
 unresolved dependencies, for instance, may charge a cost for each dependency,
 and we would like an inference program to vary that cost while the parser
-state stays fixed. Second, a prefix rarely has one analysis. Most parsers
+state stays fixed. Second, a prefix rarely has one analysis: most parsers
 entertain several, each with a weight, and a measure defined on one analysis
 must be aggregated over the alternatives before it can predict anything.
 
-To address both, we define (i) a *parameterized observation*, which
-is an expression that takes its parameters as part of its input; (ii) a
+To address both, we define (i) a *parameterized observation*, which is an
+expression that takes its parameters as part of its input; (ii) a
 *sum-product expression*, which represents a set of weighted alternative
 analyses; (iii) the evaluation of such an expression in a
 [semiring](https://en.wikipedia.org/wiki/Semiring), following
@@ -203,8 +203,8 @@ $$
 \mathrm{specialize}_\iota(t) = \Bigl(\sum_{d \in \mathcal{D}(t)} w(d),\ \ \sum_{d \in \mathcal{D}(t)} w(d) \cdot x(d)\Bigr) = (Z, \bar{r}). \tag{8}
 $$
 
-The first component is the total weight $Z$ of (5) in the weight semiring. The
-second is an unnormalized first moment. When $Z$ is nonzero, their ratio is
+The first component is the total weight $Z$ of (5) in the weight semiring, and
+the second is an unnormalized first moment. When $Z$ is nonzero, their ratio is
 the [expected value](https://en.wikipedia.org/wiki/Expected_value) of the
 feature under the distribution that assigns each analysis the probability
 $w(d) / Z$:
@@ -246,10 +246,10 @@ export define scalar_features() : Semimodule[Real, Real] !{} =
 
 ## Tests
 
-The tests use the two-analysis situation described above. A generator is a
-pair of a weight and a feature value. The first analysis is a sequence of two
-steps, each of weight $0.5$, with feature values $1$ and $2$. The second is a
-single step of weight $0.75$ with feature value $4$. By (6), the first
+The tests use the two-analysis situation described above, with a generator
+taken to be a pair of a weight and a feature value. The first analysis is a
+sequence of two steps, each of weight $0.5$, with feature values $1$ and $2$,
+and the second is a single step of weight $0.75$ with feature value $4$. By (6), the first
 analysis has weight $0.25$ and feature $3$, and the second has weight $0.75$
 and feature $4$.
 
