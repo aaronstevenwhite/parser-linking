@@ -41,7 +41,7 @@ what a step is. An adapter for a particular parser may take one step per word
 (so that $k = n$), per parser action, or per item added to a chart, and it
 chooses the type $S$ accordingly.
 
-A measure reads a run through one of two windows. A *point view* is a single
+A measure reads a run through one of two views. A *point view* is a single
 state, and a *step view* is a pair of states that are adjacent in the run:
 
 $$
@@ -49,7 +49,7 @@ $$
 $$
 
 The [index](https://quivers.dev/reference/qvr/types-and-indexed-families/)
-`Domain` distinguishes the two windows, and the family `View` in the code below
+`Domain` distinguishes the two views, and the family `View` in the code below
 has one constructor for each: `At` for a point view and `Adjacent` for a step
 view. Note that `Adjacent` accepts any two states of type $S$. Since $S$ is an
 arbitrary type, the module cannot check that the second state follows the first
@@ -107,8 +107,8 @@ processing difficulty. While (4) may indeed fail for such measures, a number
 of predictors in the literature are of this kind, including node counts taken
 from a tree for the whole sentence, and excluding them would prevent the
 comparison that motivates the module. The horizon index cannot say whether a
-replayed measure is a plausible predictor. It ensures only that a replayed
-measure is labeled as one wherever it is used.
+replayed measure is a plausible predictor, though: it ensures only that a
+replayed measure is labeled as one wherever it is used.
 
 ```qvr
 export index Horizon = Prefix | Replay
@@ -200,7 +200,7 @@ export define change[S : Type, h : Horizon](
 
 ## Changing the representation of a state
 
-Two parsers may differ in how they represent the same information. One may
+Two parsers may differ in how they represent the same information: one may
 store the number of pending dependencies, and another may store the
 dependencies themselves. A measure written against the count should apply to
 both, given a function $a : S \to T$ from the richer representation to the
@@ -277,13 +277,13 @@ export define pullback[S : Type, T : Type, A : Type, h : Horizon, d : Domain](
 ## Tests
 
 The tests use a parser whose state is a number of occupied slots. One
-representation stores that number directly. The other, `Slots`, stores a
-capacity and a number of free slots, and the adapter `occupied` subtracts the
-second from the first.
+representation stores that number directly, while the other, `Slots`, stores a
+capacity and a number of free slots, from which the adapter `occupied`
+recovers the number by subtracting the second from the first.
 
 The first test checks (12) on a transition that takes a store of capacity
-five from three free slots to one, that is, from two occupied slots to four. We compute
-the increase in two ways: by projecting the transition to counts and then
+five from three free slots to one, that is, from two occupied slots to four.
+We compute the increase in two ways: by projecting the transition to counts and then
 taking the difference, and by projecting each state inside the point measure
 and differencing afterwards. Both give $4 - 2 = 2$.
 
