@@ -73,8 +73,8 @@ computes from the output of `amplitudes`.
 Availability is conserved in a second sense. Every event in (2) carries the
 availability $a$ of its mark, and so an
 [evidence cut](../timecourse.qvr.md#evidence-cuts-and-values) keeps either
-all of the events allocated from a mark or none of them. A cut thus cannot
-admit part of a measure.
+all of the events allocated from a mark or none of them, which means that a
+cut cannot admit part of a measure.
 
 ## Refusals
 
