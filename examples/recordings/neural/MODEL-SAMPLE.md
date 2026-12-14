@@ -4,7 +4,7 @@ The [factorial design](FACTORIAL.md#the-100-model-crossing) asks whether the gai
 
 ## Composition
 
-We start from a pinned inventory of language-model checkpoints, whose source commit and file digests the manifest records. We retain 91 checkpoints from that inventory and add nine. The manifest gives the reason for each omission. We verified the immutable repository revisions against Hugging Face. The inherited parameter counts and training budgets are approximate. The realized panel requires a successful scorer and tokenizer check for each revision.
+We start from a pinned inventory of language-model checkpoints, whose source commit and file digests the manifest records. We retain 91 checkpoints from that inventory and add nine, and the manifest gives the reason for each omission. We verified the immutable repository revisions against Hugging Face, though the inherited parameter counts and training budgets are approximate. The realized panel requires a successful scorer and tokenizer check for each revision.
 
 The table counts the checkpoints by training objective and architecture.
 
@@ -15,7 +15,7 @@ The table counts the checkpoints by training objective and architecture.
 
 The two anchors are GPT-2 Small and OLMo 2 1B ([OLMo Team et al., 2024](https://doi.org/10.48550/arXiv.2501.00656)). Both must have complete measure, projection, and recording comparisons before the next checkpoints are scored. The first eight checkpoints after the anchors exercise the scoring path for dense, state-space, mixture-of-experts, hybrid, and masked models.
 
-Two scoring conventions keep the conditioning text comparable across the panel. For instruction-tuned models, the primary analysis scores the same plain transcript given to the base checkpoint. A chat template would change the conditioning text and constitutes a separate analysis. For a masked model, each query places a mask after the observed prefix and any preceding candidate subtokens. We normalize the resulting word weights over the same candidate vocabulary as for causal models, as the [run guide](FACTORIAL-RUNS.md#common-candidate-scores) describes.
+Two scoring conventions keep the conditioning text comparable across the panel. For instruction-tuned models, the primary analysis scores the same plain transcript given to the base checkpoint; a chat template would change the conditioning text and constitutes a separate analysis. For a masked model, each query places a mask after the observed prefix and any preceding candidate subtokens. We normalize the resulting word weights over the same candidate vocabulary as for causal models, as the [run guide](FACTORIAL-RUNS.md#common-candidate-scores) describes.
 
 The public Hub metadata reports access gates for 14 entries, and the manifest records the gates. Each run receipt must record whether the loader and tokenizer passed the common scoring protocol. This preserves the record of failed comparisons and of any subsequent changes to the panel.
 
@@ -43,7 +43,7 @@ The causal design with an intercept, log total parameter count, and the main eff
 
 The composition of the panel accounts for the deficiencies. The masked panel has one architecture and one training stage, and its five rotary position checkpoints are also its five fully open checkpoints. In the causal panel, only dense models provide reasoning checkpoints, and all six pure state-space checkpoints have neither attention nor positional embeddings. Mamba contributes five sizes, Falcon-Mamba one, and each hybrid lineage two.
 
-We thus use within-lineage contrasts and reduced between-lineage models. Successive checkpoints on one Pythia trajectory vary training exposure at a fixed size. Comparing Pythia sizes at the same step holds training exposure and data order fixed, with any size-dependent training choices still in place.
+We thus use within-lineage contrasts and reduced between-lineage models. Successive checkpoints on one Pythia trajectory vary training exposure at a fixed size, whereas comparing Pythia sizes at the same step holds training exposure and data order fixed, with any size-dependent training choices still in place.
 
 The [factorial design](FACTORIAL.md#the-100-model-crossing) states the comparisons fitted within each checkpoint, and the [run guide](FACTORIAL-RUNS.md#additional-checkpoints) gives the stages that score a batch of checkpoints from this panel.
 
