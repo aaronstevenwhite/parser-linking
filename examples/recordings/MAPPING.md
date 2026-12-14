@@ -81,7 +81,7 @@ python -m examples.recordings.neural.prepare_neural_pool work/recordings/pool \
   --cache work/recordings/cache --stimuli
 ```
 
-The pinned releases contain 39 EEG recordings with published word annotations and the required BrainVision files, and 196 MEG runs with word annotations, KIT data, and channel tables. The common channel lists contain 60 EEG electrodes and 208 MEG axial gradiometers. The inventory assigns subject 1 to development and marks every fifth subject from the second eligible ID for evaluation. The EEG fit uses its participant labels and assigns additional development listeners by subject ID. The MEG fit uses the task split and holds out task 3. The [neural guide](neural/README.md#recording-pools) states the resulting partitions.
+The pinned releases contain 39 EEG recordings with published word annotations and the required BrainVision files, and 196 MEG runs with word annotations, KIT data, and channel tables. The common channel lists contain 60 EEG electrodes and 208 MEG axial gradiometers. The inventory assigns subject 1 to development and marks every fifth subject from the second eligible ID for evaluation. The EEG fit uses its participant labels and assigns additional development listeners by subject ID. The MEG fit uses the task split and holds out task 3. The [neural guide](neural/README.md#held-out-units) states the resulting partitions.
 
 Use the listed subject, session, and task numbers to prepare an individual run. The data cache and output paths can be anywhere writable.
 
