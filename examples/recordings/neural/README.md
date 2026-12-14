@@ -22,7 +22,7 @@ $$
 \tilde y(t)=\frac{y(t)-c}{s}. \tag{1}
 $$
 
-Each segment has its own center. For EEG, the scale is estimated per channel and recording. For MEG, we estimate one scale per channel and acquisition by pooling the variance within its calibration windows, weighted by the number of samples $n_w$ in each window $w$:
+Each segment has its own center. For EEG, the scale is estimated per channel and recording, whereas for MEG, we estimate one scale per channel and acquisition by pooling the variance within its calibration windows, weighted by the number of samples $n_w$ in each window $w$:
 
 $$
 s^2=\frac{\sum_w n_w\,s_w^2}{\sum_w n_w}. \tag{2}
@@ -41,7 +41,7 @@ The unit is nats per sensor sample of the calibrated response. Every table repor
 
 ### Held-out units
 
-Each pool has three parts. *Training* recordings determine coefficients, *development* recordings determine the regularization, and *assessment* recordings are scored once the regularization is fixed. The reported assessment fits use the selected regularization after refitting on the training and development recordings together.
+Each pool has three parts: *training* recordings determine coefficients, *development* recordings determine the regularization, and *assessment* recordings are scored once the regularization is fixed. The reported assessment fits use the selected regularization after refitting on the training and development recordings together.
 
 | Pool | Development | Assessment |
 | --- | --- | --- |
@@ -96,7 +96,7 @@ The source basis has twelve modes by default (`--rank`), obtained from the train
 
 ## EEG assessment
 
-The EEG fit uses all 39 eligible listeners and 60 EEG channels. The final training set contains 451,018 sample times from 31 listeners. Evaluation uses 116,653 sample times from 8 held-out listeners to the same chapter. The table gives the mean held-out log density in (3) for the four models.
+The EEG fit uses all 39 eligible listeners and 60 EEG channels. The final training set contains 451,018 sample times from 31 listeners, and evaluation uses 116,653 sample times from 8 held-out listeners to the same chapter. The table gives the mean held-out log density in (3) for the four models.
 
 | Model | Held-out mean log density |
 | --- | ---: |
@@ -113,7 +113,7 @@ The MEG recordings motivate the pooled scale in (2). With a separate scale for e
 
 Pooling the calibration windows within each acquisition uses only the reserved calibration samples and retains all story segments and channels. A potential worry is that we identified the failure of segment-level scales on the assessment task, so the comparison with pooled scales evaluates a held-out task that had already been scored once. The change is to the calibration, which both models share, and it does not use the scored samples. It nonetheless means that the MEG assessment is not a first look at task 3, and the scores still reflect the native acquisition artifacts.
 
-The final fit uses 1,838,404 sample times in 1,911 story segments from 147 acquisitions. The task-3 assessment uses 1,432,579 sample times in 1,470 segments from 49 acquisitions. We average over channels and time within each segment and then average the segment scores.
+The final fit uses 1,838,404 sample times in 1,911 story segments from 147 acquisitions, and the task-3 assessment uses 1,432,579 sample times in 1,470 segments from 49 acquisitions. We average over channels and time within each segment and then average the segment scores.
 
 | Model | Held-out mean log density |
 | --- | ---: |
@@ -126,7 +126,7 @@ Adding the structural measures lowers the held-out mean by 0.000074 nats per sen
 
 ## Follow-up models for EEG and MEG
 
-The first assessments leave three explanations for the absence of a gain other than the absence of an effect. One penalty for every parser predictor might suppress a useful measure along with the others. The measures themselves might be the wrong summaries of the parser state. And independent Gaussian residuals describe a continuous recording poorly, which could hide a small improvement in the mean. The [comparison driver](compare_meeg_models.py) and the [observation fitter](observation_fit.py) address each in turn. All follow-up fits keep the predictors' anchors, the source-to-sensor map, and the partitions of the first assessments.
+The first assessments leave three explanations for the absence of a gain other than the absence of an effect. First, one penalty for every parser predictor might suppress a useful measure along with the others. Second, the measures themselves might be the wrong summaries of the parser state. Third, independent Gaussian residuals describe a continuous recording poorly, which could hide a small improvement in the mean. The [comparison driver](compare_meeg_models.py) and the [observation fitter](observation_fit.py) address each in turn. All follow-up fits keep the predictors' anchors, the source-to-sensor map, and the partitions of the first assessments.
 
 ### Penalties by group
 
@@ -144,11 +144,11 @@ For each standardized measure, we report the Euclidean norm of its coefficients 
 
 ### Parser panels
 
-The original parser measures form three bands. The first contains expected Merge and Move counts. The second contains the two quantities reported for the prefix beam, and the third contains the change in retained probability mass, tag entropy, and scan depth. Two further panels, defined in the [readout module](state_readouts.py), add measures of how the state has changed over preceding words.
+The original parser measures form three bands: the first contains expected Merge and Move counts, the second contains the two quantities reported for the prefix beam, and the third contains the change in retained probability mass, tag entropy, and scan depth. Two further panels, defined in the [readout module](state_readouts.py), add measures of how the state has changed over preceding words.
 
-With `--panel history`, we add the decayed sum of preceding operations (with a half-life of two words), the decrease in expected scan depth, and the difference between the current update cost and its running average. A FeatureMG restart can depend on the word that triggered it, so the follow-up fits place both prefix measures at that word's offset. The decayed operation count uses a within-word interval after the preceding scan. Depth retreat and update innovation enter at the current word's offset.
+With `--panel history`, we add the decayed sum of preceding operations (with a half-life of two words), the decrease in expected scan depth, and the difference between the current update cost and its running average. A FeatureMG restart can depend on the word that triggered it, so the follow-up fits place both prefix measures at that word's offset. The decayed operation count uses a within-word interval after the preceding scan, whereas depth retreat and update innovation enter at the current word's offset.
 
-The `native` panel adds the accumulated ages of pending predictions and movers, the change in beam entropy, the revision to the previous word's attachment distribution, and expected word distances for head and argument retrievals. The age measures use the preceding successful scan. The other native measures enter at the current word's offset. When we fit the native panel, parser restart and attachment-revision availability enter both sets of predictors as controls. Obtain the native columns with `parser_features --backend trf --rich` in each fitted pool. The `both` panel includes the history and native measures.
+The `native` panel adds the accumulated ages of pending predictions and movers, the change in beam entropy, the revision to the previous word's attachment distribution, and expected word distances for head and argument retrievals. The age measures use the preceding successful scan, whereas the other native measures enter at the current word's offset. When we fit the native panel, parser restart and attachment-revision availability enter both sets of predictors as controls. Obtain the native columns with `parser_features --backend trf --rich` in each fitted pool. The `both` panel includes the history and native measures.
 
 ### Observation models
 
@@ -159,7 +159,7 @@ $$
 \begin{pmatrix}\nu_1\\\nu_2\end{pmatrix}=L^{-1}\begin{pmatrix}e_1\\e_2\end{pmatrix}, \tag{6}
 $$
 
-where $LL^\top$ is the stationary covariance of two successive residuals under unit innovation variance, which solves a discrete [Lyapunov equation](https://en.wikipedia.org/wiki/Lyapunov_equation). The log density includes $-\log\det L$ for the initial pair, so that it is a joint predictive density of the recorded sequence. The process restarts at each segment.
+where $LL^\top$ is the stationary covariance of two successive residuals under unit innovation variance, which solves a discrete [Lyapunov equation](https://en.wikipedia.org/wiki/Lyapunov_equation). The log density includes $-\log\det L$ for the initial pair, so that it is a joint predictive density of the recorded sequence, and the process restarts at each segment.
 
 We estimate the residual parameters on the training signals before fitting either stimulus model. For `ar1`, $\rho$ is the median over training runs and channels of the lag-one autocorrelation, bounded to $\pm0.98$. For `ar2`, with $r_1$ and $r_2$ the corresponding medians at lags one and two ($r_1$ bounded to $\pm0.995$), the coefficients are $\phi_2=\kappa$ and $\phi_1=r_1(1-\kappa)$, where the reflection coefficient $\kappa=(r_2-r_1^2)/(1-r_1^2)$ is bounded to $\pm0.97$. Channels are weighted in the estimator by the inverse of their median training innovation variance, relative to the median channel and bounded to a factor of 20 either way.
 
@@ -179,7 +179,7 @@ Every post-calibration assessment sample enters the likelihood, including amplit
 
 ### Listener adaptation and parser gain
 
-We compare two ways to modify the pooled prediction. One adapts it to a listener's training stories. The other shrinks the parser-associated change toward the baseline. These two comparisons fit separate models.
+We compare two ways to modify the pooled prediction: one adapts it to a listener's training stories, and the other shrinks the parser-associated change toward the baseline. These two comparisons fit separate models.
 
 In the MEG comparison, each assessment listener contributes earlier stories to fitting. With `--listener-effects`, we estimate a listener's coefficients from those stories with a penalty toward the pooled source coefficients, and the development stories determine the strength of that penalty, including no adaptation.
 
@@ -193,13 +193,13 @@ Development chooses $g$. A choice of zero returns the baseline, and its differen
 
 ### Innovation scale
 
-A parser measure could predict how variable the signal is and leave its mean unchanged. The `--variance-only` comparison holds the matched baseline's source mean fixed. One model uses the controls to estimate an innovation scale multiplier shared by all sensors at each sample. The other adds parser measures to the scale model. We average each predictor's columns over the seven lags, estimate a regression for log innovation energy, and calibrate its scale on the training recordings. Log variance changes are bounded to the interval from −6 to 6. The assessment evaluates the resulting time-varying likelihood for every sample.
+A parser measure could predict how variable the signal is and leave its mean unchanged. The `--variance-only` comparison holds the matched baseline's source mean fixed: one model uses the controls to estimate an innovation scale multiplier shared by all sensors at each sample, and the other adds parser measures to the scale model. We average each predictor's columns over the seven lags, estimate a regression for log innovation energy, and calibrate its scale on the training recordings. Log variance changes are bounded to the interval from −6 to 6. The assessment evaluates the resulting time-varying likelihood for every sample.
 
 ### Acoustic controls
 
-With `--acoustic`, the baseline also includes the broadband envelope and positive envelope changes from the aligned audio. We tune the acoustic block and the GPT-2 lexical block separately before fitting any parser weights. Both models receive the same aligned audio. The lexical comparison also gives both models GPT-2 surprisal and its availability indicator.
+With `--acoustic`, the baseline also includes the broadband envelope and positive envelope changes from the aligned audio. We tune the acoustic block and the GPT-2 lexical block separately before fitting any parser weights. Both models receive the same aligned audio, and the lexical comparison also gives both models GPT-2 surprisal and its availability indicator.
 
-Prepare the acoustic sidecars with the [acoustic control script](acoustic_controls.py). EEG uses the synchronous auxiliary tracks and reconstructs the two silent tracks from the released WAVs using matched word annotations. MEG uses the released WAVs and their acquisition onset events.
+Prepare the acoustic sidecars with the [acoustic control script](acoustic_controls.py). EEG uses the synchronous auxiliary tracks and reconstructs the two silent tracks from the released WAVs using matched word annotations, whereas MEG uses the released WAVs and their acquisition onset events.
 
 ```sh
 python -m examples.recordings.neural.acoustic_controls work/recordings/decoded/eeg-* work/recordings/decoded/meg-* \
@@ -224,11 +224,11 @@ python -m examples.recordings.neural.compare_meeg_models work/recordings/decoded
   --output work/recordings/eeg-model-comparison-assessment.json
 ```
 
-For the combined comparison, use `--panel both --acoustic --smooth-lags --observation ar2 ar2_student` and the default penalty grid in both commands. Select the corresponding array of decoded acquisition directories and the same flags for each command. The assessment command reads the development report, checks the pool and feature digests, and reuses the selected penalties. It fits the coefficients again using the training and development recordings. The [replay driver](../reproduce.py) issues each of these comparisons with the options of the original fits.
+For the combined comparison, use `--panel both --acoustic --smooth-lags --observation ar2 ar2_student` and the default penalty grid in both commands. Select the corresponding array of decoded acquisition directories and the same flags for each command. The assessment command reads the development report, checks the pool and feature digests, and reuses the selected penalties, and it fits the coefficients again using the training and development recordings. The [replay driver](../reproduce.py) issues each of these comparisons with the options of the original fits.
 
 ### Follow-up assessment
 
-All comparisons use the full pools and the assessment partitions of the first assessments, which had thus already been scored when the follow-up models were chosen. The EEG assessment contains 116,653 sample times from eight listeners. The MEG assessment contains 1,432,579 sample times across task-3 story segments from 27 listeners.
+All comparisons use the full pools and the assessment partitions of the first assessments, which had thus already been scored when the follow-up models were chosen. The EEG assessment contains 116,653 sample times from eight listeners, and the MEG assessment contains 1,432,579 sample times across task-3 story segments from 27 listeners.
 
 The table gives the gain from adding parser measures to the matched GPT-2 comparator, in nats per sensor sample. Rows marked “with audio” include the acoustic controls in both fits. The AR(2) rows use the smooth-lag prior. For the innovation-scale row, the comparator also predicts the scale from word, acoustic, and GPT-2 features. The interval is a paired listener [bootstrap](https://en.wikipedia.org/wiki/Bootstrapping_(statistics)): listeners are resampled with replacement 2,000 times, each draw keeps a listener's runs under both models, and the interval spans the 2.5th to the 97.5th percentile of the resampled mean difference.
 
@@ -252,7 +252,7 @@ The table gives the gain from adding parser measures to the matched GPT-2 compar
 | MEG | Native and history, with audio | Student AR(2), listener effects | −8.65e−06 | [−2.55e−05, +3.29e−06] | 18/27 |
 | MEG | Native and history, with audio | Student AR(2), innovation scale | −1.81e−05 | [−3.28e−05, −2.99e−06] | 9/27 |
 
-We note four aspects of this table. First, the positive EEG averages under Gaussian AR(2) come from one of eight listeners. With audio and native readouts, the AR(2) Student model improves five listeners and slightly lowers the pooled mean. Second, development selects a gain of zero for the Gaussian model and 0.5 for the Student model. The former reproduces the baseline score, and the latter reduces the size of the Student model's loss. Third, the innovation-scale comparison improves the EEG development score and lowers the assessment score, and the MEG innovation-scale model also scores lower with parser measures despite a gain on development. Finally, for MEG, the waveform and native panel changes the aggregate mean by less than 0.0000004 nats per sample with either Gaussian or Student AR(2). The Gaussian model's development fit selects the pooled solution over listener-specific coefficients. The Student model selects listener effects and lowers the pooled assessment score when the parser measures are added.
+We note four aspects of this table. First, the positive EEG averages under Gaussian AR(2) come from one of eight listeners. With audio and native readouts, the AR(2) Student model improves five listeners and slightly lowers the pooled mean. Second, development selects a gain of zero for the Gaussian model and 0.5 for the Student model. The former reproduces the baseline score, and the latter reduces the size of the Student model's loss. Third, the innovation-scale comparison improves the EEG development score and lowers the assessment score, and the MEG innovation-scale model also scores lower with parser measures despite a gain on development. Finally, for MEG, the waveform and native panel changes the aggregate mean by less than 0.0000004 nats per sample with either Gaussian or Student AR(2). The Gaussian model's development fit selects the pooled solution over listener-specific coefficients, whereas the Student model selects listener effects and lowers the pooled assessment score when the parser measures are added.
 
 Changing the observation model had a larger effect than adding parser measures. With waveform and GPT-2 controls, the mean log density increases from −2.22581 to 0.57619 in EEG and from −1.01166 to −0.87175 in MEG when we replace Gaussian AR(2) with Student AR(2). These differences compare the same scored observations under the two noise models. The added parser measures then lower the Student EEG score and make a change of about 0.000000017 nats per sample in Student MEG. No follow-up model thus yields an interval that excludes zero in favor of the parser measures.
 
@@ -260,7 +260,7 @@ On a replay of the EEG and MEG fits in this guide from a fresh import, the [comp
 
 ## fMRI pool
 
-The regional archive contains 362 retained BOLD frames for each of six regions at each of two sphere radii, 6 mm and 10 mm. The primary analysis uses the 10 mm left anterior temporal lobe (LATL) series. The comparison across regions and radii uses the same listener assignments for every fit. We use the same chapter to estimate the group effects and to predict new listeners' recordings. Subject 33 has constant series at both radii, leaving 27 listeners in each comparison. We use the first 20 retained volumes in each series to calibrate the remaining 342.
+The regional archive contains 362 retained BOLD frames for each of six regions at each of two sphere radii, 6 mm and 10 mm. The primary analysis uses the 10 mm left anterior temporal lobe (LATL) series, and the comparison across regions and radii uses the same listener assignments for every fit. We use the same chapter to estimate the group effects and to predict new listeners' recordings. Subject 33 has constant series at both radii, leaving 27 listeners in each comparison. We use the first 20 retained volumes in each series to calibrate the remaining 342.
 
 ```sh
 for radius in 10 6; do
@@ -284,7 +284,7 @@ $$
 
 with $\hat\sigma$ the root mean squared training residual. Development selects the penalties from six powers of ten between 0.0001 and 10. The score averages the Gaussian log density over the volumes of each held-out listener and then over listeners.
 
-The primary 10 mm LATL fit uses 7,524 observations across 22 listeners. We assess 1,710 volumes across five other listeners. The table gives the held-out mean log density per standardized volume. The first-order balloon response is shared by all models in the comparison.
+The primary 10 mm LATL fit uses 7,524 observations across 22 listeners, and we assess 1,710 volumes across five other listeners. The table gives the held-out mean log density per standardized volume. The first-order balloon response is shared by all models in the comparison.
 
 | Model | Held-out mean log density |
 | --- | ---: |
@@ -294,7 +294,7 @@ The primary 10 mm LATL fit uses 7,524 observations across 22 listeners. We asses
 | Lexical baseline with GPT-2 surprisal | −2.12329 |
 | Lexical baseline plus the full parser-state panel | −2.12122 |
 
-The full panel increases the score by 0.00224 nats per volume over the first baseline and by 0.00207 over the lexical baseline. The count-only fit scores slightly below its baseline. This comparison concerns new listeners to the same chapter, and with five assessment listeners it does not show whether the gain is reliable across listeners.
+The full panel increases the score by 0.00224 nats per volume over the first baseline and by 0.00207 over the lexical baseline, whereas the count-only fit scores slightly below its baseline. This comparison concerns new listeners to the same chapter, and with five assessment listeners it does not show whether the gain is reliable across listeners.
 
 We evaluate the same model at both radii for every region in the release. The table gives the change in held-out log density after adding the full parser-state panel, in nats per standardized volume. For each radius, the lexical comparator adds GPT-2 surprisal to the word covariates and search controls.
 
@@ -341,7 +341,7 @@ The [MEG-MASC project](https://osf.io/ag3kj/) gives the source data and license,
 
 ### fMRI
 
-The Alice in Wonderland fMRI example uses subject 18 and the 10 mm left anterior temporal lobe region of interest (`LATL`). The published region series contains one observation per 2-second repetition interval. Its first ten volumes were discarded, which places the first retained value 20 seconds after the start of acquisition. We use word times from the accompanying stimulus annotations and convolve each word predictor with the double-gamma hemodynamic response function. An untimed transcript word remains in the parser input, though its measures do not become time-locked predictors. A valid onset with a missing offset enters the onset baseline.
+The Alice in Wonderland fMRI example uses subject 18 and the 10 mm left anterior temporal lobe region of interest (`LATL`). The published region series contains one observation per 2-second repetition interval, and its first ten volumes were discarded, which places the first retained value 20 seconds after the start of acquisition. We use word times from the accompanying stimulus annotations and convolve each word predictor with the double-gamma hemodynamic response function. An untimed transcript word remains in the parser input, though its measures do not become time-locked predictors. A valid onset with a missing offset enters the onset baseline.
 
 ```sh
 python -m examples.recordings.shared.import_recordings fmri work/recordings/fmri --cache work/recordings/cache
