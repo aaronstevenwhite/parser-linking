@@ -17,13 +17,13 @@ python -m examples.recordings.behavioral.behavior_benchmark prepare eye work/rec
   --cache work/recordings/cache
 ```
 
-Each reader has a pseudonymous Layers participant record, and each recorded presentation has an acquisition session and a trial record. The trial names its text and indexes a range in the packed response table. A Layers media record pins that table by digest. The fitter opens the local Lairs commit and checks the digest and the committed trial ranges before reading the responses.
+Each reader has a pseudonymous Layers participant record, and each recorded presentation has an acquisition session and a trial record. The trial names its text and indexes a range in the packed response table, which a Layers media record pins by digest. The fitter opens the local Lairs commit and checks the digest and the committed trial ranges before reading the responses.
 
-The parser input has one row per word in each text, and the response table indexes the same words for every reader. In Natural Stories, a duration is the interval to the next keypress, in seconds. Elapsed time is reconstructible through a contiguous sequence of reveals. Provo contributes a first-pass fixation indicator and, when the reader fixated the word, first-pass gaze duration in seconds. The importer retains the recorded onset when it is available and excludes interest-area rows whose recorded word differs from the stimulus at that coordinate.
+The parser input has one row per word in each text, and the response table indexes the same words for every reader. In Natural Stories, a duration is the interval to the next keypress, in seconds, and elapsed time is reconstructible through a contiguous sequence of reveals. Provo contributes a first-pass fixation indicator and, when the reader fixated the word, first-pass gaze duration in seconds. The importer retains the recorded onset when it is available and excludes interest-area rows whose recorded word differs from the stimulus at that coordinate.
 
 ## Fit and assess
 
-Run the causal FeatureMG parser over the stimulus tables. The [parser guide](../PARSERS.md#causal-feature-based-parser) describes the model archive and lexicon. The public ParsePort backend supports the count-based comparisons.
+Run the causal FeatureMG parser over the stimulus tables, with the model archive and lexicon that the [parser guide](../PARSERS.md#causal-feature-based-parser) describes. The public ParsePort backend supports the count-based comparisons.
 
 ```sh
 python -m examples.recordings.shared.parser_features \
@@ -43,7 +43,7 @@ Every model has a predictor row $x_i$ for the word that response $i$ refers to. 
 2. *search*, the update, prefix entropy, tag entropy, pending predictions, and parse depth; and
 3. *combined*, the union of the two.
 
-Each family has a lagged version that also includes the same measures at the two preceding words of the sentence, with zeros where a sentence has no such word. This gives six candidate parser designs. The lagged designs express the possibility that an earlier word still affects the response to the current one.
+Each family has a lagged version that also includes the same measures at the two preceding words of the sentence, with zeros where a sentence has no such word, which gives six candidate parser designs. The lagged designs express the possibility that an earlier word still affects the response to the current one.
 
 Each column is centered and scaled by its mean and standard deviation over the observation rows used for fitting, and an intercept column is added. A response from a reader on a word thus sees the standardized measures of that word, whatever the reader.
 
@@ -69,7 +69,7 @@ $$
 
 A reader with few observations is thus pulled toward zero, which is the partial pooling of a [random-intercept model](https://en.wikipedia.org/wiki/Random_effects_model) with a fixed variance ratio. Substituting (3) into (2) leaves a linear system in $\beta$ alone, which the driver solves from per-reader sums without forming one column per reader.
 
-An assessment reader has no fitted intercept. The driver integrates over it with $\hat\sigma^2$, the mean squared residual of the fit, and $\hat\tau^2$, the mean of $\hat u_r^2$ over readers with data. The predictive distribution of $\log y_i$ is then normal with mean $x_i^\top\hat\beta$ and variance $\hat\sigma^2+\hat\tau^2$, and the score of a held-out duration is the corresponding log-normal log density over seconds.
+An assessment reader has no fitted intercept, so the driver integrates over it with $\hat\sigma^2$, the mean squared residual of the fit, and $\hat\tau^2$, the mean of $\hat u_r^2$ over readers with data. The predictive distribution of $\log y_i$ is then normal with mean $x_i^\top\hat\beta$ and variance $\hat\sigma^2+\hat\tau^2$, and the score of a held-out duration is the corresponding log-normal log density over seconds.
 
 ### Fixations
 
@@ -103,7 +103,7 @@ The four folds are then as follows.
 | Refit | All but assessment | All but assessment | Estimate the two selected models |
 | Assessment | Assessment | Assessment | Report |
 
-Let $V$ be the validation observations and $\bar\ell_V(m,\alpha)$ the mean log density that design $m$ with penalty $\alpha\in\{10,100,1000\}$ assigns to them after estimation on the fitting fold. The baseline takes the $\alpha$ that maximizes $\bar\ell_V$. The parser model takes the pair $(m,\alpha)$ that maximizes it over the six parser designs and the three penalties. Each selected model is then re-estimated on the refit fold, and the report gives
+Let $V$ be the validation observations and $\bar\ell_V(m,\alpha)$ the mean log density that design $m$ with penalty $\alpha\in\{10,100,1000\}$ assigns to them after estimation on the fitting fold. The baseline takes the $\alpha$ that maximizes $\bar\ell_V$, whereas the parser model takes the pair $(m,\alpha)$ that maximizes it over the six parser designs and the three penalties. Each selected model is then re-estimated on the refit fold, and the report gives
 
 $$
 \Delta=\bar\ell_A(\text{parser})-\bar\ell_A(\text{baseline}),\qquad
@@ -112,11 +112,11 @@ $$
 
 for the assessment observations $A$, in nats per observation. A positive $\Delta$ favors the parser model. The aggregate weights each scored observation equally, and the report also gives $\Delta$ for each assessment text.
 
-With `--reader-holdout`, the report adds a second evaluation set: assessment readers on the texts used for refitting. It is scored with the same model selections and fitted coefficients. This set separates the two sources of novelty, since its readers are new and its texts are not.
+With `--reader-holdout`, the report adds a second evaluation set: assessment readers on the texts used for refitting, scored with the same model selections and fitted coefficients. This set separates the two sources of novelty, since its readers are new and its texts are not.
 
 ### Lexical controls
 
-A parser measure might improve on the baseline only because the baseline says little about the word itself. For a stricter comparison, first generate GPT-2 [surprisal](../PARSERS.md#lexical-surprisal) from the preceding words in the same sentence. With `--nested-lexical`, both models include surprisal and log word length at the current and two preceding words. Both also include squared log length, the log sentence position, and a sentence-initial indicator for the current word. Supplying `--frequency-archive` adds SUBTLEX-US log frequency ([Brysbaert & New, 2009](https://doi.org/10.3758/BRM.41.4.977)) at the same three lags, with an indicator for words absent from the table. The output records the digest of the [frequency archive](https://www.ugent.be/pp/experimentele-psychologie/en/research/documents/subtlexus/subtlexus2.zip).
+A parser measure might improve on the baseline only because the baseline says little about the word itself. For a stricter comparison, first generate GPT-2 [surprisal](../PARSERS.md#lexical-surprisal) from the preceding words in the same sentence. With `--nested-lexical`, both models include surprisal and log word length at the current and two preceding words, along with squared log length, the log sentence position, and a sentence-initial indicator for the current word. Supplying `--frequency-archive` adds SUBTLEX-US log frequency ([Brysbaert & New, 2009](https://doi.org/10.3758/BRM.41.4.977)) at the same three lags, with an indicator for words absent from the table. The output records the digest of the [frequency archive](https://www.ugent.be/pp/experimentele-psychologie/en/research/documents/subtlexus/subtlexus2.zip).
 
 ```sh
 SUBTLEX_ARCHIVE=work/recordings/cache/subtlexus2.zip
@@ -171,7 +171,7 @@ These tables are the results of the original fits. The [replay driver](../REPROD
 
 ## Tests
 
-The [benchmark checks](../../../checks/test_behavior_benchmark.py) construct a local Layers commit and read its response array back through the committed media record. Changing those bytes causes the reader to reject the array. A split test puts one response from a new reader on a training text and one on a new text. Only the latter enters the assessment.
+The [benchmark checks](../../../checks/test_behavior_benchmark.py) construct a local Layers commit and read its response array back through the committed media record, and changing those bytes causes the reader to reject the array. A split test puts one response from a new reader on a training text and one on a new text, and only the latter enters the assessment.
 
 ## Single-recording pilots
 
@@ -179,7 +179,7 @@ A pilot fits one reader of one text and holds out the end of that text. These co
 
 ### Self-paced reading
 
-The Natural Stories dataset provides a presentation order and the time between successive word reveals. We use item 1 and select a reader from the prepared runs. The fitter uses the first run by default or the run named by `--run`. Adding the measured intervals yields elapsed presentation times. The duration likelihood uses the positive interval in seconds as the response and links each interval to the word that was visible during it.
+The Natural Stories dataset provides a presentation order and the time between successive word reveals. We use item 1 and select a reader from the prepared runs, where the fitter uses the first run by default or the run named by `--run`. Adding the measured intervals yields elapsed presentation times. The duration likelihood uses the positive interval in seconds as the response and links each interval to the word that was visible during it.
 
 ```sh
 python -m examples.recordings.shared.import_recordings spr work/recordings/spr --cache work/recordings/cache
@@ -192,7 +192,7 @@ The [Natural Stories repository](https://github.com/languageMIT/naturalstories) 
 
 ### Eye tracking
 
-The Provo Corpus provides the word regions and first-pass behavior for a paragraph displayed as a whole. For a selected reader of item 1, we ask whether each region received a first-pass fixation. The same preparation also yields positive gaze durations for regions that were fixated, so we can fit a duration model conditional on fixation. We use text order to split these observations between fitting and evaluation. Fixation timestamps, when present, remain on the observation rows.
+The Provo Corpus provides the word regions and first-pass behavior for a paragraph displayed as a whole. For a selected reader of item 1, we ask whether each region received a first-pass fixation. The same preparation also yields positive gaze durations for regions that were fixated, so we can fit a duration model conditional on fixation. We use text order to split these observations between fitting and evaluation, and fixation timestamps, when present, remain on the observation rows.
 
 ```sh
 python -m examples.recordings.shared.import_recordings eye work/recordings/eye --cache work/recordings/cache
