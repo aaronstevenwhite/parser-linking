@@ -96,8 +96,8 @@ remains to be established. An anchor whose occurrence matches no mark is
 ignored, and two marks with the same occurrence are each allocated to all of
 that occurrence's anchors.
 
-A potential worry is that requiring the shares to sum to one is stricter
-than necessary, since `place` could divide each share by the sum. While
+It might seem that requiring the shares to sum to one is stricter than
+necessary, since `place` could divide each share by the sum. While
 normalizing would accept more inputs, it would also conceal the error that
 the constraint exists to catch: if one of two onsets for a word is lost, the
 remaining anchor has share one half, and normalization would silently move

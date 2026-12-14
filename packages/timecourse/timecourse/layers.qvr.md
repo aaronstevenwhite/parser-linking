@@ -91,7 +91,7 @@ failure is returned. A duplicate is refused even when the repeated times
 agree, since a table with two rows for one token tends to indicate that rows
 from two runs or two tokenizations were concatenated.
 
-A potential worry is that equal shares are a substantive assumption. When
+Equal shares are a substantive assumption. When
 one parser token corresponds to two recording tokens of unequal duration,
 one might instead divide the measure in proportion to duration, or place all
 of it at the first onset. While (2) is one choice among these, it is not
