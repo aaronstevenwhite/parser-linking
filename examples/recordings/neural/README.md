@@ -1,5 +1,7 @@
 # Change in prediction across the neural recordings
 
+The [factorial design](FACTORIAL.md) specifies the parser measures and the comparison of ordinary word surprisal with formal and lexical expectations on the full EEG and MEG pools. The [crossed comparison commands](FACTORIAL-RUNS.md) describe the predictor inputs and paired fits.
+
 We ask whether parser measures improve predictions on recordings held apart from fitting and validation. In EEG and MEG, the predicted current at a source gives a sensor waveform through a lead field. In fMRI, the input drives a vascular response before it enters the regional BOLD measurement. The [literate neural models](neural_models.qvr.md) state the observation models and the sources for them. Both sides of each statistical comparison use the same observation model.
 
 Run the commands from the repository root after [setting up the recording examples](../README.md#set-up-the-tools).

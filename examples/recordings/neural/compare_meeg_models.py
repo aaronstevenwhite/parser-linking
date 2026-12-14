@@ -8,6 +8,9 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 
+from examples.recordings.neural.factorial_predictors import (
+    expectation_table, measure_table, unavailable_column,
+)
 from examples.recordings.neural.fit_meeg_pool import (
     GROUPS,
     PEAKS,
@@ -32,6 +35,8 @@ from examples.recordings.neural.observation_fit import (
     SourceRegression,
     standardization,
 )
+from examples.recordings.shared.decompose_expectations import COLUMNS as EXPECTATIONS
+from examples.recordings.shared.factorial_state import MEASURE_CELLS
 from examples.recordings.shared.fit_recording import PARSER_MEASURES
 
 
@@ -53,13 +58,22 @@ def continuous_design(samples, rate):
 
 
 class Design:
-    def __init__(self, panel, acoustic, lexical=True):
+    def __init__(
+        self, panel, acoustic, lexical=True, *,
+        expectations_root=None, measures_root=None, lexical_root=None, measures=(),
+    ):
         self.panel = panel
         self.acoustic = acoustic
         self.lexical = lexical
         self.extra = ()
         self.audio_names = ()
         self.acoustic_feature_digests = []
+        self.expectations_root = expectations_root
+        self.measures_root = measures_root
+        self.lexical_root = lexical_root
+        self.expectation_receipts = []
+        self.measure_receipts = []
+        self.raw_lm_receipts = []
         self.controls = list(BASELINE)
         self.bands = {
             "operations": PARSER_MEASURES,
@@ -88,11 +102,29 @@ class Design:
             self.bands["native"] = (*NATIVE_HELD, *NATIVE_OFFSET)
             self.order += self.extra
             self.controls += NATIVE_CONTROLS
+        if self.expectations_root is not None:
+            self.order.extend(EXPECTATIONS)
+        self.measure_cells = tuple(name for name in measures if name not in self.order)
+        reserved = {*self.controls, *LEXICAL, *EXPECTATIONS}
+        if any(name in reserved for name in measures):
+            raise ValueError("A baseline column cannot be requested as a parser measure.")
+        if self.measure_cells:
+            if self.measures_root is None:
+                raise ValueError(f"Missing predictor data for {', '.join(self.measure_cells)}.")
+            for name in self.measure_cells:
+                unavailable = unavailable_column(name)
+                if unavailable in self.order or unavailable in self.measure_cells:
+                    raise ValueError(f"Conflicting measure column {name!r}.")
+                self.order.extend((name, unavailable))
+        self.measure_bands = {f"measure:{name}": (name,) for name in measures}
+        self.bands.update(self.measure_bands)
         if acoustic:
             from examples.recordings.neural.acoustic_controls import ACOUSTIC_NAMES
 
             self.order += ACOUSTIC_NAMES
             self.audio_names = ACOUSTIC_NAMES
+        if len(set(self.order)) != len(self.order):
+            raise ValueError("Predictor names must be distinct.")
 
     def columns(self, names):
         width = len(PEAKS)
@@ -101,6 +133,36 @@ class Design:
 
     def __call__(self, directory, recordings):
         audio = None
+        expectations, external = {}, {}
+        if self.expectations_root is not None or self.measure_cells:
+            with (directory / "events.tsv").open("rb") as stream:
+                events_hash = file_digest(stream, "sha256").hexdigest()
+            keys = {
+                (recording.run_id, word.word_id)
+                for recording in recordings for word in recording.words
+            }
+            if self.expectations_root is not None:
+                expectations, receipt = expectation_table(
+                    self.expectations_root / directory.name, events_hash
+                )
+                if expectations.keys() != keys:
+                    raise ValueError(f"{directory}: expectation scores omit or add word events.")
+                self.expectation_receipts.append(receipt)
+            if self.measure_cells:
+                external, receipt = measure_table(
+                    self.measures_root / directory.name, self.measure_cells, events_hash
+                )
+                if external.keys() != keys:
+                    raise ValueError(f"{directory}: factorial measures omit or add word events.")
+                self.measure_receipts.append(receipt)
+            if self.lexical:
+                lexical_directory = (
+                    directory if self.lexical_root is None else self.lexical_root / directory.name
+                )
+                raw = json.loads(
+                    (lexical_directory / "word_surprisal_provenance.json").read_text(encoding="utf-8")
+                )
+                self.raw_lm_receipts.append({key: raw[key] for key in ("model", "revision")})
         if self.acoustic:
             from examples.recordings.neural.acoustic_controls import (
                 FILENAME,
@@ -148,6 +210,12 @@ class Design:
                         point_design(offsets[has_offset], after[has_offset], times),
                     )
                 )
+            for table in (expectations, external):
+                if table:
+                    scores = np.asarray(
+                        [table[recording.run_id, word.word_id] for word in words]
+                    )
+                    pieces.append(point_design(offsets[has_offset], scores[has_offset], times))
             if audio is not None:
                 features = continuous_design(
                     audio[recording.run_id], recording.sample_hz
@@ -362,18 +430,26 @@ def compare(
         control_bands = {"controls": tuple(design.controls)}
         if design.acoustic:
             control_bands["acoustic"] = design.audio_names
-            if baseline == "lexical":
+        if baseline == "lexical":
+            if design.acoustic:
                 control_bands["lexical"] = LEXICAL
-        elif baseline == "lexical":
-            control_bands["controls"] += LEXICAL
-        control_groups = [design.columns(names) for names in control_bands.values()]
-        base_names = [name for names in control_bands.values() for name in names]
+            else:
+                control_bands["controls"] += LEXICAL
+        if baseline in ("matched-word", "conditioned"):
+            names = EXPECTATIONS[:1] if baseline == "matched-word" else EXPECTATIONS[1:3]
+            control_bands["expectations"] = (*names, EXPECTATIONS[3])
         layouts = {
             "controls": ((), False),
             "shared": (first_bands, True),
             "banded": (first_bands, False),
         }
-        if len(design.bands) > len(first_bands):
+        if design.measure_bands:
+            layouts = {}
+            for band, (name,) in design.measure_bands.items():
+                label = f"controls:{name}" if name in design.measure_cells else "controls"
+                layouts[label] = ((), False)
+                layouts[band] = ((band,), True)
+        elif len(design.bands) > len(first_bands):
             layouts["rich_banded"] = (tuple(design.bands), False)
         if variance_only:
             layouts = {"controls": ((), False)}
@@ -381,12 +457,20 @@ def compare(
         baseline_model = None
         last_label = next(reversed(layouts))
         for label, (bands, shared) in layouts.items():
+            base_label = "controls"
+            local_controls = control_bands
+            _, _, name = label.partition(":")
+            if name in design.measure_cells:
+                base_label = f"controls:{name}"
+                local_controls = {**control_bands, "availability": (unavailable_column(name),)}
+            control_groups = [design.columns(names) for names in local_controls.values()]
+            base_names = [name for names in local_controls.values() for name in names]
             grouped = control_groups + [
                 design.columns(design.bands[key]) for key in bands
             ]
             columns = tuple(i for group in grouped for i in group)
             widths = [len(group) for group in grouped]
-            penalty_names = (*control_bands, *bands)
+            penalty_names = (*local_controls, *bands)
             if frozen is None:
                 selection = SourceRegression(
                     development_learning,
@@ -398,7 +482,7 @@ def compare(
                 fixed = ()
                 if bands:
                     fixed = tuple(
-                        methods["controls"]["penalties"][key] for key in control_bands
+                        methods[base_label]["penalties"][key] for key in local_controls
                     )
                 penalties, best, trials = select(
                     selection,
@@ -472,8 +556,8 @@ def compare(
             }
             if listener_effects:
                 result["listener_penalty"] = listener_penalty
-            if label != "controls":
-                base = methods["controls"]
+            if label != base_label:
+                base = methods[base_label]
                 result["difference"] = (
                     result["mean_log_density"] - base["mean_log_density"]
                 )
@@ -571,9 +655,16 @@ def main():
     parser.add_argument("--penalties", nargs="+", type=float, default=PENALTIES)
     parser.add_argument("--assessment", action="store_true")
     parser.add_argument("--development-report", type=Path)
+    parser.add_argument("--expectations-root", type=Path)
+    parser.add_argument("--measures-root", type=Path)
+    parser.add_argument("--lexical-root", type=Path)
+    parser.add_argument(
+        "--measure", nargs="+", default=[],
+        help="one or more predictor names, or 'all' for the factorial registry",
+    )
     parser.add_argument(
         "--baseline",
-        choices=("word", "lexical"),
+        choices=("word", "lexical", "matched-word", "conditioned"),
         nargs="+",
         default=["word", "lexical"],
     )
@@ -601,12 +692,29 @@ def main():
         )
     if args.rank <= 0:
         parser.error("--rank must be positive")
+    if args.measure == ["all"]:
+        args.measure = [cell.id for cell in MEASURE_CELLS]
+    if len(set(args.measure)) != len(args.measure):
+        parser.error("Request each parser measure once.")
+    if args.measure and (args.tune_parser_gain or args.variance_only):
+        parser.error("Run gain and innovation variance comparisons with a parser panel.")
+    if args.measures_root is not None and not args.measure:
+        parser.error("--measures-root requires --measure.")
+    if set(args.baseline) & {"matched-word", "conditioned"} and args.expectations_root is None:
+        parser.error("Matched word and conditioned baselines require --expectations-root.")
+    lexical_directories = (
+        args.directories if args.lexical_root is None
+        else [args.lexical_root / directory.name for directory in args.directories]
+    )
     lexical = all(
-        (directory / "word_surprisal.tsv").exists() for directory in args.directories
+        (directory / "word_surprisal.tsv").is_file() for directory in lexical_directories
     )
     if "lexical" in args.baseline and not lexical:
         parser.error("Lexical comparisons require language-model scores for every acquisition.")
-    design = Design(args.panel, args.acoustic, lexical)
+    design = Design(
+        args.panel, args.acoustic, lexical, expectations_root=args.expectations_root,
+        measures_root=args.measures_root, lexical_root=args.lexical_root, measures=args.measure,
+    )
     pool = json.loads(args.pool.read_text(encoding="utf-8"))[args.modality]
     runs, excluded, parser_hashes, lexical_hashes, coverage = read_runs(
         args.directories,
@@ -616,6 +724,7 @@ def main():
         extra=design.extra,
         design_builder=design,
         expectation_at_offset=True,
+        lexical_root=args.lexical_root,
     )
     if excluded:
         raise ValueError(
@@ -648,6 +757,23 @@ def main():
         report["variance_only"] = True
     if args.acoustic:
         report["acoustic_feature_digests"] = design.acoustic_feature_digests
+    if args.measure or args.expectations_root is not None:
+        with args.pool.open("rb") as stream:
+            report["pool_sha256"] = file_digest(stream, "sha256").hexdigest()
+        report["measure_cells"] = args.measure
+        report["expectation_receipts"] = design.expectation_receipts
+        report["measure_receipts"] = design.measure_receipts
+        report["raw_lm_receipts"] = design.raw_lm_receipts
+        if len({(item["model"], item["revision"]) for item in design.raw_lm_receipts}) > 1:
+            raise ValueError("Raw surprisal scores disagree on their language model.")
+        if "lexical" in args.baseline and design.expectation_receipts and any(
+            (raw["model"], raw["revision"]) != (split["model"], split["revision"])
+            for raw, split in zip(design.raw_lm_receipts, design.expectation_receipts, strict=True)
+        ):
+            raise ValueError("The raw and decomposed scores refer to different language models.")
+        for field in ("model", "revision", "parser", "parser_revision", "projection", "support", "protocol"):
+            if len({item[field] for item in design.expectation_receipts}) > 1:
+                raise ValueError(f"Expectation scores disagree on {field!r} across acquisitions.")
     previous = None
     if args.assessment:
         previous = json.loads(args.development_report.read_text(encoding="utf-8"))

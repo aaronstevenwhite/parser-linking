@@ -1,0 +1,201 @@
+"""Checks for the matched expectation and parser-measure comparison inputs."""
+
+import csv
+import json
+import math
+from pathlib import Path
+import tempfile
+import unittest
+
+from examples.recordings.neural.factorial_predictors import (
+    expectation_table,
+    measure_table,
+    verify_projections,
+)
+from examples.recordings.shared.candidate_projections import PROJECTIONS, compact_groups
+from examples.recordings.shared.decompose_expectations import score_contexts
+from examples.recordings.shared.expectation_scores import score_expectations
+from examples.recordings.shared.parser_features import file_hash
+
+
+class ExpectationScoresTest(unittest.TestCase):
+    def test_unambiguous_category_and_within_category_probability(self):
+        words = {"oak": math.log(0.25), "elm": math.log(0.5), "run": math.log(0.25)}
+        outcomes = {"oak": {"n": 1}, "elm": {"n": 1}, "run": {"v": 1}}
+        score = score_expectations(words, outcomes, "oak")
+        self.assertAlmostEqual(score.word, -math.log(0.25))
+        self.assertAlmostEqual(score.formal, -math.log(0.75))
+        self.assertAlmostEqual(score.lexical, -math.log(1 / 3))
+
+    def test_ambiguity_and_coarsening(self):
+        words = {"watch": 0.0, "look": 0.0, "seen": -math.inf}
+        outcomes = {
+            "watch": {"verb": 0.5, "noun": 0.5},
+            "look": {"verb": 1.0},
+            "seen": {"verb": 1.0},
+        }
+        fine = score_expectations(words, outcomes, "watch")
+        coarse = score_expectations(
+            words, dict.fromkeys(words, {"lexical": 1}), "watch"
+        )
+        self.assertAlmostEqual(fine.word, math.log(2))
+        self.assertAlmostEqual(fine.formal, 0.5 * math.log(4 / 3))
+        self.assertAlmostEqual(fine.formal + fine.lexical, coarse.lexical)
+        self.assertEqual(coarse.formal, 0)
+
+    def test_grouped_parser_counts_all_candidate_mass(self):
+        words = [{"prefix": ["the"], "log_weights": {"oak": 0, "elm": 0, "runs": 0}}]
+        parser = [
+            {
+                "prefix": ["the"],
+                "groups": {
+                    "trees": {"category": {"n": 1}},
+                    "verbs": {"category": {"v": 1}},
+                },
+            }
+        ]
+        wanted = {("the",): {"oak", "elm"}}
+        groups = {"oak": "trees", "elm": "trees", "runs": "verbs"}
+        scores = score_contexts(words, parser, wanted, "category", groups)
+        self.assertEqual(len(scores), 2)
+        self.assertAlmostEqual(scores[("the",), "elm"].formal, -math.log(2 / 3))
+        self.assertEqual(scores[("the",), "oak"], scores[("the",), "elm"])
+
+    def test_compact_forecasts_keep_mass_for_each_word(self):
+        weights = [{"prefix": [], "log_weights": {"elm": 0, "oak": -1, "rain": -3}}]
+        groups = {"elm": "tree", "oak": "other_tree", "rain": "event"}
+        noun = {projection: {"noun": 1.0} for projection in PROJECTIONS}
+        event = {projection: {"unparsed": 1.0} for projection in PROJECTIONS}
+        expanded = {"tree": noun, "other_tree": noun, "event": event}
+        compact = compact_groups(expanded)
+        self.assertEqual(len(compact["distributions"]), 2)
+        wanted = {(): {"elm", "oak", "rain"}}
+        for projection in PROJECTIONS:
+            full = score_contexts(
+                weights,
+                [{"prefix": [], "groups": expanded}],
+                wanted,
+                projection,
+                groups,
+            )
+            indexed = score_contexts(
+                weights, [{"prefix": [], **compact}], wanted, projection, groups
+            )
+            for key, score in full.items():
+                self.assertAlmostEqual(indexed[key].word, score.word)
+                self.assertAlmostEqual(indexed[key].formal, score.formal)
+                self.assertAlmostEqual(indexed[key].lexical, score.lexical)
+                self.assertAlmostEqual(indexed[key].unparsed_mass, score.unparsed_mass)
+
+    def test_rejects_missing_support_malformed_distributions_and_impossible_words(self):
+        with self.assertRaisesRegex(ValueError, "supports differ"):
+            score_expectations({"w": 0}, {"a": {"noun": 1}}, "w")
+        with self.assertRaisesRegex(ValueError, "Invalid parser distribution"):
+            score_expectations({"w": 0}, {"w": {"noun": 0.5}}, "w")
+        with self.assertRaisesRegex(ValueError, "positive candidate mass"):
+            score_expectations(
+                {"w": 0, "x": -math.inf},
+                {
+                    "w": {"noun": 1},
+                    "x": {"noun": 1},
+                },
+                "x",
+            )
+
+
+class PredictorTableTest(unittest.TestCase):
+    def write_table(self, directory, stem, columns, values):
+        path = directory / (stem + ".tsv")
+        with path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.writer(stream, delimiter="\t")
+            writer.writerow(("run_id", "word_id", *columns))
+            writer.writerow(("r", "w", *values))
+        (directory / (stem + ".json")).write_text(
+            json.dumps(
+                {
+                    "features_sha256": file_hash(path),
+                    "events_sha256": "events",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    def test_pairing_scores_and_digests(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            columns = (
+                "matched_word_surprisal",
+                "formal_belief_update",
+                "conditional_lexical_surprisal",
+                "expectations_unavailable",
+            )
+            self.write_table(directory, "expectation_scores", columns, (3, 2, 1, 0))
+            self.assertEqual(
+                expectation_table(directory, "events")[0][("r", "w")], (3, 2, 1, 0)
+            )
+            with self.assertRaisesRegex(ValueError, "digests disagree"):
+                expectation_table(directory, "different")
+            self.write_table(directory, "expectation_scores", columns, (3, 1, 1, 0))
+            with self.assertRaisesRegex(ValueError, "invalid decomposition"):
+                expectation_table(directory, "events")
+
+    def test_nested_projections_preserve_the_word_law(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            dataset = root / "recording"
+            dataset.mkdir()
+            events = dataset / "events.tsv"
+            events.write_text("run_id\tword_id\nr\tw\n", encoding="utf-8")
+            columns = (
+                "matched_word_surprisal",
+                "formal_belief_update",
+                "conditional_lexical_surprisal",
+                "expectations_unavailable",
+            )
+
+            def write(projection, scores):
+                directory = root / projection / dataset.name
+                directory.mkdir(parents=True, exist_ok=True)
+                self.write_table(directory, "expectation_scores", columns, scores)
+                path = directory / "expectation_scores.json"
+                metadata = json.loads(path.read_text())
+                for key in (
+                    "model",
+                    "revision",
+                    "parser",
+                    "parser_revision",
+                    "support",
+                    "protocol",
+                    "word_weights_sha256",
+                    "parser_probabilities_sha256",
+                ):
+                    metadata[key] = "shared"
+                metadata.update(projection=projection, events_sha256=file_hash(events))
+                path.write_text(json.dumps(metadata))
+
+            write("category", (3, 1, 2, 0))
+            write("features", (3, 2, 1, 0))
+            write("operations", (3, 3, 0, 0))
+            self.assertEqual(verify_projections(dataset, root), 1)
+            write("operations", (3, 1, 2, 0))
+            with self.assertRaisesRegex(ValueError, "invalid coarsening"):
+                verify_projections(dataset, root)
+
+    def test_unavailable_value_requires_a_zero_amplitude(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            self.write_table(
+                directory, "factorial_measures", ("cell", "cell.unavailable"), (0, 1)
+            )
+            self.assertEqual(
+                measure_table(directory, ("cell",), "events")[0][("r", "w")], (0, 1)
+            )
+            self.write_table(
+                directory, "factorial_measures", ("cell", "cell.unavailable"), (1, 1)
+            )
+            with self.assertRaisesRegex(ValueError, "unavailable measure has a value"):
+                measure_table(directory, ("cell",), "events")
+
+
+if __name__ == "__main__":
+    unittest.main()

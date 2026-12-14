@@ -185,7 +185,7 @@ def prepare_design(recording, readouts, lexical, times, *, expectation_at_offset
 
 def read_runs(
     directories, selection, modality, *, require_full, extra=(), design_builder=None,
-    expectation_at_offset=False,
+    expectation_at_offset=False, lexical_root=None,
 ):
     if require_full and len(selection["runs"]) != RELEASE_ACQUISITIONS[modality]:
         raise ValueError(
@@ -208,7 +208,8 @@ def read_runs(
         readouts, provenance = read_parser_features(
             directory, recordings, extra=(*PRE_SCAN, *POST_SCAN, *extra)
         )
-        lexical, lex_meta = lexical_table(directory, provenance["events_sha256"])
+        lexical_directory = directory if lexical_root is None else lexical_root / directory.name
+        lexical, lex_meta = lexical_table(lexical_directory, provenance["events_sha256"])
         if lexical and lexical.keys() != readouts.keys():
             raise ValueError(
                 "The lexical scores and parser readouts must have the same word IDs."

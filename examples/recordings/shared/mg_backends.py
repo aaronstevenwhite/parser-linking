@@ -50,7 +50,10 @@ def parser_word(word: str) -> str:
     return word if any(character.isalnum() for character in word) else ""
 
 
-def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batch_size, rich=False):
+def trf_readouts(
+    sentences, *, lexicon, checkpoint, cache, device, threads, batch_size,
+    rich=False, scan_observer=None, parser_factory=None,
+):
     import torch
     from trf_tenure.feature_mg import FeatureMG
     from trf_tenure.feature_stimuli import LexicalProposals, parse_aligned_words
@@ -64,7 +67,8 @@ def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batc
         for name, (source, horizon) in TRF_MEASURES.items()
     }
     torch.set_num_threads(threads)
-    parser = FeatureMG(
+    build_parser = FeatureMG if parser_factory is None else parser_factory
+    parser = build_parser(
         read_json(lexicon),
         beam=12,
         expansions=24,
@@ -89,6 +93,9 @@ def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batc
             {"word": word, "onset": float(index), "offset": float(index)}
             for index, word in enumerate(sentence)
         ]
+        options = {"state_summaries": True, "dependency_readouts": True} if rich else {}
+        if scan_observer is not None:
+            options["scan_alternatives"] = True
         rows, _ = parse_aligned_words(
             parser,
             positions,
@@ -97,8 +104,10 @@ def trf_readouts(sentences, *, lexicon, checkpoint, cache, device, threads, batc
             max_words=len(sentence),
             sentence_ends={len(sentence) - 1},
             prepared_proposals=[proposals],
-            **({"state_summaries": True, "dependency_readouts": True} if rich else {}),
+            **options,
         )
+        if scan_observer is not None:
+            scan_observer(tuple(sentence), rows)
         rich_values = native_readouts(rows) if rich else ({} for _ in rows)
         predictions[tuple(sentence)] = [
             trf_readout(row, extra=extra) for row, extra in zip(rows, rich_values, strict=True)
