@@ -94,11 +94,11 @@ $\mathrm{State}_h(S) \cong S$, with the constructor `AtPrefix` for the prefix
 horizon and `AtReplay` for the replay horizon. The horizon is an index of the
 type and not a field of the value, and so three properties hold by
 construction. First, both states of a step view share one horizon, since
-`Adjacent` takes two values of `State[S](h)` for the same `h`. Second, a
+the two arguments of `Adjacent` are states at the same `h`. Second, a
 measure declared for one horizon cannot be applied to a view at the other.
 Third, a measure that is polymorphic in `h`, such as `count` in the tests
 below, treats the two horizons alike. The module does not itself establish
-(3). An adapter asserts (3) when it chooses a constructor, and the types then
+(3): an adapter asserts it when it chooses a constructor, and the types then
 carry that assertion to every measure built from the state.
 
 A potential worry about the replay horizon is that it admits measures no
@@ -135,8 +135,8 @@ $$
 and the family `Measure` abbreviates the corresponding function type, whose
 [effect row](https://quivers.dev/reference/qvr/effects-and-handlers/) `!{}`
 states that a measure makes no requests while it runs. The value type $A$ is
-unrestricted. A measure may return a real number, but it may equally return a
-list of candidate antecedents or an attachment site, as in the
+unrestricted, and so a measure may return a real number, but it may equally
+return a list of candidate antecedents or an attachment site, as in the
 [expression](state_measures/expressions.qvr.md) and
 [attachment](state_measures/attachment.qvr.md) modules.
 
@@ -281,8 +281,8 @@ representation stores that number directly. The other, `Slots`, stores a
 capacity and a number of free slots, and the adapter `occupied` subtracts the
 second from the first.
 
-The first test checks (12). A transition takes a store of capacity five from
-three free slots to one, that is, from two occupied slots to four. We compute
+The first test checks (12) on a transition that takes a store of capacity
+five from three free slots to one, that is, from two occupied slots to four. We compute
 the increase in two ways: by projecting the transition to counts and then
 taking the difference, and by projecting each state inside the point measure
 and differencing afterwards. Both give $4 - 2 = 2$.

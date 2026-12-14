@@ -6,7 +6,7 @@ predictor is their product. Each measure is a function of the analysis the
 parser holds, and when that analysis is uncertain, the predictor's value
 depends on a matter that neither measure settles alone: do the two read the
 same analysis, or does each draw its own? In the first case the two values
-covary, since both reflect one underlying choice. In the second they are
+covary, since both reflect one underlying choice, while in the second they are
 independent.
 
 This module makes the distinction a property of how observations are

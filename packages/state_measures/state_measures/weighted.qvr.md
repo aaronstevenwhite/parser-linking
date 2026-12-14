@@ -9,7 +9,7 @@ state stays fixed. Second, a prefix rarely has one analysis. Most parsers
 entertain several, each with a weight, and a measure defined on one analysis
 must be aggregated over the alternatives before it can predict anything.
 
-This module addresses both. We define (i) a *parameterized observation*, which
+To address both, we define (i) a *parameterized observation*, which
 is an expression that takes its parameters as part of its input; (ii) a
 *sum-product expression*, which represents a set of weighted alternative
 analyses; (iii) the evaluation of such an expression in a
@@ -93,7 +93,7 @@ $$
 $$
 
 The code computes the right sides of (4) as a left
-[fold](https://en.wikipedia.org/wiki/Fold_(higher-order_function)) that starts
+[fold](https://en.wikipedia.org/wiki/Fold_%28higher-order_function%29) that starts
 from the identity element, so that an empty choice evaluates to $\bar{0}$ and
 an empty sequence to $\bar{1}$. By the
 [distributive](https://en.wikipedia.org/wiki/Distributive_property) laws in

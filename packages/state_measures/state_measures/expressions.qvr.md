@@ -77,7 +77,7 @@ Two derived forms complete the vocabulary. `identity` is the atom named
 `"identity"` whose function returns its argument, and `pair` is the
 combination named `"pair"` whose function forms a tuple. Their denotations are
 the identity function and the
-[pairing](https://en.wikipedia.org/wiki/Product_(category_theory)) of two
+[pairing](https://en.wikipedia.org/wiki/Product_%28category_theory%29) of two
 functions:
 
 $$
@@ -121,7 +121,7 @@ before the function that joins them. The length of the record is the number of
 functions that one evaluation calls.
 
 Two consequences of (4) bear on how the record should be read. First, the
-record counts occurrences. An expression that uses the same atom in two places
+record counts occurrences: an expression that uses the same atom in two places
 lists its name twice, and `run` evaluates it twice, since a term has no way to
 share a subterm's value. Second, the record is finer than the denotation.
 From (2) and (3), composing with the identity leaves the function unchanged,

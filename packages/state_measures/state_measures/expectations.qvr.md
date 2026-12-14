@@ -92,10 +92,10 @@ $$
 $$
 
 and so the two scores sum to the surprisal exactly when the posterior sums to
-one. The function checks neither condition. The caller is responsible for
-passing a normalized posterior and for computing the prior and the posterior
-from one joint distribution, with the same projection from analyses to
-outcomes in both.
+one. The function checks neither condition, and so the caller is responsible
+for passing a normalized posterior and for computing the prior and the
+posterior from one joint distribution, with the same projection from analyses
+to outcomes in both.
 
 Three conventions make (4) agree with (3).
 

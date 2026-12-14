@@ -28,7 +28,7 @@ The theory `Preference` has two sorts, $\mathrm{Analysis}$ and
 $\mathrm{Site}$, and three operations: a renaming $\rho$ of analyses
 (`relabel`), a renaming $\varepsilon$ of sites (`exchange`), and the choice
 $\pi$ of a site (`prefer`). Its first two equations say that each renaming is
-an [involution](https://en.wikipedia.org/wiki/Involution_(mathematics)), so
+an [involution](https://en.wikipedia.org/wiki/Involution_%28mathematics%29), so
 that exchanging two names twice restores them:
 
 $$
@@ -70,7 +70,7 @@ $$
 
 and so a measure that always answers with the same site violates (2) unless
 that site is fixed by $\varepsilon$. This is what gives a test of (2) its
-force. A measure cannot pass by being insensitive to its input.
+force, since a measure cannot pass by being insensitive to its input.
 
 ## Ranked agendas
 
