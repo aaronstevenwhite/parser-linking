@@ -34,12 +34,12 @@ $$
 so that $s_t$ is the left
 [fold](https://en.wikipedia.org/wiki/Fold_%28higher-order_function%29) of
 $\delta$ over the prefix $w_1 \cdots w_t$, starting from $s_0$. Nothing in (1)
-requires $\delta$ to be a single parser action. A state can hold a stack, a
+requires $\delta$ to be a single parser action: a state can hold a stack, a
 chart, a beam of weighted analyses, or the words received so far, and
 $\delta$ can perform as many internal steps as the parser takes between two
 inputs.
 
-An observation reads a transition. Following
+An observation reads a transition: following
 [`state_measures`](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/state_measures/state_measures.qvr.md),
 the pair of states on either side of an input is a *step view* at the prefix
 horizon, and a
