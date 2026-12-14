@@ -91,10 +91,10 @@ failure is returned. A duplicate is refused even when the repeated times
 agree, since a table with two rows for one token tends to indicate that rows
 from two runs or two tokenizations were concatenated.
 
-Equal shares are a substantive assumption. When
-one parser token corresponds to two recording tokens of unequal duration,
-one might instead divide the measure in proportion to duration, or place all
-of it at the first onset. While (2) is one choice among these, it is not
+Equal shares are a substantive assumption. When one parser token corresponds
+to two recording tokens of unequal duration, one might instead divide the
+measure in proportion to duration, or place all of it at the first onset.
+While (2) is one choice among these, it is not
 built into the allocation: `equally` only constructs anchors, and a caller
 who prefers another division can construct its own from $R_\lambda(i)$ and
 pass them to `place`, which enforces (3) for any shares. We have not
