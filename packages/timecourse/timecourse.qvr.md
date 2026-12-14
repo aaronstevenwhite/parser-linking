@@ -4,7 +4,7 @@ A parser measure becomes a predictor of a recording only once it has a time,
 and a time is meaningful only relative to a clock. The onset of a word may be
 known in milliseconds on the clock of the presentation software, while the
 signal to be predicted is stamped in seconds by the recording equipment, and
-the two clocks need not share an origin even within one trial. Moreover, two
+the two clocks need not share an origin even within one trial. Further, two
 entries with the same numerical time can make different claims: a word onset
 says where an impulse occurs, whereas a sample says what a signal's value is
 at that time.
@@ -232,14 +232,16 @@ For instance, the calibration from a presentation clock in milliseconds to a
 recording clock in seconds that started a quarter of a second earlier has
 $\alpha = 0.001$ and $\beta = 0.25$, and it sends 500 ms to 0.75 s.
 
-`convert` applies a calibration to a stream only when three conditions hold,
-which it checks in the following order.
+For a stream $x$ on the clock $c_x$, `convert` applies a calibration only
+when three conditions hold. It checks them in the order of (5) and returns
+the problem named beside the first that fails, which for (c) is the problem
+that `validate` reports.
 
 $$
 \begin{aligned}
-\text{(a)} \quad & \text{the source clock of } \varphi \text{ is the clock of the stream} && \text{else } \mathtt{WrongClock} \\
-\text{(b)} \quad & \rho(c) = \rho(c'), \quad \alpha \text{ and } \beta \text{ finite}, \quad \alpha > 0 && \text{else } \mathtt{InvalidClockMap} \\
-\text{(c)} \quad & \text{the stream is valid in the sense of (2)} && \text{else its problem}
+\text{(a)} \quad & c = c_x && \mathtt{WrongClock} \\
+\text{(b)} \quad & \rho(c) = \rho(c'), \quad |\alpha| < \infty, \quad |\beta| < \infty, \quad \alpha > 0 && \mathtt{InvalidClockMap} \\
+\text{(c)} \quad & x \text{ satisfies (2)}
 \end{aligned}
 \tag{5}
 $$
@@ -281,7 +283,7 @@ Converting through an intermediate clock thus agrees with converting once by
 the composite, up to floating-point rounding.
 
 A potential worry is that the check in (5a) compares names and not physical
-quantities. The unit of a clock is an uninterpreted string, and nothing
+quantities: the unit of a clock is an uninterpreted string, and nothing
 relates the scale $0.001$ to the units `ms` and `s`. While (5) thus cannot
 show that a calibration is correct, it does ensure that a calibration is
 applied only to the stream it was stated for, which is the error that a
