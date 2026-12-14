@@ -15,11 +15,6 @@ runs:
       env:
         UV_TORCH_BACKEND: ${{ runner.os == 'Linux' && 'cpu' || 'auto' }}
       run: |
-        pin=$(cat .github/quivers-runtime)
-        if [[ ! "$pin" =~ ^[0-9a-f]{40}$ ]]; then
-          echo "::error::Set .github/quivers-runtime to a reviewed Quivers commit."
-          exit 1
-        fi
-        uv pip install "quivers[layers] @ git+https://github.com/quivers-dev/quivers.git@$pin"
+        uv pip install 'quivers[layers]==0.89.0'
         uv pip check
         qvr --version

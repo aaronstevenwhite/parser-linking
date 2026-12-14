@@ -1,5 +1,5 @@
 [package]
 name = "state_measures"
 version = "0.1.0"
-quivers = ">=0.88.0"
+quivers = ">=0.89"
 modules = ["state_measures", "state_measures.expressions", "state_measures.attachment", "state_measures.effects", "state_measures.weighted", "state_measures.expectations"]
