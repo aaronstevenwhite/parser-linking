@@ -6,7 +6,7 @@ This module provides that evaluation. We define (i) the *lag kernel*, a function
 
 ## Lag kernels
 
-A lag kernel is a function $h : \mathbb{R} \to \mathbb{R}$ whose argument is the *lag* $\ell = t - \tau$ between an acquisition time $t$ and an event time $\tau$, both read on the same clock. It is the [impulse response](https://en.wikipedia.org/wiki/Impulse_response) of the linking hypothesis: the predicted series for a single event of unit amplitude at time zero. We call a kernel *causal* when $h(\ell) = 0$ for every $\ell \le 0$, so that an event contributes nothing to acquisitions at or before its own time. Both kernels defined here are causal. The encodings below do not enforce causality, since a caller may want a kernel that reaches backward in time, for instance to model anticipation.
+A lag kernel is a function $h : \mathbb{R} \to \mathbb{R}$ whose argument is the *lag* $\ell = t - \tau$ between an acquisition time $t$ and an event time $\tau$, both read on the same clock. It is the [impulse response](https://en.wikipedia.org/wiki/Impulse_response) of the linking hypothesis: the predicted series for a single event of unit amplitude at time zero. We call a kernel *causal* when $h(\ell) = 0$ for every $\ell \le 0$, so that an event contributes nothing to acquisitions at or before its own time. Both kernels defined here are causal, though the encodings below do not enforce causality, since a caller may want a kernel that reaches backward in time, for instance to model anticipation.
 
 ```qvr
 import response_models as R
@@ -51,11 +51,11 @@ $$h(\ell) = \frac{\ell^{5} e^{-\ell}}{5!} - \frac{1}{6} \cdot \frac{\ell^{15} e^
 
 The code evaluates each term in log space, as $\exp(5 \log \ell - \ell - \log 5!)$ and $\exp(15 \log \ell - \ell - \log 15!)$ with $5! = 120$ and $15! = 1307674368000$, so that the large powers and factorials never appear as intermediate values.
 
-We note three properties of (2). First, each gamma density integrates to one, so the kernel integrates to $1 - 1/6 = 5/6$. Second, it attains its maximum near $\ell = 5.0$ seconds, where $h(5) \approx 0.1754$. Third, the two terms cancel where $\ell^{10} = 6 \cdot 15! / 5!$, that is at $\ell \approx 12.07$ seconds. The kernel is positive before this lag and negative after it, with its minimum near 15.7 seconds. This negative lobe is the late undershoot.
+We note three properties of (2). First, each gamma density integrates to one, and so the kernel integrates to $1 - 1/6 = 5/6$. Second, it attains its maximum near $\ell = 5.0$ seconds, where $h(5) \approx 0.1754$. Third, the two terms cancel where $\ell^{10} = 6 \cdot 15! / 5!$, that is at $\ell \approx 12.07$ seconds. The kernel is positive before this lag and negative after it, with its minimum near 15.7 seconds, and this negative lobe is the late undershoot.
 
 These shapes, scales, and ratio are the default parameters of the canonical response in the SPM software ([`spm_hrf`](https://github.com/spm/spm/blob/main/spm_hrf.m)). The two functions differ in normalization: SPM samples the kernel on a grid and rescales the samples to sum to one, whereas `double_gamma` returns the value of (2) at any real lag without rescaling. An amplitude fit with one thus differs from an amplitude fit with the other by a constant factor that depends on the sampling grid.
 
-A potential worry about a fixed kernel is that the hemodynamic response varies across regions and participants. While a response with free shape would accommodate that variation, it would also add parameters to every comparison between parser measures. The encodings below take the kernel as an argument, so a study-specific response can replace (2) without any other change. What a fixed kernel cannot do is separate a misspecified response shape from a poor predictor.
+A potential worry about a fixed kernel is that the hemodynamic response varies across regions and participants. While a response with free shape would accommodate that variation, it would also add parameters to every comparison between parser measures. The encodings below take the kernel as an argument, and so a study-specific response can replace (2) without any other change. A fixed kernel nonetheless cannot separate a misspecified response shape from a poor predictor.
 
 ```qvr
 # Difference of gamma densities with shapes 6 and 16, unit scale, and an undershoot of 1/6.
@@ -76,7 +76,7 @@ A stream with point support is a finite list of events, each with a time $\tau_i
 
 $$\hat{y}(t_k) = \sum_{i} x_i \, h(t_k - \tau_i), \qquad k = 1, \ldots, n. \tag{3}$$
 
-This is the convolution of $h$ with the train of weighted impulses $\sum_i x_i \, \delta(\tau - \tau_i)$, sampled at the acquisition times. The sum ranges over every event in the stream, including events later than $t_k$. For a causal kernel those terms vanish. For any other kernel they contribute.
+This is the convolution of $h$ with the train of weighted impulses $\sum_i x_i \, \delta(\tau - \tau_i)$, sampled at the acquisition times. The sum ranges over every event in the stream, including events later than $t_k$: for a causal kernel those terms vanish, and for any other kernel they contribute.
 
 The encoding is linear in the values. A regression coefficient $\beta$ on the encoded series is thus equivalent to scaling every event, $\beta \, \hat{y}(t_k) = \sum_i \beta x_i \, h(t_k - \tau_i)$, and the encodings of two measures on the same events add. This linearity is what allows a model to encode each parser measure once and fit its coefficient afterward.
 
@@ -139,7 +139,7 @@ No quadrature is needed to compute (4). Let $H(\ell) = \int_{-\infty}^{\ell} h(u
 
 $$\hat{y}(t_k) = \sum_{i} x_i \left[ H(t_k - a_i) - H(t_k - b_i) \right]. \tag{5}$$
 
-`intervals` computes (5). Its last argument is thus the antiderivative $H$, not the kernel $h$. For instance, the unit box kernel on $[0, 1]$ has $H(\ell) = \min(1, \max(0, \ell))$, and the triangular kernel (1) has an antiderivative that rises from zero to $e / 2$.
+`intervals` computes (5), and so its last argument is the antiderivative $H$, not the kernel $h$. For instance, the unit box kernel on $[0, 1]$ has $H(\ell) = \min(1, \max(0, \ell))$, and the triangular kernel (1) has an antiderivative that rises from zero to $e / 2$.
 
 Two consequences of (5) are useful as checks. First, a span that has not begun by $t_k$ contributes nothing when the kernel is causal, since both lags are then nonpositive. Second, a span that covers the kernel's whole support as seen from $t_k$ (that is, $t_k - b_i \le 0$ for a causal kernel, with $t_k - a_i$ at or beyond the end of the support) contributes $x_i$ times the kernel's total integral.
 
