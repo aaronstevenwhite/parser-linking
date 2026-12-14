@@ -1,6 +1,6 @@
 # Likelihoods for behavioral and neural responses
 
-A linking hypothesis predicts a response, and a likelihood says how probable the observed response is given that prediction. The form of the likelihood depends on what was measured. A reading time is positive and right-skewed, and a trial may end before the reader does. A fixation is a choice among the positions available on that trial. A neural recording is a real-valued series whose residuals are correlated from one sample to the next and in which some samples are missing. Each of these calls for its own density, and comparing parser measures on held-out data requires that each density be computed exactly, on the scale on which the response was measured.
+A linking hypothesis predicts a response, and a likelihood says how probable the observed response is given that prediction. The form of the likelihood depends on what was measured: a reading time is positive and right-skewed, and a trial may end before the reader does; a fixation is a choice among the positions available on that trial; and a neural recording is a real-valued series whose residuals are correlated from one sample to the next and in which some samples are missing. Each of these calls for its own density, and comparing parser measures on held-out data requires that each density be computed exactly, on the scale on which the response was measured.
 
 This module provides those densities as log scores. We define (i) the [log-normal](https://en.wikipedia.org/wiki/Log-normal_distribution) score for an observed, [right-censored](https://en.wikipedia.org/wiki/Censoring_%28statistics%29), or missing duration; (ii) the [Bernoulli](https://en.wikipedia.org/wiki/Bernoulli_distribution) score for a binary outcome with a logit predictor; (iii) the Gaussian score for a series with independent or first-order [autoregressive](https://en.wikipedia.org/wiki/Autoregressive_model) residuals, with and without missing samples; (iv) the *mixture over analyses*, which combines the scores that several parses assign to one complete response; and (v) the score for a fixation as a choice among offered positions together with its duration. Throughout, $\phi$ and $\Phi$ are the standard normal density and distribution function, and
 
@@ -20,9 +20,9 @@ Second, `AtLeast(c)` is a duration known only to exceed $c$, for instance becaus
 
 $$\log P(Y \ge c \mid \mu, \sigma) = \log \Phi\left( \frac{\mu - \log c}{\sigma} \right). \tag{3}$$
 
-Third, `Missing` is a trial with no duration at all. Its score is zero, the log of a factor of one, so the trial drops out of a summed log-likelihood.
+Third, `Missing` is a trial with no duration at all. Its score is zero, the log of a factor of one, and so the trial drops out of a summed log-likelihood.
 
-The term $-\log y$ in (2) matters for model comparison. Without it the score is a density over log durations, and a log-normal model could not be compared with a model whose density is defined over durations in milliseconds. With it, every duration score in a comparison is a density on the measurement scale. A censored trial scored by (3) is a probability, not a density, so it carries no Jacobian.
+The term $-\log y$ in (2) matters for model comparison. Without it the score is a density over log durations, and a log-normal model could not be compared with a model whose density is defined over durations in milliseconds. With it, every duration score in a comparison is a density on the measurement scale. A censored trial scored by (3) is a probability, not a density, and so it carries no Jacobian.
 
 `lognormal` returns `InvalidParameters` unless $\mu$ is finite and $\sigma$ is positive and finite, and `InvalidObservation` unless the observed duration or the censoring threshold is positive and finite. `observed_lognormal` computes (2) for a vector of observed durations with a shared $\sigma$ and performs no checks: the caller passes strictly positive finite durations, finite centers, and a strictly positive finite scale.
 
@@ -141,7 +141,7 @@ $$\text{observed:} \quad \text{add } \log \mathcal{N}(r_t; m_t, V_t), \qquad m_{
 
 $$\text{missing:} \quad \text{add nothing}, \qquad m_{t+1} = \rho \, m_t, \qquad V_{t+1} = \sigma^2 + \rho^2 V_t. \tag{9}$$
 
-This recursion is the [Kalman filter](https://en.wikipedia.org/wiki/Kalman_filter) for a scalar state that is observed without noise when it is observed at all. After an observed residual $r$ and $k$ missing samples, it gives the next sample the predictive mean $\rho^{k+1} r$ and variance $\sigma^2 \sum_{i=0}^{k} \rho^{2i}$, so a long gap returns the process to its stationary distribution. With no missing rows, the sum of (8) is (6).
+This recursion is the [Kalman filter](https://en.wikipedia.org/wiki/Kalman_filter) for a scalar state that is observed without noise when it is observed at all. After an observed residual $r$ and $k$ missing samples, it gives the next sample the predictive mean $\rho^{k+1} r$ and variance $\sigma^2 \sum_{i=0}^{k} \rho^{2i}$, and so a long gap returns the process to its stationary distribution. With no missing rows, the sum of (8) is (6).
 
 `gaussian_ar1` takes the samples of a single run as a list of rows, each a predicted mean with an optional value, and returns the summed log-likelihood. Each run is scored by a separate call, since the recursion starts from the stationary distribution. The function returns `InvalidParameters` unless $\sigma$ is positive and finite, $\lvert \rho \rvert < 1$, and the stationary variance is finite, and `InvalidObservation` when an observed value or its mean is not finite. `gaussian_iid` is the case $\rho = 0$, in which (8) and (9) reduce to the independent score and a missing row is skipped.
 
@@ -196,7 +196,7 @@ A parser may leave a stimulus with several analyses, each with a probability and
 
 $$p(y) = \sum_{a} p(a) \, p(y \mid a). \tag{10}$$
 
-`mixture` computes (10) in log space. Each `Alternative` holds a log weight $\omega_a$ and a log-likelihood $\ell_a = \log p(y \mid a)$. The weights need not be normalized, so $p(a) = e^{\omega_a} / \sum_{a'} e^{\omega_{a'}}$ and
+`mixture` computes (10) in log space. Each `Alternative` holds a log weight $\omega_a$ and a log-likelihood $\ell_a = \log p(y \mid a)$. The weights need not be normalized, and so $p(a) = e^{\omega_a} / \sum_{a'} e^{\omega_{a'}}$ and
 
 $$\log p(y) = \log \sum_{a} e^{\omega_a + \ell_a} - \log \sum_{a} e^{\omega_a}. \tag{11}$$
 
@@ -212,7 +212,7 @@ One might instead mix at every sample and multiply the results:
 
 $$\tilde{p}(y) = \prod_{t=1}^{T} \sum_{a} p(a) \, p(y_t \mid a) = \sum_{a_1, \ldots, a_T} \prod_{t=1}^{T} p(a_t) \, p(y_t \mid a_t). \tag{13}$$
 
-The expansion on the right of (13) shows what this *per-sample mixture* assumes: a separate analysis $a_t$ is drawn independently for every sample, so the comprehender may hold one parse at one sample and another at the next. Under (12), a single analysis accounts for every sample of the response. The two are different models, and neither bounds the other. For two equally probable analyses and two samples, per-sample likelihoods of $(0.9, 0.1)$ under the first analysis and $(0.1, 0.9)$ under the second give $p(y) = 0.09$ and $\tilde{p}(y) = 0.25$, whereas likelihoods of $(0.9, 0.9)$ and $(0.1, 0.1)$ give $p(y) = 0.41$ and $\tilde{p}(y) = 0.25$. The per-sample mixture discards exactly the information that distinguishes these cases, namely which samples a single analysis explains together.
+The expansion on the right of (13) shows what this *per-sample mixture* assumes: a separate analysis $a_t$ is drawn independently for every sample, and so the comprehender may hold one parse at one sample and another at the next. Under (12), a single analysis accounts for every sample of the response. The two are different models, and neither bounds the other. For two equally probable analyses and two samples, per-sample likelihoods of $(0.9, 0.1)$ under the first analysis and $(0.1, 0.9)$ under the second give $p(y) = 0.09$ and $\tilde{p}(y) = 0.25$, whereas likelihoods of $(0.9, 0.9)$ and $(0.1, 0.1)$ give $p(y) = 0.41$ and $\tilde{p}(y) = 0.25$. The per-sample mixture discards exactly the information that distinguishes these cases, namely which samples a single analysis explains together.
 
 A potential worry is that (12) attributes one analysis to an entire response when a comprehender might reanalyze partway through. While that is a real limit of a fixed set of alternatives, it is a limit on what counts as an alternative and not on the mixture: an alternative can be any coherent trajectory, including one that switches analyses at a particular word, so long as its log-likelihood is that of the complete response. What (11) cannot express is uncertainty that is resolved independently at each sample, which is the model (13).
 
