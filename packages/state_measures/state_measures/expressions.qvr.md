@@ -17,11 +17,11 @@ recursion on the same term, the record describes the function by construction.
 
 ## Typed expressions
 
-An expression from $A$ to $B$ is built by three constructors. An *atom* pairs
-a name $n$ with a pure function. A *composite* joins two expressions through
-an intermediate type $M$. A *combination* applies two expressions to the same
-input and passes their values to a named function $j$. The typing rules are as
-follows, where $n$ ranges over strings.
+An expression from $A$ to $B$ is built by three constructors: an *atom* pairs
+a name $n$ with a pure function; a *composite* joins two expressions through
+an intermediate type $M$; and a *combination* applies two expressions to the
+same input and passes their values to a named function $j$. The typing rules
+are as follows, where $n$ ranges over strings.
 
 $$
 \begin{gathered}
@@ -40,7 +40,7 @@ conclusion. In the code they are parameters of the constructors `Compose` and
 ([indexed case
 analysis](https://quivers.dev/reference/qvr/types-and-indexed-families/)), so
 that the two halves of a composite can be evaluated at the type on which they
-agree. Neither $A$ nor $B$ need be numeric. An expression may return a list, a
+agree. Neither $A$ nor $B$ need be numeric: an expression may return a list, a
 Boolean, or a pair of the two, as the test below does.
 
 ```qvr
