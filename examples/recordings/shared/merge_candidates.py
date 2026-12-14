@@ -36,7 +36,8 @@ def merge(output, shards, observed, candidates, *, grouped_parser):
                 entries = prefix_shard(observed, len(shards), index)
                 with path.open(encoding="utf-8") as shard:
                     if grouped_parser:
-                        current = json.loads(next(shard, "null"))
+                        header_line = next(shard, "null")
+                        current = json.loads(header_line)
                         if index == 0:
                             if (
                                 not isinstance(current, dict)
@@ -45,7 +46,7 @@ def merge(output, shards, observed, candidates, *, grouped_parser):
                                 raise ValueError(f"{path}: invalid parser support.")
                             header = current
                             groups = set(header["candidate_groups"].values())
-                            stream.write(json.dumps(header, ensure_ascii=False) + "\n")
+                            stream.write(header_line.rstrip("\n") + "\n")
                         elif current != header:
                             raise ValueError(f"{path}: parser headers disagree.")
                     for row, prefix in zip(shard, entries, strict=True):

@@ -132,8 +132,8 @@ export meg_prediction
 
 ## Sensor noise in continuous recordings
 
-The follow-up fit preserves the source-to-sensor map and gives each sensor
-an autoregressive residual. The residual at sample `t` is the observed value
+The Gaussian AR(1) comparison preserves the source-to-sensor map and gives
+each sensor an autoregressive residual. The residual at sample `t` is the observed value
 minus the predicted mean. Each innovation subtracts `rho` times the preceding
 residual. At each segment's first sample, the likelihood uses the stationary
 residual distribution, whose variance is the innovation variance divided by
@@ -149,10 +149,12 @@ Such changes can also arise when the fitted mean misses a stimulus-locked
 response.
 
 The companion fitter can evaluate candidate weights from the cross-products
-of the transformed designs and responses. This program evaluates the same
-model one sample at a time. `predecessor` indexes the preceding sample
+of the transformed designs and responses. The QVR program evaluates the
+Gaussian AR(1) likelihood one sample at a time. `predecessor` indexes the preceding sample
 inside the array, and `first` identifies the samples at which to restart the
-residual process.
+residual process. The GPT-2 and OLMo 2 factorial fits use Student AR(2) with
+segment-level innovation scales, as implemented in the [observation fitter](observation_fit.py).
+[Factorial analysis](FACTORIAL.md#matched-fits-on-the-full-eeg-and-meg-assemblies)
 
 ```qvr
 program sensor_ar1[n : Nat](

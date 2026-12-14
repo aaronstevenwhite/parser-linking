@@ -15,6 +15,7 @@ from examples.recordings.neural.factorial_predictors import (
 from examples.recordings.shared.candidate_projections import PROJECTIONS, compact_groups
 from examples.recordings.shared.decompose_expectations import score_contexts
 from examples.recordings.shared.expectation_scores import score_expectations
+from examples.recordings.shared.merge_candidates import merge
 from examples.recordings.shared.parser_features import file_hash
 
 
@@ -86,6 +87,27 @@ class ExpectationScoresTest(unittest.TestCase):
                 self.assertAlmostEqual(indexed[key].formal, score.formal)
                 self.assertAlmostEqual(indexed[key].lexical, score.lexical)
                 self.assertAlmostEqual(indexed[key].unparsed_mass, score.unparsed_mass)
+
+    def test_merge_retains_the_compact_forecast_header(self):
+        header = (
+            '{"candidate_groups":{"elm":"trees"},'
+            '"representation":"indexed-distributions"}\n'
+        )
+        observations = {(): {"elm"}, ("the",): {"elm"}}
+        compact = compact_groups(
+            {"trees": {name: {"noun": 1.0} for name in PROJECTIONS}}
+        )
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            shards = [root / f"shard-{i}.jsonl" for i in range(2)]
+            rows = [json.dumps({"prefix": prefix, **compact}) + "\n" for prefix in observations]
+            for shard, row in zip(shards, rows, strict=True):
+                shard.write_text(header + row, encoding="utf-8")
+            output = root / "forecast.jsonl"
+            self.assertEqual(
+                merge(output, shards, observations, ["elm"], grouped_parser=True), 2
+            )
+            self.assertEqual(output.read_bytes(), (header + "".join(rows)).encode())
 
     def test_rejects_missing_support_malformed_distributions_and_impossible_words(self):
         with self.assertRaisesRegex(ValueError, "supports differ"):

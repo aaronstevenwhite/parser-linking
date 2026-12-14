@@ -1,6 +1,6 @@
 # Fitting parser predictors to public recordings
 
-A self-paced reading duration refers to a word. A sampled signal can reflect activity following several words. We link the behavioral data by word identifier and evaluate the neural predictors on the acquisition clock. The [behavioral benchmark](behavioral/README.md) pools responses across readers and texts. The [neural benchmark](neural/README.md) explains the source models, the recording pools, and the held-out comparisons.
+A self-paced reading duration refers to a word. A sampled signal can reflect activity following several words. We link the behavioral data by word identifier and evaluate the neural predictors on the acquisition clock. The [behavioral benchmark](behavioral/README.md) pools responses across readers and texts. The [neural benchmark](neural/README.md) explains the source models, the recording pools, and the held-out comparisons. The [replication guide](REPRODUCE.md) gives the commands for preparing the full pools and replaying the historical benchmarks and the GPT-2 and OLMo 2 factorial fits.
 
 The table lists the collections available to those analyses. The neural guide reports which recordings enter each actual fit.
 

@@ -27,7 +27,9 @@ The benchmark reports use the SmolLM2 encoder at revision `f8027fd0eaeea54caa13c
 | Causal checkpoint after update 6,000 | `939f3f709182ecafd1b082ea7a6eab6947523f1cea5963a33a40a8b7c22a484e` |
 | Fitted lexicon | `33fed0a6bdbfb811d5b99e59a6fb5f1159f70a60f54800ba76c3a95d575561cf` |
 
-The adapter needs an installed `trf_tenure`, a causal checkpoint from `trf-tenure train`, and the matching `lexicon.json`. The optional `--rich` export uses FeatureMG's attachment and dependency readouts. It requires a version of `parse_aligned_words` that accepts `attachment_readouts` and `dependency_readouts`. Train and export these files in the parser's own environment. Keep the fitted coefficients and recording artifacts in a separate environment if the parser and response model use different Quivers versions.
+The adapter reads a causal checkpoint from `trf-tenure train` and the lexicon from the same training run. Generation of the ordinary predictors used Quivers 0.79.2 at `e0b843452c27386a799ac138d04be50c918d931a`. The richer readouts used Quivers 0.79.4 at `27bf1ac14e896c21da752dcfaa2baa315ce3b401` and the FeatureMG source archive with SHA-256 `6f738fd8fcf262b39db09c97633580904e1725d2942c85e39922d2588a3d3f32`. That archive's `parse_aligned_words` accepts `state_summaries` and `dependency_readouts` for `--rich` and `scan_alternatives` for the factorial observer.
+
+The checkpoint, fitted lexicon, and FeatureMG source archive require separate access. Some of the original training corpora are distributed under third-party licenses. The predictor archives described in the [replication guide](REPRODUCE.md) allow a refit from the frozen features if the original training inputs are unavailable. Use a separate environment for predictor generation so that the response fits can use the workspace runtime.
 
 ```sh
 python -m examples.recordings.shared.parser_features "$RECORDING" \
