@@ -4,7 +4,7 @@ A derivation tree says which lexical items a proof combines, but not how long a 
 
 This module makes those measures available as a [state measure](../../../packages/state_measures/state_measures.qvr.md). It provides (i) `memory`, an observation of a completed proof that returns the six measures or reports that they are undefined; (ii) `value` and `change`, which select one measure as a real number on one proof or as a difference between two; and (iii) a worked comparison of two proofs of *sees Jo* that differ in tenure, with a check that the leaf tenures agree with those of an independent parser.
 
-The measures are defined on a completed proof, and so every view in this module carries the replay horizon. The step at which a parser discharges a node is fixed only once the entire derivation is, and thus the quantities below describe what a parser following the given derivation would have held, not what an incremental parser holds at a prefix, where several derivations remain open.
+The measures are defined on a completed proof, and so every view in this module carries the replay horizon. The step at which a parser discharges a node is fixed only once the entire derivation is. The quantities below thus describe what a parser following the given derivation would have held, and not what an incremental parser holds at a prefix, where several derivations remain open.
 
 ## Tenure and movement dependencies
 
