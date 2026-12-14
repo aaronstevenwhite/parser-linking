@@ -1,13 +1,79 @@
 # Observations of successive prefixes
 
-The adapter provides an initial state and a step that consumes one input
-occurrence. At each occurrence, `scan` applies the observation to the states
-immediately before and after that step. Its report includes the occurrence
-identifier and the number of inputs consumed by the time the value becomes
-available.
+A linking hypothesis that relates a parser to a reading time or a sampled
+signal assigns each word a quantity computed from the parser's state
+([Hale, 2001](https://doi.org/10.3115/1073336.1073357)). To use that quantity
+as a predictor, we need to know two things beyond its value: which occurrence
+in the input triggered the computation, and how much of the input the parser
+had consumed when the value could first be computed. Without the second, a
+quantity that depends on later words could be attributed to an earlier one,
+and a model of the response at the earlier word would then be conditioned on
+input that the comprehender had not yet received.
 
-An observation that emits several events at one occurrence can return a list.
-The report then carries the list as its value.
+This module records both. We treat an incremental parser as a
+[transition system](https://en.wikipedia.org/wiki/Transition_system) that
+consumes one input at a time
+([Nivre, 2008](https://doi.org/10.1162/coli.07-056-R1-07-027)), and we define a
+*prefix report* as an observation of one transition together with the
+occurrence that triggered it and the length of the prefix consumed. We then
+state the property that makes the length meaningful (a report at a prefix
+depends only on that prefix) and say what the property does and does not rule
+out.
+
+## Parsing as a fold
+
+Let $S$ be the type of parser states and $I$ the type of inputs. An adapter
+for a parser supplies an initial state $s_0 \in S$ and a transition function
+$\delta : S \times I \to S$. For an input $w_1 \cdots w_n$, the states that the
+parser passes through are
+
+$$
+s_t = \delta(s_{t-1}, w_t), \qquad t = 1, \ldots, n, \tag{1}
+$$
+
+so that $s_t$ is the left
+[fold](https://en.wikipedia.org/wiki/Fold_%28higher-order_function%29) of
+$\delta$ over the prefix $w_1 \cdots w_t$, starting from $s_0$. Nothing in (1)
+requires $\delta$ to be a single parser action. A state can hold a stack, a
+chart, a beam of weighted analyses, or the words received so far, and
+$\delta$ can perform as many internal steps as the parser takes between two
+inputs.
+
+An observation reads a transition. Following
+[`state_measures`](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/state_measures/state_measures.qvr.md),
+the pair of states on either side of an input is a *step view* at the prefix
+horizon, and a
+[parameterized](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/state_measures/state_measures/weighted.qvr.md)
+observation is a function $f : P \times (S \times S) \to A$ from parameters
+and a step view to a value. An observation of a single state is the special
+case in which $f$ ignores the first state of the pair.
+
+## Reports
+
+Each input carries an occurrence identifier $o_t$, which names the position
+in the stimulus that $w_t$ occupies and stays attached to every value
+computed there. For parameters $\theta \in P$, the report at $t$ is the triple
+
+$$
+r_t = \bigl(o_t,\ t,\ f(\theta, (s_{t-1}, s_t))\bigr), \tag{2}
+$$
+
+whose second component is the *availability* of the report: the number of
+inputs consumed when its value is computed. Availability is counted from one,
+and so the report for the first input has availability one.
+
+A report is indexed by the horizon at which its value was obtained.
+`PrefixReport` wraps a payload computed from a prefix, as in (2), and
+`ReplayReport` wraps a payload computed from a completed analysis, such as a
+[proof shape](../parser_observers.qvr.md). Since the horizon is a
+[type index](https://quivers.dev/reference/qvr/types-and-indexed-families/),
+a function that accepts only prefix reports cannot be given a replayed one.
+`report_payload` forgets the index for code that treats the two alike.
+
+`Candidate` is a record for one of several weighted alternatives, with an
+identifier, the logarithm of a weight, and a value. An observation that
+reports on several analyses or several events at one occurrence returns a
+list as its value, and the report carries the list.
 
 ```qvr
 import std.data as D
@@ -30,7 +96,26 @@ export define report_payload[A : Type, h : M.Horizon](report : Report[A](h)) : P
             return payload
 
 export family Candidate[A : Type] : Type = {id : String, log_weight : Real, value : A}
+```
 
+## Scanning an input
+
+`scan` computes the sequence $r_1, \ldots, r_n$ of (2) in one pass. Its
+helper `run` carries the previous state and the current availability,
+applies $\delta$ to obtain the next state, evaluates the observation on the
+pair, and continues with the rest of the input:
+
+$$
+\mathrm{run}(s, t, \varepsilon) = \varepsilon, \qquad
+\mathrm{run}(s, t, w \cdot v) = \bigl(o,\ t,\ f(\theta, (s, \delta(s, w)))\bigr) \cdot \mathrm{run}(\delta(s, w), t + 1, v), \tag{3}
+$$
+
+where $o$ is the occurrence of $w$, $\varepsilon$ is the empty sequence, and
+$\mathrm{scan}(w_1 \cdots w_n) = \mathrm{run}(s_0, 1, w_1 \cdots w_n)$. An
+empty input thus yields no reports, and an input of length $n$ yields exactly
+$n$.
+
+```qvr
 # Step receives one newly available input. The adapter owns the initial state.
 export define scan[S : Type, I : Type, P : Type, A : Type](
     initial : S, step : S * I -> S !{},
@@ -55,12 +140,59 @@ define run[S : Type, I : Type, P : Type, A : Type](
             return D.Cons(PrefixReport({occurrence = input.occurrence, available = cut, value = value}), remaining)
 ```
 
+## Causality
+
+The availability index is useful only if a report cannot depend on input
+beyond it. We refer to this property as *causality*, by analogy with a
+[causal system](https://en.wikipedia.org/wiki/Causal_system), whose output at
+a time depends only on its input up to that time. Fix $s_0$, $\delta$, $f$,
+and $\theta$, and let $r_t$ and $r'_t$ be the reports of (2) for two inputs
+$w$ and $w'$ with occurrences $o$ and $o'$. Then for every
+$t \le \min(|w|, |w'|)$,
+
+$$
+w_i = w'_i \text{ and } o_i = o'_i \text{ for all } i \le t \quad \Longrightarrow \quad r_i = r'_i \text{ for all } i \le t. \tag{4}
+$$
+
+Equivalently, the reports for a prefix of an input are a prefix of the
+reports for the input.
+
+The argument is an induction on $t$ using (1). The state $s_0$ does not depend
+on the input, and if $s_{t-1}$ is a function of $w_1 \cdots w_{t-1}$, then
+$s_t = \delta(s_{t-1}, w_t)$ is a function of $w_1 \cdots w_t$. The value in
+(2) is a function of $\theta$, $s_{t-1}$, and $s_t$, and the other two
+components are $o_t$ and $t$. This argument needs $\delta$ and $f$ to be
+functions in the mathematical sense, which their types guarantee: the step
+and every function inside the observation have the empty
+[effect row](https://quivers.dev/reference/qvr/effects-and-handlers/) `!{}`,
+and so neither can read state that `scan` does not pass to it.
+
+A potential worry is that an adapter could satisfy (4) while still consulting
+the full sentence. An adapter might place the complete input in the initial
+state, or it might attach to each $w_t$ a value computed from later words,
+such as a tag assigned by a model that reads the sentence in both directions.
+While `scan` cannot detect either case, (4) is stated relative to $s_0$ and
+to the inputs themselves, and so it localizes the question: a report at $t$
+is free of later input just in case $s_0$ and $w_1 \cdots w_t$ are. The
+property thus cannot certify an adapter, though it does reduce the audit of
+an adapter to an audit of what it passes to `scan`.
+
+Note that availability is an upper bound on the input that a report depends
+on and not the least such bound. A report whose observation ignores its
+view, for instance, has availability $t$ under (2) though its value is
+determined before any input arrives.
+
 ## Tests
 
-The test uses an accumulator as the parser state and asks for twice the change
-at each transition. The first input is 3 in both runs. After consuming it, the
-first report has occurrence identifier `first`, availability 1, and value 6.
-Changing the second input from 4 to −9 leaves that first value the same.
+The tests use an accumulator as the parser state, with $s_0 = 0$ and
+$\delta(s, w) = s + w$, and the observation
+$f(\theta, (s, s')) = \theta\,(s' - s)$ with $\theta = 2$, so that the value
+of each report is twice its input.
+
+The first test checks an instance of (4) at $t = 1$. Both runs begin with the
+input 3 at the occurrence `first`, and they differ in the second input, which
+is 4 in one run and −9 in the other. The first report has occurrence `first`,
+availability 1, and value 6 in both.
 
 ```qvr
 define scaled_change(scale : Int, view : M.View[Int, M.Prefix](M.Step)) : Int !{} =
@@ -92,3 +224,35 @@ define first_is_stable() : Bool !{} =
 test "a prefix report does not depend on an unseen suffix" =
     expect first_is_stable()
 ```
+
+The second test checks (3). The run over the inputs 3 and 4 yields exactly two
+reports, the second with occurrence `next`, availability 2, and value 8, and
+the run over the empty input yields none.
+
+```qvr
+define counts_inputs() : Bool !{} =
+    let measure : W.Parameterized[Int, M.View[Int, M.Prefix](M.Step), Int] = E.Atom("change", scaled_change)
+    let inputs = D.Cons({occurrence = "first", value = 3}, D.Cons({occurrence = "next", value = 4}, D.Nil))
+    let none : D.List[Input[Int]] = D.Nil
+    let reports <- scan[Int, Int, Int, Int](0, D.add_int, measure, 2, inputs)
+    let silent <- scan[Int, Int, Int, Int](0, D.add_int, measure, 2, none)
+    case (reports, silent)
+        (D.Cons(PrefixReport(first), D.Cons(PrefixReport(second), D.Nil)), D.Nil) =>
+            return first.available == 1 && second.occurrence == "next" && second.available == 2 && second.value == 8
+        _ =>
+            return false
+
+test "availability counts the inputs consumed" =
+    expect counts_inputs()
+```
+
+The [prefix recognition example](https://github.com/aaronstevenwhite/parser-linking/blob/main/examples/proof_ports/proof_ports/mg.qvr.md)
+applies `scan` to a Minimalist Grammar recognizer, and
+[`timecourse`](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/timecourse/timecourse.qvr.md)
+carries the occurrence and availability of each report onto a recording
+clock.
+
+## References
+
+- Hale, J. (2001). A probabilistic Earley parser as a psycholinguistic model. *Second Meeting of the North American Chapter of the Association for Computational Linguistics*, 1–8. [doi:10.3115/1073336.1073357](https://doi.org/10.3115/1073336.1073357)
+- Nivre, J. (2008). Algorithms for deterministic incremental dependency parsing. *Computational Linguistics*, 34(4), 513–553. [doi:10.1162/coli.07-056-R1-07-027](https://doi.org/10.1162/coli.07-056-R1-07-027)
