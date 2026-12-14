@@ -33,6 +33,7 @@ ESTIMATION = (
     "--panel",
     "both",
     "--smooth-lags",
+    "--release-design",
     "--observation",
     OBSERVATION,
 )

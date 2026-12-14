@@ -402,15 +402,23 @@ def compare(
     listener_effects=False,
     tune_parser_gain=False,
     variance_only=False,
+    release_design=False,
 ):
+    if release_design and variance_only:
+        raise ValueError("Innovation-scale comparisons need the sampled design.")
     groups = {part: [run for run in runs if run.partition == part] for part in GROUPS}
     learning, validation = groups["train"], groups["development"]
     basis = source_basis(runs, rank)
     if frozen is None:
+        if release_design:
+            for run in groups["assessment"]:
+                run.design = None
         fitting, evaluation = learning, validation
         before = Observation.estimate(learning, kind)
         final_scale = standardization(learning)
-        final = before.moments(learning + validation, basis, *final_scale)
+        final = before.moments(
+            learning + validation, basis, *final_scale, release_design=release_design
+        )
         development_learning = [final[run.identity] for run in learning]
         development_evaluation = [final[run.identity] for run in validation]
         after = before
@@ -419,7 +427,9 @@ def compare(
         fitting, evaluation = learning + validation, groups["assessment"]
         after = Observation.estimate(fitting, kind)
         final_scale = standardization(fitting)
-        final = after.moments(fitting + evaluation, basis, *final_scale)
+        final = after.moments(
+            fitting + evaluation, basis, *final_scale, release_design=release_design
+        )
         development_rho = frozen["development_rho"]
     final_learning = [final[run.identity] for run in fitting]
     final_evaluation = [final[run.identity] for run in evaluation]
@@ -652,6 +662,10 @@ def main():
     parser.add_argument("--listener-effects", action="store_true")
     parser.add_argument("--tune-parser-gain", action="store_true")
     parser.add_argument("--variance-only", action="store_true")
+    parser.add_argument(
+        "--release-design", action="store_true",
+        help="Discard sampled designs after their sufficient statistics are computed.",
+    )
     parser.add_argument("--penalties", nargs="+", type=float, default=PENALTIES)
     parser.add_argument("--assessment", action="store_true")
     parser.add_argument("--development-report", type=Path)
@@ -692,6 +706,8 @@ def main():
         )
     if args.rank <= 0:
         parser.error("--rank must be positive")
+    if args.release_design and (len(args.observation) != 1 or args.variance_only):
+        parser.error("--release-design requires one mean-response observation model.")
     if args.measure == ["all"]:
         args.measure = [cell.id for cell in MEASURE_CELLS]
     if len(set(args.measure)) != len(args.measure):
@@ -818,6 +834,7 @@ def main():
             listener_effects=args.listener_effects,
             tune_parser_gain=args.tune_parser_gain,
             variance_only=args.variance_only,
+            release_design=args.release_design,
         )
         save_report(report, args.output)
         print(

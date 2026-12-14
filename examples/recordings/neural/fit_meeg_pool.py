@@ -41,7 +41,7 @@ RELEASE_SEGMENTS = {"eeg": 39, "meg": 3381}
 class Run:
     identity: str
     partition: str
-    design: np.ndarray
+    design: np.ndarray | None
     response: np.ndarray
     field: np.ndarray
     reference: np.ndarray

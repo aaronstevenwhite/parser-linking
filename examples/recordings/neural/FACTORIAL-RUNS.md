@@ -139,6 +139,15 @@ same specification on the fixed assessment partition.
 
 ## Factorial contrasts
 
+Check native measure ranges and availability by acquisition split before
+interpreting the fitted effects.
+
+```sh
+python -m examples.recordings.neural.audit_factorial \
+  --eeg "$recordings"/eeg-* --meg "$recordings"/meg-* --pool "$pool" \
+  --measures-root "$measures" --output "$variability"
+```
+
 Save one comparison report for each modality, checkpoint, and parser projection.
 Include the archived `lexical` arm once per anchor and modality, in the category
 report, together with `matched-word` and `conditioned`. Reuse the matched-word

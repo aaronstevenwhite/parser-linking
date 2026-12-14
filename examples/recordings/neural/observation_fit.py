@@ -116,7 +116,7 @@ class Observation:
         )
         self.precision = np.ones(len(scale))
 
-    def moments(self, runs, basis, mean, scale):
+    def moments(self, runs, basis, mean, scale, *, release_design=False):
         projected = {}
         output = {}
         for run in runs:
@@ -140,6 +140,8 @@ class Observation:
                 projected[key],
                 len(design),
             )
+            if release_design:
+                run.design = None
         return output
 
     def score(self, model, rows, columns):
