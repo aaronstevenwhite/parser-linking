@@ -1,11 +1,40 @@
 # Observing checked proofs from three grammars
 
-A Minimalist Grammar (MG) derivation, a Combinatory Categorial Grammar (CCG)
-derivation, and a type-logical grammar (TLG) proof have different criteria for
-well-formedness. Each adapter uses the originating formalism's checker and
-returns a replay view of the ordered tree on success. This gives
-`parser_observers.shape` a uniform input while retaining the formalism's type
-for the labels.
+A measure defined on derivations, such as how many premises an inference has or how deeply a constituent is embedded, should be comparable across the formalisms that supply the derivations. But a derivation in a [Minimalist Grammar](https://en.wikipedia.org/wiki/Minimalist_grammar) (MG; [Stabler, 1997](https://doi.org/10.1007/BFb0052152)), a derivation in Combinatory Categorial Grammar (CCG; [Steedman, 2000](https://doi.org/10.7551/mitpress/6591.001.0001)), and a proof in a type-logical grammar (TLG; [Moortgat, 1997](https://doi.org/10.1016/B978-044481714-3/50005-9)) are values of three different types, and each is well formed by a different criterion: an MG derivation must converge at the start category under the feature calculus, a CCG derivation must use licensed combinators on its lexical signs, and a TLG proof must instantiate the rules of its sequent calculus. A measure written against one of these types says nothing about the other two.
+
+This module provides one *adapter* for each formalism. An adapter passes a proof to the checker of the official package for that formalism ([`mg`](https://github.com/quivers-dev/mg), [`ccg`](https://github.com/quivers-dev/ccg), or [`tlg`](https://github.com/quivers-dev/tlg)) and, when the checker accepts, returns the proof as an ordered tree under the replay horizon of [`state_measures`](../../packages/state_measures/state_measures.qvr.md). The tree type is the one all three packages share, [`grammar.derivation`](https://github.com/quivers-dev/grammar/blob/main/grammar/derivation.qvr.md), with labels of the originating formalism. We refer to a measure that reads only this tree as a *shared readout*, and the module tests one, [`parser_observers.shape`](../../packages/parser_observers/parser_observers.qvr.md), on a binary step of each grammar.
+
+## The shared readout
+
+Let $\mathsf{T}(L)$ be the set of finite ordered trees whose leaves and internal nodes carry labels in $L$, the type `Tree[L]` of `grammar.derivation`. Each formalism $F \in \lbrace \mathrm{MG}, \mathrm{CCG}, \mathrm{TLG} \rbrace$ has a type of proofs $P_F$, a label type $L_F$, and a checker, which we write as a partial function
+
+$$
+\mathrm{check}_F : \Theta_F \times P_F \rightharpoonup \mathsf{T}(L_F), \tag{1}
+$$
+
+where $\Theta_F$ collects what the checker needs besides the proof and $\mathrm{check}_F(\theta, p)$ is defined just in case $p$ is well formed under $\theta$. The three checkers are as follows.
+
+| Formalism | Checker | $\Theta_F$ | Labels $L_F$ | Failure |
+|---|---|---|---|---|
+| MG | [`realize`](https://github.com/quivers-dev/mg/blob/main/mg/derivations.qvr.md), then `project` | rules, lexicon, start category | `ProofStep`: a lexical entry, a Merge step, or a Move step | `D.None` |
+| CCG | [`inspect`](https://github.com/quivers-dev/ccg/blob/main/ccg/proof.qvr.md) | spine, normal-form policy, crossing permissions, lexical signs | `Judgment`: a derivation history and the sign derived | `D.Err` with a `Problem` |
+| TLG | [`inspect`](https://github.com/quivers-dev/tlg/blob/main/tlg/proof.qvr.md) | calculus, root sequent | `ProofNode`: a sequent and the inference that justifies it | `D.Err` with an `Issue` |
+
+An adapter composes the checker with the embedding of a tree as a point view under the replay horizon,
+
+$$
+\mathrm{view}_F(\theta, p) = \mathrm{At}\bigl(\mathrm{AtReplay}(\mathrm{check}_F(\theta, p))\bigr), \tag{2}
+$$
+
+and is undefined wherever the checker is. The replay horizon records that the tree is a completed analysis of the entire input, as opposed to the state of a parser at a prefix. Since no constructor converts a replay view to a prefix view, a measure applied to (2) cannot be reported as though it had been available word by word.
+
+A shared readout is then any function on $\mathsf{T}(L)$ that is defined for every $L$. The readout `shape` erases the labels and the input locations of a tree and keeps its branching:
+
+$$
+\varepsilon(\mathrm{Tip}(l, x)) = \mathrm{Leaf}, \qquad \varepsilon(\mathrm{Branch}(l, t_1, \ldots, t_n)) = \mathrm{Inference}(\varepsilon(t_1), \ldots, \varepsilon(t_n)). \tag{3}
+$$
+
+It is a fold of the tree (a [catamorphism](https://ncatlab.org/nlab/show/catamorphism)), and it does not inspect a label. Thus for any relabeling $f : L \to L'$ applied at every node, $\varepsilon(\mathsf{T}(f)(t)) = \varepsilon(t)$, and two proofs from different formalisms have the same shape just in case their trees agree up to labels and locations. Any numerical measure $m$ on shapes yields the measure $m \circ \varepsilon \circ \mathrm{check}_F$ on the proofs of each formalism, and the three measures are comparable by construction.
 
 ```qvr
 import std.data as D
@@ -57,13 +86,17 @@ export define type_logical_view(
             return D.Err(issue)
 ```
 
+The adapters differ in their result types because the checkers do. The MG interpreter reports only whether a derivation converges, and so `minimalist_view` returns an option. The CCG and TLG checkers report why a proof fails, and `combinatory_view` and `type_logical_view` pass that reason on.
+
 ## Tests
 
-The fixtures use MG selection in *sees Jo*, CCG application of an expression
-of category `A/B` to one of category `B`, and TLG division left with two
-identity premises. For each accepted proof, we expect the shape to have one
-inference node with two leaf children. The three assertions require the
-formalism's checker to accept each proof before comparing its shape.
+The fixtures are one binary step in each grammar. In the MG, the verb *sees* selects a `d` and has category `v`, *Jo* has category `d`, and Merge combines them. In CCG, forward application combines an expression of category $A/B$ with one of category $B$. In the nonassociative Lambek calculus `NL`, the left rule for division takes two identity premises:
+
+$$
+\frac{B \vdash B \qquad A \vdash A}{A/B \circ B \vdash A}. \tag{4}
+$$
+
+By (3), each accepted proof should have the shape $\mathrm{Inference}(\mathrm{Leaf}, \mathrm{Leaf})$. Each of the first three tests requires the formalism's checker to accept the proof before it compares the shape, so a test fails if the adapter returns a view for a proof that the checker rejects or no view for one that it accepts. The last test exchanges the two leaves of the MG proof, which asks *Jo* to select *sees*. That proof does not converge, and the adapter returns no view.
 
 ```qvr
 define binary_proof[A : Type](proof : P.ReplayView[A]) : Bool !{} =
@@ -123,4 +156,28 @@ test "CCG application has two premises" =
 
 test "TLG division left has two premises" =
     expect type_logical()
+
+define rejected() : Bool !{} =
+    let rules <- M.standard()
+    let verb = MG.Item("sees", M.Sel(M.ByStatus, M.Separate, "d", M.Cat("v", M.End)))
+    let noun = MG.Item("Jo", M.Cat("d", M.End))
+    let lexicon = D.Cons(verb, D.Cons(noun, D.Nil))
+    let proof = MG.Join(M.Pending, MG.Leaf(1), MG.Leaf(0))
+    let checked <- minimalist_view(rules, lexicon, "v", proof)
+    case checked
+        D.Some(_) =>
+            return false
+        D.None =>
+            return true
+
+test "an MG proof that fails to converge has no view" =
+    expect rejected()
 ```
+
+The other modules of this example apply the same pattern to prefixes and to richer readouts. [`proof_ports.mg`](proof_ports/mg.qvr.md) runs the MG recognizer at each cut of an input, [`proof_ports.mg_memory`](proof_ports/mg_memory.qvr.md) reads tenure and movement dependencies from a completed MG proof, and [`proof_ports.study`](proof_ports/study.qvr.md) carries one recognizer report through to likelihoods for four kinds of recording.
+
+## References
+
+- Moortgat, M. (1997). Categorial type logics. In *Handbook of logic and language* (pp. 93–177). Elsevier. [doi:10.1016/B978-044481714-3/50005-9](https://doi.org/10.1016/B978-044481714-3/50005-9)
+- Stabler, E. (1997). Derivational minimalism. *Logical Aspects of Computational Linguistics*, 68–95. [doi:10.1007/BFb0052152](https://doi.org/10.1007/BFb0052152)
+- Steedman, M. (2000). *The syntactic process*. MIT Press. [doi:10.7551/mitpress/6591.001.0001](https://doi.org/10.7551/mitpress/6591.001.0001)
