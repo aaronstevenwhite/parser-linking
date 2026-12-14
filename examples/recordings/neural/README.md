@@ -100,10 +100,10 @@ The EEG fit uses all 39 eligible listeners and 60 EEG channels. The final traini
 
 | Model | Held-out mean log density |
 | --- | ---: |
-| Word covariates and parser search controls | -4.47125201 |
-| Baseline plus parser-state measures | -4.47191413 |
-| Lexical baseline with GPT-2 surprisal | -4.47127162 |
-| Lexical baseline plus parser-state measures | -4.47192920 |
+| Word covariates and parser search controls | −4.47125201 |
+| Baseline plus parser-state measures | −4.47191413 |
+| Lexical baseline with GPT-2 surprisal | −4.47127162 |
+| Lexical baseline plus parser-state measures | −4.47192920 |
 
 Adding the parser-state panel slightly lowers the held-out score in both comparisons. This fit tests whether the panel improves prediction of the sampled waveforms across the recorded channels under independent Gaussian residuals, and it does not test other ways in which a parser measure might relate to the signal.
 

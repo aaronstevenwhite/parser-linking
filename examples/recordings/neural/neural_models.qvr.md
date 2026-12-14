@@ -40,7 +40,7 @@ $$
 g(t)=c^\top e^{At}\,b,\qquad t\ge0. \tag{4}
 $$
 
-The kernel is fitted in the sense that its shape follows from the vascular parameters and is the same for every listener, region, and predictor, with the encoding model estimating one amplitude per predictor. We set $\epsilon=1$, $\tau_s=1.54$, $\tau_f=2.46$, $\tau_0=0.98$, $\alpha=0.33$, $E_0=0.34$, and $V_0=0.02$, the rounded values described in Friston et al.'s discussion.
+The kernel is fitted in the sense that its shape follows from the vascular parameters and is the same for every listener, region, and predictor, with the encoding model estimating one amplitude per predictor. We set $\tau_s=1.54$, $\tau_f=2.46$, $\tau_0=0.98$, $\alpha=0.33$, and $E_0=0.34$, the rounded values described in Friston et al.'s discussion, with resting blood volume fraction $V_0=0.02$. We fix the efficacy at $\epsilon=1$, which sets the unit of the drive rather than estimating it, since the encoding model's amplitude for each predictor absorbs any common scale.
 
 A potential worry about (3) is that the model in (1) is nonlinear, and a first-order response cannot express the nonlinear effects that Friston et al. characterize. While this is a real restriction, the linear form is what allows the contributions of all words that precede a frame to be summed in one design matrix for an entire chapter. This approximation holds for small perturbations about rest, and it cannot settle whether a nonlinear vascular response would change a comparison.
 
