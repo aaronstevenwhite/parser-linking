@@ -241,6 +241,32 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "publisher-qualified"):
             ci.ordered_members(self.manifests, self.identity["publisher"])
 
+    def test_package_links_are_checked_outside_code_only(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "qvr-workspace.toml").write_text(
+                '[workspace]\nmembers = ["packages/solo"]\n'
+            )
+            member = root / "packages" / "solo"
+            member.mkdir(parents=True)
+            (member / "qvr.toml").write_text(
+                '[package]\nname = "solo"\nversion = "0.1.0"\nmodules = ["solo"]\n'
+            )
+            (member / "CHANGELOG.md").write_text("# Changelog\n")
+            (member / "solo.qvr.md").write_text(
+                "A type `Forward[Source, Channel](EEG)` is code, not a link.\n"
+            )
+            readme = member / "README.md"
+            readme.write_text("See [`solo`](solo.qvr.md).\n")
+            self.assertEqual(set(ci.member_manifests(root)), {"solo"})
+            readme.write_text("See [`solo`](missing.qvr.md).\n")
+            with self.assertRaisesRegex(ValueError, "unresolved package link"):
+                ci.member_manifests(root)
+            readme.write_text("See [the guide](../../README.md).\n")
+            (root / "README.md").write_text("# Workspace\n")
+            with self.assertRaisesRegex(ValueError, "unresolved package link"):
+                ci.member_manifests(root)
+
 
 if __name__ == "__main__":
     unittest.main()

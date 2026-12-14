@@ -76,7 +76,9 @@ def member_manifests(root: Path) -> dict:
             raise ValueError(f"{name} must use literate QVR modules.")
         for page in [path / "README.md", path / "CHANGELOG.md", *actual]:
             prose = re.sub(
-                r"(?ms)^```.*?^```\s*$", "", page.read_text(encoding="utf-8")
+                r"`[^`\n]*`",
+                "",
+                re.sub(r"(?ms)^```.*?^```\s*$", "", page.read_text(encoding="utf-8")),
             )
             for link in re.findall(
                 r"\]\((?!https?://|mailto:|#)([^)#\s]+)(?:#[^)]*)?\)", prose
