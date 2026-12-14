@@ -11,7 +11,7 @@ modules that cite it.
   Cited in [`parser_observers`](parser_observers.qvr.md).
 - Nivre, J. (2008). Algorithms for deterministic incremental dependency parsing. *Computational Linguistics*, 34(4), 513–553. [doi:10.1162/coli.07-056-R1-07-027](https://doi.org/10.1162/coli.07-056-R1-07-027)
   Cited in [`parser_observers.runs`](parser_observers/runs.qvr.md).
-- Stabler, E. (1997). Derivational minimalism. In C. Retoré (Ed.), *Logical aspects of computational linguistics* (pp. 68–95). Springer. [doi:10.1007/BFb0052152](https://doi.org/10.1007/BFb0052152)
+- Stabler, E. (1997). Derivational minimalism. In C. Retoré (Ed.), *Logical aspects of computational linguistics* (Lecture Notes in Computer Science, Vol. 1328, pp. 68–95). Springer. [doi:10.1007/BFb0052152](https://doi.org/10.1007/BFb0052152)
   Cited in [`parser_observers`](parser_observers.qvr.md).
 - Steedman, M. (2000). *The syntactic process*. MIT Press. [doi:10.7551/mitpress/6591.001.0001](https://doi.org/10.7551/mitpress/6591.001.0001)
   Cited in [`parser_observers`](parser_observers.qvr.md).
