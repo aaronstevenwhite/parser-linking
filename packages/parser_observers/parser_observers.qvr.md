@@ -44,7 +44,7 @@ $$
 
 `replay` wraps a tree $t \in \mathcal{T}_L$ as a view of a single state at the
 replay horizon, $\mathrm{replay}(t) = \mathrm{At}(\mathrm{AtReplay}(t))$. This
-wrapping adds no information to the tree. Its role is to record, in the type
+wrapping adds no information to the tree: its role is to record, in the type
 of every measure computed from the tree, that the measure had access to the
 full input.
 
@@ -194,12 +194,12 @@ check (7) against each formalism's own proof checker.
 A potential worry is that agreement in shape might be read as agreement in
 analysis. While (7) shows that the three formalisms can assign one branching
 structure to a head and its argument, erasure cannot establish more than
-this, for two reasons. First, the unary steps are specific to each formalism.
-A CCG derivation that raises the type of a subject before combining it with a
+this, for two reasons. First, the unary steps are specific to each formalism:
+a CCG derivation that raises the type of a subject before combining it with a
 verb phrase has one more unary node than a derivation that applies the verb
 phrase to the subject, and an MG derivation has one unary node for every
 movement step, which a CCG derivation of the same string need not match.
-Second, the tips do not denote the same kind of object. The tips of an MG or
+Second, the tips do not denote the same kind of object: the tips of an MG or
 CCG tree correspond to lexical items, but the tips of a TLG sequent proof are
 rule instances without premises, such as identity axioms, of which a single
 word may contribute several. Equality of shapes is thus a statement about the
