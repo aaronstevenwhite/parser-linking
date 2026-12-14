@@ -42,7 +42,7 @@ deduction Attachment[S = SR.LogProb] : Word -> Word [start=S, normalize=lhs]
 
 ## From proofs to response means
 
-We read two kinds of event from a proof: an *attachment*, wherein a rule combines two adjacent words, and a *completion*, wherein a rule derives `S`. The interpretation `structural_events` computes the vector
+We read two kinds of event from a proof: an *attachment*, in which a rule combines two adjacent words, and a *completion*, in which a rule derives `S`. The interpretation `structural_events` computes the vector
 
 $$
 e(d) = \bigl(a_2(d), a_3(d), c_3(d)\bigr), \tag{2}
@@ -159,7 +159,9 @@ y_r \mid z_r, \beta &\sim \mathcal{N}\bigl(\mu_{z_r}(\beta), \Lambda \Lambda^\to
 \end{aligned} \tag{8}
 $$
 
-We note three aspects of (8). First, the prior on $\beta$ is written in the program as a [multivariate normal](https://en.wikipedia.org/wiki/Multivariate_normal_distribution) with `scale_tril` equal to $2 I_2$, that is, two independent normal coefficients with standard deviation 2. Second, the noise argument $\Lambda$ is likewise a lower-triangular factor, so the covariance of a trial is $\Lambda \Lambda^\top$ and noise correlated across acquisitions needs no change to the program. Third, $\pi(\theta)$ is the distribution over proofs that [`parse_normalized_proofs`](https://quivers.dev/guides/deduction/#returning-weighted-proofs) returns when $\theta$ is bound to the productions of `S`: each proof's weight divided by the total weight of the proofs of the goal, in the order early, late. By (1) the total is one for this grammar, and so $\pi(\theta) = \theta$. The [Dirichlet](https://en.wikipedia.org/wiki/Dirichlet_distribution) prior with unit concentrations is uniform on the simplex, with density 1.
+We note three aspects of (8). First, the prior on $\beta$ is written in the program as a [multivariate normal](https://en.wikipedia.org/wiki/Multivariate_normal_distribution) with `scale_tril` equal to $2 I_2$, that is, two independent normal coefficients with standard deviation 2. Second, the noise argument $\Lambda$ is likewise a lower-triangular factor, so the covariance of a trial is $\Lambda \Lambda^\top$ and noise correlated across acquisitions needs no change to the program. Third, $\pi(\theta)$ is the distribution over proofs that [`parse_normalized_proofs`](https://quivers.dev/guides/deduction/#returning-weighted-proofs) returns when $\theta$ is bound to the productions of `S`: each proof's weight divided by the total weight of the proofs of the goal, in the order early, late. By (1) the total is one for this grammar, and so $\pi(\theta) = \theta$.
+
+The [Dirichlet](https://en.wikipedia.org/wiki/Dirichlet_distribution) prior with unit concentrations is uniform on the simplex, with density 1.
 
 The program does not sample $z_r$. The `marginalize` block sums it out of each trial's likelihood (see [exact marginalization](https://quivers.dev/reference/qvr/probabilistic-programs/#exact-marginalization)), which leaves a two-component [mixture](https://en.wikipedia.org/wiki/Mixture_model) over parses,
 
