@@ -1,23 +1,72 @@
-# Releasing the workspace
+# Releasing a version
 
-The first workspace release associates four independently versioned packages with one Git commit. We use the root workspace manifest to select the members and each member's `qvr.toml` to identify the version to register.
+A workspace release associates the four member packages with one Git commit and
+one workspace record. Each member keeps its own version in its `qvr.toml`; the
+workspace version is set in `.github/qvr-ci.toml`.
 
-## Check the source
+## What runs before a release?
 
-The pull request and main source jobs run on Linux and macOS. Both install the Quivers commit pinned in `.github/quivers-runtime` and check that the CLI exposes the publication and read-back commands. They copy the workspace into a temporary directory and link the packages against the reviewed dependency commits in `.github/qvr-ci.toml`. They build from the resulting locks offline, run the literate tests, and check the synthetic parser fit. The empirical pool scores come from the separate benchmark commands in the recording examples. The temporary manifests allow the first release to be tested before the workspace members have public package records.
+On a pull request and on each push to `main`, the source job runs on Linux and
+macOS with the released Quivers named in `.github/actions/setup-qvr/action.yml`.
+It checks that each member's module list agrees with its literate files and
+that the package links of each member stay inside its directory. It runs the
+Python checks in `checks/`, then copies the workspace into a temporary
+directory. There it links the members to each other and to the official grammar
+packages at the commits in `.github/qvr-ci.toml`, locks and builds the workspace
+offline, and runs every literate test, the proof examples, and the two
+simulation examples. The path overrides exist only in that copy, so the
+repository's manifests continue to name their published dependencies. The
+recording benchmarks are not part of this job; the
+[replication guide](examples/recordings/REPRODUCE.md) gives their commands.
 
-## Publish a GitHub release
+## What happens when I publish a GitHub release?
 
-1. Update each changed member's manifest version and changelog and set the workspace version in `.github/qvr-ci.toml`. Each selected member version must satisfy the requirements of the other members that depend on it. For the first release, the workspace and all members use `0.1.0` and `exact_members = true` requires their records to pin the same source commit. For later releases, remove `exact_members` to reuse a member's published version when its directory has the same Git tree.
-2. Merge the reviewed changes to `main` and wait for both source jobs to pass on that commit. The repository must be public when publication starts so a reader can fetch each package's recorded commit.
-3. In the GitHub environment `package-index`, add a dedicated app password for `aaronstevenwhite.io` as its `QVR_ATPROTO_APP_PASSWORD` secret. Limit the environment to stable release tags and require review where GitHub makes that setting available.
-4. Tag the checked commit with the workspace version, e.g. `v0.1.0`, and publish a stable GitHub release. The read-only job checks the exact tag and external dependency versions and saves the publication plan for the publish job.
-5. The publish job checks the plan digest and publishes the members in dependency order. It checks each version against the live registry before its write. Once all four records are readable, it installs them as a fresh consumer by publisher DID and builds against the pinned records offline. It then checks and writes the workspace records. The read-only verification job checks the resulting public workspace and its members.
+1. Set each changed member's version and changelog, and set the workspace
+   `version` in `.github/qvr-ci.toml`. Each member version must satisfy the
+   requirements of the members that depend on it. While `exact_members = true`,
+   every member record must pin the release commit; remove it to let a later
+   release reuse a member version whose directory has the same Git tree.
+2. Merge the change to `main` as one squashed commit and wait for both source
+   jobs to pass on it. Publication refuses a commit whose source jobs did not
+   pass, and it refuses a private repository, since readers fetch each member
+   from the recorded commit.
+3. Tag that commit `vMAJOR.MINOR.PATCH` with the annotation
+   `Parser linking MAJOR.MINOR.PATCH`, and publish a stable GitHub release of
+   the tag with the same title. Attach the two derived predictor archives,
+   which `python -m examples.recordings.reproduce fetch` downloads from the
+   release:
 
-The workflow releases into the publisher's repository. Readers install the members by publisher-qualified name. The package index can discover the workspace through its public records.
+   ```sh
+   gh release create v0.1.0 --verify-tag --title "Parser linking 0.1.0" \
+     --notes-file NOTES.md \
+     examples/recordings/benchmark_data/data/parser-linking-predictors.zip \
+     examples/recordings/neural/anchor_data/data/parser-linking-anchor-predictors.zip
+   ```
 
-## Rerun a release
+   Attach the archives whose digests `examples/recordings/reproduce.py` and the
+   two data locks record, and check them first with `shasum -a 256`.
+4. The planning job checks the tag, the event commit, the source jobs, and the
+   dependency versions in the public registry, and saves a publication plan.
+   Inspect it, then approve the `package-index` deployment in GitHub Actions.
+5. The publishing job checks the plan's digest and publishes the members in
+   dependency order, checking each version against the live registry before
+   writing it. When all four records are readable, it installs them by
+   publisher DID in a fresh project and builds against the pinned records
+   offline. It then writes the workspace record. The verification job checks
+   the public workspace and its members from a fresh project.
 
-If a run stops after a member has been published, rerun the failed jobs. A record at the expected version can be reused when its source tree, public modules, and dependencies agree with the plan. The workspace publication command reuses an identical workspace release. A conflict at an immutable version requires a new version. Check the final verification job to see whether a fresh consumer can resolve the published workspace.
+If a run stops after a member has been published, rerun the failed jobs. A
+record at the expected version is reused when its source tree, public modules,
+and dependencies agree with the plan, and an identical workspace release is
+reused in the same way. A conflict at a published version requires a new
+version.
 
-[Quivers package guide](https://quivers.dev/reference/qvr/packages/)
+## Which credential does GitHub need?
+
+Create `QVR_ATPROTO_APP_PASSWORD` as a **secret** in the `package-index`
+environment, holding a dedicated app password for the publishing account named
+by `QVR_ATPROTO_IDENTIFIER` in the workflow. In the environment settings,
+require a maintainer's review and allow only version tags. The publishing step
+is the only step that receives the password, and the default workflow token
+stays read-only. The QVR documentation describes
+[how publication and grants work](https://quivers.dev/reference/qvr/packages/#publish-and-grant-a-name).
