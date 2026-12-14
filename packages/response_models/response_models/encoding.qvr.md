@@ -80,7 +80,7 @@ This is the convolution of $h$ with the train of weighted impulses $\sum_i x_i \
 
 The encoding is linear in the values. A regression coefficient $\beta$ on the encoded series is thus equivalent to scaling every event, $\beta \, \hat{y}(t_k) = \sum_i \beta x_i \, h(t_k - \tau_i)$, and the encodings of two measures on the same events add. This linearity is what allows a model to encode each parser measure once and fit its coefficient afterward.
 
-`points` computes (3) after three checks: (i) the stream's clock is the clock on which the acquisition times are expressed; (ii) the stream is valid in the sense of [`timecourse`](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/timecourse/timecourse.qvr.md); and (iii) every acquisition time is finite. A failure of (i) or (ii) is reported as a `ClockProblem`, since a lag computed across two clocks has no meaning. A non-finite result is reported as `InvalidParameters`. `sample_points` computes the same sum without the checks, for use inside a model whose design has already been aligned.
+`points` computes (3) after three checks: (i) the stream's clock is the clock on which the acquisition times are expressed; (ii) the stream is valid in the sense of [`timecourse`](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/timecourse/timecourse.qvr.md); and (iii) every acquisition time is finite. A failure of any of the three is reported as a `ClockProblem`, carrying `WrongClock` for (i), the stream's own problem for (ii), and `InvalidTime` for (iii), since a lag computed across two clocks or from an undefined time has no meaning. A non-finite result is reported as `InvalidParameters`. `sample_points` computes the same sum without the checks, for use inside a model whose design has already been aligned.
 
 ```qvr
 export define points[n : Nat](
@@ -131,7 +131,7 @@ define point_at(entries : D.List[T.Timed[Real](T.Point)], kernel : Kernel, outpu
 
 ## Held intervals
 
-Some measures describe a state that persists, e.g. the number of items a parser holds in memory between one word and the next. A stream with interval support records such a measure as a list of spans $[a_i, b_i]$, each with a value $x_i$. The interval encoding treats the value as present at every instant of its span:
+Some measures describe a state that persists, e.g. the number of items a parser holds in memory between one word and the next. A stream with interval support records such a measure as a list of half-open spans $[a_i, b_i)$, as in [`timecourse`](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/timecourse/timecourse.qvr.md), each with a value $x_i$. The interval encoding treats the value as present at every instant of its span:
 
 $$\hat{y}(t_k) = \sum_{i} x_i \int_{a_i}^{b_i} h(t_k - s) \, ds. \tag{4}$$
 

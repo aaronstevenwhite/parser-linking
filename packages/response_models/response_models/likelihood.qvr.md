@@ -263,7 +263,7 @@ In an eye-movement record, a fixation has a location and a duration. The locatio
 
 $$\log p(k, d) = \eta_k - \log \sum_{j=1}^{K} e^{\eta_j} + \log p(d \mid \mu, \sigma), \tag{14}$$
 
-where $d$ is a `Duration` scored by (2) or (3), or contributing zero when it is `Missing`. The support of the choice is the list of logits itself, so two trials that offer different numbers of positions are normalized separately. With $K = 2$, (14) is the Bernoulli score (4) with logit $\eta_2 - \eta_1$. In the code, the selected position is a zero-based index into the list.
+where $d$ is a `Duration` scored by (2) or (3), or contributing zero when it is `Missing`. The support of the choice is the list of logits itself, so two trials that offer different numbers of positions are normalized separately. With $K = 2$, (14) is the Bernoulli score (4) for the outcome that the second position was selected, with logit $\eta_2 - \eta_1$. In the code, the selected position is a zero-based index into the list.
 
 `fixation` reports a problem with the duration first. Otherwise it returns `InvalidObservation` when the selected index is outside the list, `InvalidParameters` when a logit is $+\infty$ or not a number, and `NoAlternatives` when every logit is $-\infty$.
 
