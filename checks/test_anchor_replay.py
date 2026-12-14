@@ -137,12 +137,22 @@ class AnchorReplayTest(unittest.TestCase):
                 run["comparisons"].reverse()
                 (workspace / filename).write_text(json.dumps(summary), encoding="utf-8")
             result = replay.compare_summaries(workspace)
-            for comparison in result.values():
-                self.assertEqual(comparison, {
+            for phase in ("development", "assessment"):
+                self.assertEqual(result[phase], {
                     "rows": 2,
                     "max_absolute_gain_difference": 0.0,
                     "max_absolute_interval_endpoint_difference": 0.0,
                 })
+            self.assertEqual(result["tolerance"], replay.TOLERANCE)
+            self.assertTrue(result["all_match"])
+            second["nats_per_sensor_sample"] = 0.2 + 10 * replay.TOLERANCE
+            (workspace / filename).write_text(json.dumps(summary), encoding="utf-8")
+            result = replay.compare_summaries(workspace)
+            self.assertFalse(result["all_match"])
+            self.assertGreater(
+                result["assessment"]["max_absolute_gain_difference"], replay.TOLERANCE
+            )
+            second["nats_per_sensor_sample"] = 0.2
             first["cell"] = "another cell"
             (workspace / filename).write_text(json.dumps(summary), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "different comparison inventory"):
