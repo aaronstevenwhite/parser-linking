@@ -307,7 +307,7 @@ We evaluate the same model at both radii for every region in the release. The ta
 | LPreM | +0.000039 | +0.000213 | +0.000075 | +0.000080 |
 | LIFG | −0.000537 | −0.000514 | −0.002554 | −0.002507 |
 
-The change is positive in four regions and negative in two at both radii, and LATL shows the largest positive change under every comparator. The replay driver reruns these fits, though the predictor archive holds no original fMRI reports and the [comparison step](../REPRODUCE.md#what-the-replay-has-shown) does not cover them.
+The change is positive in four regions and negative in two at both radii, and LATL shows the largest positive change under every comparator. The replay driver reruns these fits and reproduces this table, though the predictor archive holds no original fMRI reports and the [comparison step](../REPRODUCE.md#what-the-replay-has-shown) does not cover them.
 
 ## Single-recording pilots
 
