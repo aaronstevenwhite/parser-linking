@@ -1,12 +1,14 @@
 # Recording data in Layers
 
-A self-paced reading response refers to a word, and an EEG sample refers to a time on the recording clock. We store both coordinates in Layers so that the parser and the response model can use the stimulus as it was presented.
+A response model needs to know two things about every observation: which stimulus words could have affected it, and when. The five public recordings answer these questions in different coordinates. A self-paced reading duration is tied to a word and has no time of its own. An eye-tracking report is tied to an interest area within a passage that is visible all at once. An EEG or MEG sample and an fMRI volume are tied to a time on an acquisition clock, on which the words also have onsets and offsets. We store each recording in [Layers](https://quivers.dev/api/layers/) with both coordinates, word identity and acquisition time, so that the parser reads the stimulus as it was presented and the response model reads each observation where the source recorded it.
+
+The [recording importer](shared/import_recordings.py) builds these stores. Its first argument selects one of five sources (`spr`, `eye`, `eeg`, `meg`, `fmri`), and the output directory must not exist.
 
 ```sh
 python -m examples.recordings.shared.import_recordings spr work/recordings/spr --cache work/recordings/cache
 ```
 
-The first argument selects one of the five sources below, and the output directory must be new. The importer verifies each cached source against the pinned release digest. It reads BrainVision EEG and KIT MEG with MNE and resamples the selected channels with SciPy.
+The importer downloads each source file from its original repository into `--cache` and verifies it against the digest of the pinned release. It reads BrainVision EEG and KIT MEG files with MNE and resamples the selected channels with SciPy. We first describe the coordinates of each source, then the stored records, and then the preparation of recording pools with their signal arrays and geometry.
 
 ## Coordinates and responses
 
@@ -20,30 +22,66 @@ The table lists the default selections for the single-recording pilots and the c
 | MEG | MEG-MASC `sub-01`, `ses-0`, `task-0` of NEMAR `nm000229` v1.0.2 | Axial gradiometer `MEG 001` in femtotesla, converted from 1000 to 20 Hz. The window starts 1 s before the first story word and ends at the earliest word-list annotation. |
 | fMRI | Alice in Wonderland, scanner-relative word intervals in OpenNeuro `ds002322` 1.0.4 | The 10 mm left anterior temporal lobe ROI from participant 18. The source provides 362 successive volumes at 2 s intervals, starting 20 s into the scanner clock because the first ten volumes were omitted from this release. |
 
-The Natural Stories and Provo source files are licensed under CC BY-NC-SA 4.0 and CC BY 4.0, respectively. Natural Stories RTs are observed responses. Their cumulative sum provides a derived presentation clock. Provo’s complete passage includes words that lack eligible interest-area rows. These words remain in the stimulus. An observed first-pass skip carries a binary response and a word anchor. First fixation time is recorded for fixated words when the source provides it. [Natural Stories source](https://github.com/languageMIT/naturalstories) · [Provo source](https://osf.io/sjefs/)
+### Reading
 
-In the MEG example, some story sequences have gaps in their published timed word indices. The parser starts a new fragment at the first documented word after each gap. The original positions, sequence IDs, and acquisition times remain in the records. [EEG release](https://nemar.org/dataset/nm000180?v=v1.1.2) · [MEG release](https://nemar.org/dataset/nm000229?v=v1.0.2)
+Natural Stories ([Futrell et al., 2021](https://doi.org/10.1007/s10579-020-09503-7)) reports a reading time for each word a reader revealed, and those times are the observed responses. The corpus reports no presentation clock, so we derive one. If a reader spent $d_1,\dots,d_K$ seconds on the $K$ words of a story, word $k$ was revealed at
 
-The fMRI word intervals and ROI series come from separate releases of the same experiment. The word table leaves contraction fragments untimed. The importer joins these fragments to their timed host for parsing. It retains one untimed full word at the preceding offset and one word with a reversed interval at its recorded onset. The word metadata records those two timing decisions. Alice EEG sentence annotations provide the sentence boundaries by lexical alignment. EEG times are kept on the EEG recording clock. The fMRI word table is CC0 and the ROI release is CC BY 4.0. [Word annotations](https://github.com/OpenNeuroDatasets/ds002322/blob/1.0.4/code/annotations.tsv) · [Jonathan Brennan’s Alice fMRI ROI archive](https://sites.lsa.umich.edu/cnllab/2016/06/11/data-sharing-fmri-timecourses-story-listening/)
+$$
+\tau_k=\sum_{j<k}d_j, \tag{1}
+$$
+
+and it stayed on screen for $d_k$ seconds. The clock in (1) is thus a function of the responses, and the behavioral models link durations by word identifier and do not use it.
+
+In Provo ([Luke & Christianson, 2018](https://doi.org/10.3758/s13428-017-0908-4)), the complete passage includes words that lack eligible interest-area rows. These words remain in the stimulus, so the parser reads the passage that the reader saw. An observed first-pass skip carries a binary response and a word anchor. First fixation time is recorded for fixated words when the source provides it. The [Natural Stories source](https://github.com/languageMIT/naturalstories) is licensed under CC BY-NC-SA 4.0 and the [Provo source](https://osf.io/sjefs/) under CC BY 4.0.
+
+### EEG and MEG
+
+The Alice EEG recordings ([Bhattasali et al., 2020](https://aclanthology.org/2020.lrec-1.15/); [EEG release](https://nemar.org/dataset/nm000180?v=v1.1.2)) and the MEG-MASC recordings ([Gwilliams et al., 2023](https://doi.org/10.1038/s41597-023-02752-5); [MEG release](https://nemar.org/dataset/nm000229?v=v1.0.2)) publish word onsets and durations on the clock of each recording. The importer converts a channel sampled at $f$ Hz to 20 Hz by polyphase [resampling](https://en.wikipedia.org/wiki/Sample-rate_conversion) with the rational factor $20/f$ in lowest terms (1/25 for EEG and 1/50 for MEG), and it rejects a source rate for which that factor is inexact. Sample $n$ of the result has time
+
+$$
+t_n=n/20 \tag{2}
+$$
+
+seconds from the start of the recording. A word with onset $\tau^{\mathrm{on}}$ and duration $d$ has offset $\tau^{\mathrm{off}}=\tau^{\mathrm{on}}+d$ on the same clock, and the response models compare $t_n$ with these two anchors. EEG values are stored in microvolts and MEG values in femtotesla.
+
+In the MEG recordings, some story sequences have gaps in their published timed word indices. The parser starts a new fragment at the first documented word after each gap. The original positions, sequence IDs, and acquisition times remain in the records.
+
+### fMRI
+
+The fMRI word intervals and the regional series come from separate releases of the same experiment: the [word annotations](https://github.com/OpenNeuroDatasets/ds002322/blob/1.0.4/code/annotations.tsv) of the Alice datasets ([Bhattasali et al., 2020](https://aclanthology.org/2020.lrec-1.15/)), and the [region-of-interest archive](https://sites.lsa.umich.edu/cnllab/2016/06/11/data-sharing-fmri-timecourses-story-listening/) published by Jonathan Brennan's laboratory. The word table is CC0 and the archive is CC BY 4.0. Volume $i$ of the 362 in a series, counting from zero, has time
+
+$$
+t_i=20+2i \tag{3}
+$$
+
+seconds on the scanner clock, on which the word intervals are also expressed.
+
+The word table leaves contraction fragments untimed. The importer joins these fragments to their timed host for parsing. It retains one untimed full word at the preceding offset and one word with a reversed interval at its recorded onset, and the word metadata records those two timing decisions. The Alice EEG sentence annotations provide the sentence boundaries by lexical alignment. EEG times are kept on the EEG recording clock.
 
 ## Local repository
 
-The importer writes one acquisition session per run. The session names its clock and links the stimulus and response streams. The source recording is an external media reference. Scalar exports store response values in local annotation layers. The pooled analyses use the packed artifacts described below. The session uses local pseudonyms for reader identities.
+The importer writes one acquisition session per run. The session names its clock and links the stimulus and response streams. The source recording is an external media reference. Scalar exports store response values in local annotation layers, and the pooled analyses use the packed arrays described [below](#signal-arrays-and-geometry). The session uses local pseudonyms for reader identities.
 
 The expression holds the displayed or spoken words. Its segmentation records hold UTF-8 byte spans and acquisition-clock time spans. Word-identity annotations carry the source word ID and sentence position. Response annotations use a time anchor when the acquisition reports one and a token anchor when an observation is tied only to a word. Each time anchor names the session and the media stream. Nanosecond fields retain the source timing precision alongside the millisecond fields.
 
-`recording.json` indexes the records and pins the local commit under `lairs/`. The response model and the TSV export both read that commit. `events.tsv` has one row per stimulus word per run. For scalar imports, `observations.tsv` has one row per measured response and channel. A behavioral row joins to an event by run and word ID. A sample joins to the run by time.
+Three files outside the store index it.
+
+1. `recording.json` indexes the records and pins the local commit under `lairs/`. The response model and the TSV export both read that commit.
+2. `events.tsv` has one row per stimulus word per run.
+3. `observations.tsv` has, for scalar imports, one row per measured response and channel.
+
+A behavioral row joins to an event by run and word ID. A sample joins to the run by time. These two joins are the link between parser measures and responses that every analysis in the [recording guide](README.md) uses.
 
 ## Preparing recording pools
 
-To set the channel order for a pool, read the released inventories and channel tables before reading the response values. The planner writes the runs, source releases, participant splits, and ordered intersection of the usable primary channels. Add `--stimuli` to export the lexical inputs without downloading the raw recordings.
+A pooled analysis needs the same channels in the same order for every recording. To set that order, the [pool planner](neural/prepare_neural_pool.py) reads the released inventories and channel tables before any response values. It writes the runs, source releases, participant splits, and the ordered intersection of the usable primary channels. Add `--stimuli` to export the lexical inputs without downloading the raw recordings.
 
 ```sh
 python -m examples.recordings.neural.prepare_neural_pool work/recordings/pool \
   --cache work/recordings/cache --stimuli
 ```
 
-The pinned releases contain 39 EEG recordings with published word annotations and the required BrainVision files, and 196 MEG runs with word annotations, KIT data, and channel tables. The common channel lists contain 60 EEG electrodes and 208 MEG axial gradiometers. The inventory assigns subject 1 to development and marks every fifth subject from the second eligible ID for evaluation. The EEG fit uses its participant labels and assigns additional development listeners by subject ID. The MEG fit uses the task split and holds out task 3.
+The pinned releases contain 39 EEG recordings with published word annotations and the required BrainVision files, and 196 MEG runs with word annotations, KIT data, and channel tables. The common channel lists contain 60 EEG electrodes and 208 MEG axial gradiometers. The inventory assigns subject 1 to development and marks every fifth subject from the second eligible ID for evaluation. The EEG fit uses its participant labels and assigns additional development listeners by subject ID. The MEG fit uses the task split and holds out task 3. The [neural guide](neural/README.md#recording-pools) states the resulting partitions.
 
 Use the listed subject, session, and task numbers to prepare an individual run. The data cache and output paths can be anywhere writable.
 
@@ -60,12 +98,23 @@ python -m examples.recordings.shared.import_recordings fmri work/recordings/fmri
   --cache work/recordings/cache --subject all --all-rois
 ```
 
-The EEG importer resamples each eligible chapter recording on its acquisition clock and retains its published timed-word annotations. The MEG importer creates a separate response stream for each continuous story stretch between word lists, with acquisition times preserved across stretches. Alice fMRI provides six region time courses at each of two sphere radii from 28 archive subjects, all of whom heard the same chapter. The command above selects 10 mm by default. To prepare the 6-mm pool, add `--roi-radius 6` and use a separate output directory. The importer marks constant region series directly from the source, including the all-zero series at both radii for subject 33.
+The EEG importer resamples each eligible chapter recording on its acquisition clock and retains its published timed-word annotations. The MEG importer creates a separate response stream for each continuous story stretch between word lists, with acquisition times preserved across stretches. Alice fMRI provides six region time courses at each of two sphere radii from 28 archive subjects, all of whom heard the same chapter. The command above selects 10 mm by default. To prepare the 6 mm pool, add `--roi-radius 6` and use a separate output directory. The importer marks constant region series directly from the source, including the all-zero series at both radii for subject 33.
+
+The [replay driver](reproduce.py) issues these commands for every run of every pool, as the [replication guide](REPRODUCE.md#prepare-the-public-recordings) describes.
 
 ### Signal arrays and geometry
 
-The full EEG and MEG importers commit the response media record to Lairs along with the signal's digest and a relative path to an array under `signals/`. The array has one row per sample and one column per channel. The coordinates in `times_s` are seconds on the acquisition clock. `read_signal(directory, run_id)` checks both that array and its geometry against the SHA-256 digests in the commit. The importer uses the same representation for the optional multiregion fMRI response. The TSV response export has only a header when all response values are stored as arrays.
+The full EEG and MEG importers commit the response media record to Lairs along with the signal's digest and a relative path to an array under `signals/`. The array has one row per sample and one column per channel, and the coordinates in `times_s` are the times in (2). `read_signal(directory, run_id)` checks both that array and its geometry against the SHA-256 digests in the commit. The importer uses the same representation for the optional multiregion fMRI response. The TSV response export has only a header when all response values are stored as arrays.
 
-Alice EEG records a CapTrak coordinate system in meters and the offline average reference. The geometry file retains the published electrode positions, fiducials, and cap placement scheme. The MEG geometry file gives the coil position and basis read by MNE from the KIT header. It also records the static device-to-head transform computed from the recorded marker coils and the digitized landmarks, when those files are present. [Alice EEG geometry and references](https://github.com/nemarDatasets/nm000180) · [MEG-MASC BIDS geometry](https://github.com/nemarDatasets/nm000229)
+The [source model](neural/neural_models.qvr.md#the-source-model-for-eeg-and-meg) needs the position of each sensor in head coordinates. Alice EEG records a CapTrak coordinate system in meters and the offline average reference, and the geometry file retains the published electrode positions, fiducials, and cap placement scheme ([Alice EEG geometry and references](https://github.com/nemarDatasets/nm000180)). The MEG geometry file gives the coil position and basis read by MNE from the KIT header. It also records the static device-to-head transform computed from the recorded marker coils and the digitized landmarks, when those files are present ([MEG-MASC geometry](https://github.com/nemarDatasets/nm000229)).
 
-The fMRI response file identifies each region by anatomical label and records its sphere radius. The ROI archive provides the regional time courses. This importer reads those averages and records their labels and radius, leaving the voxel-level sampling operator unspecified. [Jonathan Brennan’s Alice fMRI ROI archive](https://sites.lsa.umich.edu/cnllab/2016/06/11/data-sharing-fmri-timecourses-story-listening/)
+The fMRI response file identifies each region by anatomical label and records its sphere radius. The region-of-interest archive provides the regional time courses as averages. The importer reads those averages and records their labels and radius, and it thus leaves the voxel-level sampling operator unspecified.
+
+[Parser readouts](PARSERS.md) describes the measures that are joined to these word tables, and the [behavioral](behavioral/README.md) and [neural](neural/README.md) guides describe the models that read both.
+
+## References
+
+- Bhattasali, S., Brennan, J., Luh, W.-M., Franzluebbers, B., & Hale, J. (2020). The Alice datasets: fMRI & EEG observations of natural language comprehension. *Proceedings of the Twelfth Language Resources and Evaluation Conference*, 120-125. [aclanthology.org/2020.lrec-1.15](https://aclanthology.org/2020.lrec-1.15/)
+- Futrell, R., Gibson, E., Tily, H. J., Blank, I., Vishnevetsky, A., Piantadosi, S. T., & Fedorenko, E. (2021). The Natural Stories corpus: A reading-time corpus of English texts containing rare syntactic constructions. *Language Resources and Evaluation*, 55(1), 63-77. [doi:10.1007/s10579-020-09503-7](https://doi.org/10.1007/s10579-020-09503-7)
+- Gwilliams, L., Flick, G., Marantz, A., Pylkkänen, L., Poeppel, D., & King, J.-R. (2023). Introducing MEG-MASC a high-quality magneto-encephalography dataset for evaluating natural speech processing. *Scientific Data*, 10, 862. [doi:10.1038/s41597-023-02752-5](https://doi.org/10.1038/s41597-023-02752-5)
+- Luke, S. G., & Christianson, K. (2018). The Provo Corpus: A large eye-tracking corpus with predictability norms. *Behavior Research Methods*, 50(2), 826-833. [doi:10.3758/s13428-017-0908-4](https://doi.org/10.3758/s13428-017-0908-4)

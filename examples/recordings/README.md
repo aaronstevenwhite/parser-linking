@@ -27,7 +27,7 @@ The table lists the collections available to the analyses. The benchmark guides 
 | Eye tracking | All 55 Provo passages ([Luke & Christianson, 2018](https://doi.org/10.3758/s13428-017-0908-4)) and the eligible first-pass fixation and gaze-duration observations |
 | EEG | All 39 eligible Alice listening recordings ([Bhattasali et al., 2020](https://aclanthology.org/2020.lrec-1.15/)) with the 60 common EEG electrodes |
 | MEG | A 196-acquisition MEG-MASC inventory ([Gwilliams et al., 2023](https://doi.org/10.1038/s41597-023-02752-5)) with 208 common axial gradiometers. The imports retain the annotated story stretches. |
-| fMRI | All 28 listeners and all six regional series at both published sphere radii (6 mm and 10 mm) from the public Alice region-of-interest release ([Brennan et al., 2016](https://doi.org/10.1016/j.bandl.2016.04.008)). Each series has 362 retained frames. |
+| fMRI | All 28 listeners and all six regional series at both published sphere radii (6 mm and 10 mm) from the public [Alice region-of-interest archive](https://sites.lsa.umich.edu/cnllab/2016/06/11/data-sharing-fmri-timecourses-story-listening/), with the word intervals of the Alice datasets ([Bhattasali et al., 2020](https://aclanthology.org/2020.lrec-1.15/)). Each series has 362 retained frames. |
 
 ## Set up the tools
 
@@ -95,7 +95,6 @@ A pilot uses one reader or listener and one held-out stretch of one run. Its dif
 ## References
 
 - Bhattasali, S., Brennan, J., Luh, W.-M., Franzluebbers, B., & Hale, J. (2020). The Alice datasets: fMRI & EEG observations of natural language comprehension. *Proceedings of the Twelfth Language Resources and Evaluation Conference*, 120-125. [aclanthology.org/2020.lrec-1.15](https://aclanthology.org/2020.lrec-1.15/)
-- Brennan, J. R., Stabler, E. P., Van Wagenen, S. E., Luh, W.-M., & Hale, J. T. (2016). Abstract linguistic structure correlates with temporal activity during naturalistic comprehension. *Brain and Language*, 157-158, 81-94. [doi:10.1016/j.bandl.2016.04.008](https://doi.org/10.1016/j.bandl.2016.04.008)
 - Futrell, R., Gibson, E., Tily, H. J., Blank, I., Vishnevetsky, A., Piantadosi, S. T., & Fedorenko, E. (2021). The Natural Stories corpus: A reading-time corpus of English texts containing rare syntactic constructions. *Language Resources and Evaluation*, 55(1), 63-77. [doi:10.1007/s10579-020-09503-7](https://doi.org/10.1007/s10579-020-09503-7)
 - Gwilliams, L., Flick, G., Marantz, A., Pylkkänen, L., Poeppel, D., & King, J.-R. (2023). Introducing MEG-MASC a high-quality magneto-encephalography dataset for evaluating natural speech processing. *Scientific Data*, 10, 862. [doi:10.1038/s41597-023-02752-5](https://doi.org/10.1038/s41597-023-02752-5)
 - Luke, S. G., & Christianson, K. (2018). The Provo Corpus: A large eye-tracking corpus with predictability norms. *Behavior Research Methods*, 50(2), 826-833. [doi:10.3758/s13428-017-0908-4](https://doi.org/10.3758/s13428-017-0908-4)
