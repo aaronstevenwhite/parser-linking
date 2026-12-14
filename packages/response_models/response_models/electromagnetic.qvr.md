@@ -2,7 +2,7 @@
 
 [Electroencephalography](https://en.wikipedia.org/wiki/Electroencephalography) (EEG) and [magnetoencephalography](https://en.wikipedia.org/wiki/Magnetoencephalography) (MEG) record, outside the head, the fields produced by currents inside it. A linking hypothesis that assigns a parser measure to a cortical source must thus say what each sensor would record if that source were active. This is the *forward problem*, and at the frequencies of neural activity its solution is linear in the currents ([Hämäläinen et al., 1993](https://doi.org/10.1103/RevModPhys.65.413); [Baillet et al., 2001](https://doi.org/10.1109/79.962275)): every sensor records a weighted sum of the source currents, with weights fixed by the geometry and conductivity of the head and the position of the sensor.
 
-This module provides the forward model for both modalities. We define (i) the *forward operator*, a lead field together with, for EEG, a reference; (ii) the prediction of a channel series from a current series; and (iii) a *recovery* operation, which attenuates a source's response to an event as a function of the drive it received from earlier events. The first two are standard. The third is one linking hypothesis among many, which we flag as such below.
+This module provides the forward model for both modalities. We define (i) the *forward operator*, a lead field together with, for EEG, a reference; (ii) the prediction of a channel series from a current series; and (iii) a *recovery* operation, which attenuates a source's response to an event as a function of the drive it received from earlier events. The first two are standard, while the third is one linking hypothesis among many, which we flag as such below.
 
 ## The forward operator
 
@@ -10,9 +10,9 @@ Let $j_t \in \mathbb{R}^{S}$ be the currents at $S$ sources at time $t$ and $y_t
 
 $$y_t = L \, j_t + \varepsilon_t, \tag{1}$$
 
-with $\varepsilon_t$ the measurement noise. The module computes the noiseless part of (1). The noise enters through the [likelihood](likelihood.qvr.md#gaussian-series) that scores a recording against the prediction.
+with $\varepsilon_t$ the measurement noise. The module computes the noiseless part of (1), and the noise enters through the [likelihood](likelihood.qvr.md#gaussian-series) that scores a recording against the prediction.
 
-The two modalities differ in what a channel is. A magnetic channel records the flux through a coil or the difference in flux between the coils of a [gradiometer](https://en.wikipedia.org/wiki/Gradiometer), and a MEG lead field already contains that coil response. An electric potential, in contrast, is defined only up to an additive constant, so an EEG channel records a difference between electrodes, and which difference depends on the *reference* chosen for the recording. We represent the reference as a matrix $R \in \mathbb{R}^{C \times C}$ applied after the lead field. For instance, the common average reference subtracts the mean over electrodes from each electrode and corresponds to the [centering matrix](https://en.wikipedia.org/wiki/Centering_matrix)
+The two modalities differ in what a channel is. A magnetic channel records the flux through a coil or the difference in flux between the coils of a [gradiometer](https://en.wikipedia.org/wiki/Gradiometer), and a MEG lead field already contains that coil response. An electric potential, in contrast, is defined only up to an additive constant, and so an EEG channel records a difference between electrodes, and which difference depends on the *reference* chosen for the recording. We represent the reference as a matrix $R \in \mathbb{R}^{C \times C}$ applied after the lead field. For instance, the common average reference subtracts the mean over electrodes from each electrode and corresponds to the [centering matrix](https://en.wikipedia.org/wiki/Centering_matrix)
 
 $$R = I - \frac{1}{C} \mathbf{1} \mathbf{1}^{\top}. \tag{2}$$
 
@@ -20,7 +20,7 @@ The code stores a whole series with one row per time point, as $J \in \mathbb{R}
 
 $$\hat{Y} = J F R \quad \text{(EEG)}, \qquad \hat{Y} = J F \quad \text{(MEG)}, \tag{3}$$
 
-whose row $t$ is $R^{\top} L \, j_t$ or $L \, j_t$. The reference in (3) multiplies on the right, so column $c$ of $R$ holds the weights with which the raw electrode values enter channel $c$. For a symmetric reference such as (2) the distinction between $R$ and $R^{\top}$ disappears. Under (2), each row of $\hat{Y}$ sums to zero.
+whose row $t$ is $R^{\top} L \, j_t$ or $L \, j_t$. The reference in (3) multiplies on the right, and so column $c$ of $R$ holds the weights with which the raw electrode values enter channel $c$. For a symmetric reference such as (2) the distinction between $R$ and $R^{\top}$ disappears, and under (2) each row of $\hat{Y}$ sums to zero.
 
 The type of an operator records its modality. `Forward[Source, Channel](EEG)` has the single constructor `Electrode`, which requires a reference, and `Forward[Source, Channel](MEG)` has the single constructor `Magnetic`, which takes none. A model thus cannot apply an EEG lead field without stating its reference, and the dimensions of the field, the reference, and the currents are checked when the model is built.
 
@@ -43,13 +43,13 @@ export define predict[Time : Nat, Source : Nat, Channel : Nat, modality : Modali
 
 ## History-dependent amplitude
 
-The forward model says where a response is observed. It is silent about how large the response at the source is, and a linking hypothesis may make that size depend on what the source has done recently. A source that responded strongly to the preceding words might, for instance, respond less to the next one, as in [neural adaptation](https://en.wikipedia.org/wiki/Neural_adaptation).
+The forward model says where a response is observed but is silent about how large the response at the source is, and a linking hypothesis may make that size depend on what the source has done recently. A source that responded strongly to the preceding words might, for instance, respond less to the next one, as in [neural adaptation](https://en.wikipedia.org/wiki/Neural_adaptation).
 
 `recovery` implements one such hypothesis. Let $a_{is}$ be the amplitude of the response of source $s$ to event $i$ in the absence of any history, $d_{js}$ the drive that source $s$ received from event $j$, and $H \in \mathbb{R}^{E \times E}$ a *history matrix* whose entry $H_{ij}$ weights the influence of event $j$ on event $i$. For a gain $g$, the attenuated amplitude is
 
 $$a'_{is} = \frac{a_{is}}{1 + g \sum_{j} H_{ij} \, \lvert d_{js} \rvert}. \tag{4}$$
 
-The weighted past in the denominator is computed separately for each source, and it uses the magnitude of each drive, so positive and negative drives attenuate alike. When $g = 0$ or row $i$ of $H$ is zero, the amplitude is unchanged.
+The weighted past in the denominator is computed separately for each source, and it uses the magnitude of each drive, and so positive and negative drives attenuate alike. When $g = 0$ or row $i$ of $H$ is zero, the amplitude is unchanged.
 
 Three properties of (4) are the caller's responsibility. First, the code does not restrict $H$ to earlier events: the caller sets $H_{ij} = 0$ whenever event $j$ is concurrent with or later than event $i$, and a matrix that violates this lets the future attenuate the present. Second, the decay of influence with elapsed time is whatever the caller encodes in the nonzero entries of $H$. Third, the denominator is at least one only when $g \ge 0$ and $H$ has nonnegative entries; the code does not check either condition. Whether amplitudes in fact recover in this way is an empirical question that (4) allows a model to pose, by comparing a fit with $g$ free against a fit with $g = 0$.
 
