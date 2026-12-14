@@ -1,6 +1,6 @@
 # Parser linking
 
-Suppose a parser combines two expressions at *saw* and holds a dependency open until *them*. To test whether either operation predicts a reading time or a neural signal, we need a *linking hypothesis*: a statement of which quantity is read from the parser, when that quantity was available, and how it enters the distribution of the response. Each part can be gotten wrong independently. A count read from a completed analysis was not available at the word it is assigned to, a count assigned to a word's onset on the stimulus clock may be misplaced on the recording clock, and a count that enters a reading time and a hemodynamic signal in the same way ignores how the two responses are generated.
+Suppose a parser combines two expressions at *saw* and holds a dependency open until *them*. To test whether either operation predicts a reading time or a neural signal, we need a *linking hypothesis*: a statement of which quantity is read from the parser, when that quantity was available, and how it enters the distribution of the response. Each part can fail independently of the other two. A count read from a completed analysis was not available at the word it is assigned to; a count assigned to a word's onset on the stimulus clock may be misplaced on the recording clock; and a count that enters a reading time and a hemodynamic signal in the same way ignores how the two responses are generated.
 
 This workspace provides four [QVR](https://quivers.dev/reference/qvr/) packages that state a linking hypothesis in these three parts, together with worked analyses of public behavioral and neural recordings. Let $w_1, \ldots, w_n$ be the words of a stimulus, let $s_t$ be the state of a parser that has received the prefix $w_{1..t}$, and let $y$ be a recording. The linking problem is to specify
 
@@ -18,7 +18,7 @@ Each module of the workspace is a [literate program](https://quivers.dev/referen
 
 ## The packages
 
-The four packages follow (1) from left to right. The table lists what each provides and the mathematics it implements.
+The four packages follow the lines of (1) from top to bottom. The table lists what each provides and the mathematics it implements.
 
 | Package | Provides | Mathematical content |
 |---|---|---|
