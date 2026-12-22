@@ -12,7 +12,7 @@ description = "QVR packages for relating parser-state measures to time-aligned b
 [source]
 packages = ["examples/examples", "examples/neural_anchor_data", "examples/proof_ports", "examples/recording_benchmark_data", "examples/recordings", "examples/refinement_example"]
 
-[bootstrap.grammar]
+[bootstrap.grammars]
 repository = "quivers-dev/grammars"
 commit = "5fca4fb2edf910479d57b386ec15ef168fa8bf6e"
-path = "packages/grammar"
+workspace = true
