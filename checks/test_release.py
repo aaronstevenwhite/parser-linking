@@ -16,7 +16,13 @@ from quivers.packages import atindex
 from quivers.packages import release
 from quivers.packages.versions import Version
 
-ROOT = Path(__file__).resolve().parents[1]
+# The source check resolves dependencies through temporary local manifests.
+# Release fixtures exercise the authored, publisher-qualified declarations.
+ROOT = Path(
+    os.environ.get("QVR_CI_SOURCE_ROOT")
+    or os.environ.get("PARSER_LINKING_RELEASE_ROOT")
+    or Path(__file__).resolve().parents[1]
+).resolve()
 spec = importlib.util.spec_from_file_location("qvr_ci", ROOT / ".github" / "qvr-ci.py")
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
@@ -45,7 +51,7 @@ class ReleaseTest(unittest.TestCase):
         self.config = ci.read(ci.CONFIG)
         self.identity = {
             **self.config["release"],
-            "tag": "v0.1.0",
+            "tag": f"v{self.config['release']['version']}",
             "git": "https://github.com/aaronstevenwhite/parser-linking.git",
             "commit": "a" * 40,
         }
@@ -164,17 +170,23 @@ class ReleaseTest(unittest.TestCase):
             ci.check_existing(self.identity, member, MemoryPublisher(self.records))
 
     def test_workspace_members_must_satisfy_internal_minimum_versions(self):
-        timecourse = self.manifests["timecourse"][1]["package"]
-        timecourse["version"] = "0.1.1"
+        upstream = self.manifests["state_measures"][1]["package"]
+        minimum = self.manifests["parser_observers"][1]["dependencies"][
+            "state_measures"
+        ]["version"]
+        version = Version.parse(upstream["version"])
+        compatible = version.with_(patch=version.patch + 1).render()
+        upstream["version"] = compatible
         ordered = ci.ordered_members(self.manifests, self.identity["publisher"])
         selected = {member["name"]: member for member in ordered}
-        self.assertEqual(selected["timecourse"]["version"], "0.1.1")
+        self.assertEqual(selected["state_measures"]["version"], compatible)
         self.assertEqual(
-            selected["response_models"]["dependencies"]["timecourse"]["version"],
-            "0.1.0",
+            selected["parser_observers"]["dependencies"]["state_measures"]["version"],
+            minimum,
         )
-        timecourse["version"] = "0.2.0"
-        with self.assertRaisesRegex(ValueError, "workspace member version 0.2.0"):
+        incompatible = Version(major=version.major + 1, minor=0, patch=0).render()
+        upstream["version"] = incompatible
+        with self.assertRaisesRegex(ValueError, "workspace member version"):
             ci.ordered_members(self.manifests, self.identity["publisher"])
 
     def test_only_unchanged_member_trees_can_reuse_existing_versions(self):
@@ -231,7 +243,7 @@ class ReleaseTest(unittest.TestCase):
         state = self.manifests["state_measures"][1]
         state["dependencies"] = {
             "parser_observers": {
-                "version": "0.1.0",
+                "version": self.manifests["parser_observers"][1]["package"]["version"],
                 "package": f"@{self.identity['publisher']}/parser_observers",
             }
         }

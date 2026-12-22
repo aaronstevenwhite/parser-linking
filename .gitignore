@@ -5,7 +5,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 /work/recordings/
-!/examples/recordings/benchmark_data/qvr.lock
-/examples/recordings/benchmark_data/data/
-!/examples/recordings/neural/anchor_data/qvr.lock
-/examples/recordings/neural/anchor_data/data/
+!/examples/recording_benchmark_data/qvr.lock
+/examples/recording_benchmark_data/data/
+!/examples/neural_anchor_data/qvr.lock
+/examples/neural_anchor_data/data/

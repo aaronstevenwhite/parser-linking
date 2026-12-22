@@ -5,8 +5,8 @@ import random
 from types import SimpleNamespace
 import unittest
 
-from examples.recordings.neural.factorial_retrieval import retrieval_evidence
-from examples.recordings.shared import factorial_state as state
+from examples.recordings.benchmarks.neural.factorial_retrieval import retrieval_evidence
+from examples.recordings.benchmarks.shared import factorial_state as state
 
 
 def commitment(key, *positions):

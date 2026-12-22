@@ -7,11 +7,11 @@ from unittest.mock import patch
 import numpy as np
 from scipy.stats import multivariate_normal, multivariate_t
 
-from examples.recordings.neural.compare_meeg_models import parser_gain_scores
-from examples.recordings.neural.fit_meeg_pool import PEAKS, Moments, prepare_design
-from examples.recordings.neural.innovation_scale import InnovationScale, Trace
-from examples.recordings.neural.neural_predictors import BASELINE, MEASURES
-from examples.recordings.neural.observation_fit import (
+from examples.recordings.benchmarks.neural.compare_meeg_models import parser_gain_scores
+from examples.recordings.benchmarks.neural.fit_meeg_pool import PEAKS, Moments, prepare_design
+from examples.recordings.benchmarks.neural.innovation_scale import InnovationScale, Trace
+from examples.recordings.benchmarks.neural.neural_predictors import BASELINE, MEASURES
+from examples.recordings.benchmarks.neural.observation_fit import (
     Observation,
     SourceRegression,
     ar2_observation,
@@ -192,7 +192,7 @@ class ObservationFitTest(unittest.TestCase):
         analytical = np.linalg.solve(a.T @ a + prior, a.T @ y + prior @ center.ravel())
         np.testing.assert_allclose(anchored.ravel(), analytical, atol=1e-8)
         with patch(
-            "examples.recordings.neural.observation_fit.cg",
+            "examples.recordings.benchmarks.neural.observation_fit.cg",
             return_value=(np.zeros(4), 400),
         ):
             fallback, _ = SourceRegression(records, (0, 1), precision).fit(penalty)

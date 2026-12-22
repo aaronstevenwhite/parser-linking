@@ -1,0 +1,212 @@
+---
+title: "Modeling responses to a recognized prefix"
+description: "Carry one accepted prefix report through alignment and convolution to reading-time, fixation, electrode and BOLD predictions, each checkable by hand."
+---
+
+One report of a parser becomes a prediction about a recording in three steps: the report is placed at a time on the recording's clock, its value is spread over the samples that follow according to a lag kernel, and the resulting mean enters a likelihood suited to the kind of response. The recording examples take these steps at the scale of a corpus, where it is hard to see what any one of them contributes. This module takes them for a single report from a two-word input, so that every intermediate value can be checked by hand.
+
+The report is the one that [`proof_ports.mg`](mg.qvr.md) produces at *Jo* in *sees Jo*, where the recognizer first accepts the prefix. The module gives it a weight, places it at the onset of *Jo* with [`timecourse.alignment`](https://github.com/quivers-dev/timeseries/blob/main/packages/timecourse/src/timecourse/alignment.qvr.md), and convolves the resulting event train with a fast kernel and with the hemodynamic kernel of [`fmri.response`](https://github.com/quivers-dev/timeseries/blob/main/packages/fmri/src/fmri/response.qvr.md). It then scores a reading time, a fixation, and an electrode sample. The weight, the kernels and the observed values are chosen for ease of calculation, and the resulting numbers illustrate the computation only.
+
+## From an accepted prefix to an event
+
+Let $r_t = (o_t, t, v_t)$ be the report at cut $t$, with occurrence $o_t$, availability index $t$, and verdict $v_t$. `accepted` keeps the reports whose verdict is $\mathrm{Parsed}$ and replaces the verdict with a weight $\beta$, giving the marks
+
+$$
+K = \lbrace (o_t, t, \beta) : v_t = \mathrm{Parsed}(d) \text{ for some } d \rbrace. \tag{1}
+$$
+
+An *anchor* $(o, \tau, q)$ assigns an occurrence $o$ a time $\tau$ on the recording clock and a share $q \in [0, 1]$. [`place`](https://github.com/quivers-dev/timeseries/blob/main/packages/timecourse/src/timecourse/alignment.qvr.md) emits one event for each anchor of each mark and requires the shares of a mark's anchors to sum to one, and `amplitudes` multiplies the value by the share. The mark $(o, t, \beta)$ with anchors $(o, \tau_1, q_1), \ldots, (o, \tau_n, q_n)$ thus contributes the events
+
+$$
+(\tau_i, t, q_i \beta), \qquad i = 1, \ldots, n, \qquad \sum_{i=1}^{n} q_i = 1, \tag{2}
+$$
+
+each of which keeps the availability index of its report. In the fixture, the only accepted report is $(\text{object}, 2, \beta)$, and its one anchor places it at $\tau = 1$ second on the trial clock with share 1.
+
+The following definitions build the fixture. `accepted` computes (1), and `drivers` runs the recognizer on *sees Jo*, converts the reports to marks and places them, returning the `Problem` of `place` in `D.Err` when the anchors do not satisfy the constraint in (2). `canonical_double_gamma` fixes the parameters of the hemodynamic kernel that (5) below states.
+
+```qvr
+import mg.chains as G
+import mg.derivations as T
+import mg.recognizer as MG
+import parser_observers.runs as P
+import proof_ports.mg as Port
+import chronometry as C
+import chronometry.events as L
+import clocks as Clock
+import convolution as K
+import convolution.encode as E
+import electrophysiology.forward as F
+import fmri.response as H
+import observation.series as O
+import reading.sequences as FixationScores
+import state_measures as S
+import std.data as D
+import timecourse as TC
+import timecourse.alignment as A
+
+define canonical_double_gamma(lag : Real) : Real !{} =
+    let parameters : H.GammaDifference.Parameters = {peak_delay = 6.0, undershoot_delay = 16.0, peak_dispersion = 1.0, undershoot_dispersion = 1.0, ratio = 6.0, onset = 0.0}
+    H.double_gamma(parameters, lag)
+
+family TrialClock : Type
+    constructor TrialClock : TrialClock
+
+family Evidence : Type
+    constructor Evidence : Evidence
+
+define accepted(
+    reports : D.List[P.Report[MG.Recognition](S.Prefix)], weight : Real,
+) : D.List[TC.Mark[Real, Evidence]] !{} =
+    D.filter_map[P.Report[MG.Recognition](S.Prefix), TC.Mark[Real, Evidence]](mark, reports)
+where
+    define mark(entry : P.Report[MG.Recognition](S.Prefix)) : D.Option[TC.Mark[Real, Evidence]] !{} =
+        let P.PrefixReport(report) = entry
+        case report.value
+            MG.Parsed(_) =>
+                return D.Some({occurrence = report.occurrence, available = Clock.Tick[Evidence](report.available), value = weight})
+            _ =>
+                return D.None
+
+define drivers(weight : Real, clock : Clock.Clock[TrialClock](Clock.Metric)) : D.Result[TC.Problem, TC.Stream[TC.Mark[A.Allocated[Real], Evidence], TrialClock, TC.Point]] !{} =
+    let rules : G.Rules = {order = G.Structural, locality = G.UniqueAtMove, specifiers = G.Transparent, heads = false, covert = false, rightward = false}
+    let verb = T.Item("sees", G.Sel(G.ByStatus, G.Separate, "d", G.Cat("v", G.End)))
+    let noun = T.Item("Jo", G.Cat("d", G.End))
+    let lexicon = D.Cons(verb, D.Cons(noun, D.Nil))
+    let input = D.Cons({occurrence = "verb", value = "sees"}, D.Cons({occurrence = "object", value = "Jo"}, D.Nil))
+    let reports <- Port.recognize_prefixes({rules = rules, lexicon = lexicon, start = "v"}, input)
+    let marks <- accepted(reports, weight)
+    let anchors : D.List[A.Anchor] = D.Cons({occurrence = "object", time = 1.0, share = 1.0}, D.Nil)
+    A.place[Real, Evidence, TrialClock](clock, marks, anchors)
+```
+
+## Predicted responses and their likelihoods
+
+Before any kernel is applied, [`through`](https://github.com/quivers-dev/timeseries/blob/main/packages/timecourse/src/timecourse.qvr.md) restricts the stream to the events whose availability index is at most a stated cut, here 2. For events $(\tau_e, t_e, a_e)$ and a kernel $k$, [`sample_points`](https://github.com/quivers-dev/timeseries/blob/main/packages/convolution/src/convolution/encode.qvr.md) then evaluates the [convolution](https://en.wikipedia.org/wiki/Convolution) of the event train with $k$ at each acquisition time $u_j$:
+
+$$
+\nu_j = \sum_{e : t_e \leq 2} a_e k(u_j - \tau_e). \tag{3}
+$$
+
+The tests use two kernels. The fast kernel is the unit-height triangle with peak $p = 0.25$ and end $c = 1$ seconds,
+
+$$
+k_\triangle(\lambda) = \max\Bigl(0, \min\Bigl(\frac{\lambda}{p}, \frac{c - \lambda}{c - p}\Bigr)\Bigr), \tag{4}
+$$
+
+and the slow kernel `double_gamma` is a difference of two gamma densities with shapes 6 and 16 and unit scale, with the second weighted by $1/6$:
+
+$$
+k_\gamma(\lambda) = \frac{\lambda^{5} e^{-\lambda}}{5!} - \frac{1}{6} \cdot \frac{\lambda^{15} e^{-\lambda}}{15!} \quad \text{for } \lambda > 0, \qquad k_\gamma(\lambda) = 0 \quad \text{for } \lambda \leq 0. \tag{5}
+$$
+
+Both kernels are zero at nonpositive lags, so no sample before an event responds to it. With $\beta = 2$ and the event at $\tau = 1$, (3) and (4) give $\nu = 2 k_\triangle(-0.5) = 0$ at $u = 0.5$ and $\nu = 2 k_\triangle(0.25) = 2$ at $u = 1.25$. Under (5), the response at $u = 0.5$ is again zero and the response at $u = 6$ is $2 k_\gamma(5) > 0$.
+
+The value $\nu = 2$ at $u = 1.25$ is then the predictor in three likelihoods. Let $\varphi(x; m, s)$ be the normal density with mean $m$ and standard deviation $s$.
+
+First, a reading time of $y = 2$ seconds is scored under a log-normal distribution with log-mean $0.1 \nu$ and log-standard deviation $0.4$:
+
+$$
+\log p(y) = \log \varphi(\log y; 0.1 \nu, 0.4) - \log y. \tag{6}
+$$
+
+Second, a fixation that selects target 1 of two targets with logits $(0, \nu)$, and whose duration is missing, is scored by the log of a softmax probability, to which a missing duration adds nothing:
+
+$$
+\log p(\text{target } 1) = \nu - \log\bigl(e^{0} + e^{\nu}\bigr). \tag{7}
+$$
+
+Third, an electrode sample $y = 2.1$ is scored as one independent Gaussian observation with mean $\nu$ and standard deviation $0.3$, that is, $\log \varphi(2.1; \nu, 0.3)$.
+
+The test also maps two source amplitudes to two sensors with the linear observation operator [`raw_project`](https://github.com/quivers-dev/timeseries/blob/main/packages/electrophysiology/src/electrophysiology/forward.qvr.md), $y = W x$. `raw_project` takes the field with one row per source, and so the argument in the test is the transpose of $W$. With $W$ having rows $(1, 0.5)$ and $(0, 1)$ and $x = (\nu, \nu / 2)$, the first sensor reads $1.25 \nu$, which exceeds the first source alone because the second source also projects to it.
+
+## Tests
+
+The first test runs the entire chain. It checks the two values of (3) under the triangular kernel exactly, checks under the double-gamma kernel that the response is zero at $u = 0.5$ and that it equals the $2 k_\gamma(5) \approx 0.350882$ of (5) at $u = 6$ to within $10^{-12}$, and requires that each of the three likelihoods be defined and that the first sensor exceed its first source. The second test evaluates the three likelihoods at $\nu = 2$ and compares each with its closed form, (6), (7), and the Gaussian log-density, to within $10^{-12}$ in double precision.
+
+The third test applies `accepted` to the recognizer's reports on two prefixes. No prefix of *sees different* parses, and the test requires the empty list of marks. For *sees Jo*, it requires exactly one mark, with the occurrence `object`, the availability index 2 and the value $\beta = 2$.
+
+```qvr
+define fast_response(lag : Real) : Real !{} =
+    K.triangle_value(0.25, 1.0, lag)
+
+define amplitude(mark : TC.Mark[Real, Evidence]) : Real !{} =
+    return mark.value
+
+define modality_checks() : Bool !{} =
+    let run : Clock.Run = {session = "study", run = "trial"}
+    let clock = Clock.MetricClock(TrialClock, run, "elapsed", 1.0)
+    let aligned <- drivers(2.0, clock)
+    case aligned
+        D.Ok(allocated) =>
+            let source <- A.amplitudes[Evidence, TrialClock](allocated)
+            let observable <- TC.through[Real, Evidence, TrialClock, TC.Point](source, Clock.Tick[Evidence](2))
+            let values <- TC.map_payload[TC.Mark[Real, Evidence], Real, TrialClock, TC.Point](amplitude, observable)
+            let entries <- TC.entries_of(values)
+            let fast <- E.sample_points[2](entries, [0.5, 1.25], fast_response)
+            let bold <- E.sample_points[2](entries, [0.5, 6.0], canonical_double_gamma)
+            compare_modalities(fast, bold)
+        D.Err(_) =>
+            return false
+
+define compare_modalities(neural : Real[Fin 2], hemodynamic : Real[Fin 2]) : Bool !{} =
+    let duration_score <- L.lognormal(C.Time(2.0), neural[1] * 0.1, 0.4)
+    let gaze <- FixationScores.lognormal_fixation[2]([0.0, neural[1]], 1, C.Missing, 0.0, 0.4)
+    let electrodes <- O.gaussian_iid[1]([2.1], [neural[1]], [true], 0.3)
+    let sensors <- F.raw_project[1, 2, 2]([[neural[1], neural[1] / 2.0]], [[1.0, 0.0], [0.5, 1.0]])
+    let peak = exp(5.0 * log(5.0) - 5.0) / 120.0
+    let undershoot = exp(15.0 * log(5.0) - 5.0) / (6.0 * 1307674368000.0)
+    let expected_bold = 2.0 * (peak - undershoot)
+    case (duration_score, gaze, electrodes)
+        (D.Ok(_), D.Ok(_), D.Ok(_)) =>
+            return neural[0] == 0.0 && neural[1] == 2.0 && hemodynamic[0] == 0.0 && hemodynamic[1] > 0.0 && abs(hemodynamic[1] - expected_bold) < 1e-12 && sensors[0, 0] > neural[1]
+        _ =>
+            return false
+
+test "one MG report drives duration, gaze, sensor and BOLD predictions" [numbers=float64] =
+    expect modality_checks()
+
+define recognized(object : String) : D.List[TC.Mark[Real, Evidence]] !{} =
+    let rules : G.Rules = {order = G.Structural, locality = G.UniqueAtMove, specifiers = G.Transparent, heads = false, covert = false, rightward = false}
+    let verb = T.Item("sees", G.Sel(G.ByStatus, G.Separate, "d", G.Cat("v", G.End)))
+    let noun = T.Item("Jo", G.Cat("d", G.End))
+    let lexicon = D.Cons(verb, D.Cons(noun, D.Nil))
+    let input = D.Cons({occurrence = "verb", value = "sees"}, D.Cons({occurrence = "object", value = object}, D.Nil))
+    let reports <- Port.recognize_prefixes({rules = rules, lexicon = lexicon, start = "v"}, input)
+    accepted(reports, 2.0)
+
+define marks_accepted_prefixes() : Bool !{} =
+    let unparsed <- recognized("different")
+    let parsed <- recognized("Jo")
+    case (unparsed, parsed)
+        (D.Nil, D.Cons(mark, D.Nil)) =>
+            let available <- Clock.tick_index[Evidence](mark.available)
+            return mark.occurrence == "object" && available == 2 && mark.value == 2.0
+        _ =>
+            return false
+
+test "only an accepted prefix becomes a mark" =
+    expect marks_accepted_prefixes()
+
+define closed_forms() : Bool !{} =
+    let duration_score <- L.lognormal(C.Time(2.0), 0.2, 0.4)
+    let gaze <- FixationScores.lognormal_fixation[2]([0.0, 2.0], 1, C.Missing, 0.0, 0.4)
+    let electrodes <- O.gaussian_iid[1]([2.1], [2.0], [true], 0.3)
+    case (duration_score, gaze, electrodes)
+        (D.Ok(duration), D.Ok(landing), D.Ok(sample)) =>
+            let z = (log(2.0) - 0.2) / 0.4
+            let expected_duration = -0.9189385332046727 - log(0.4) - 0.5 * z * z - log(2.0)
+            let expected_landing = 2.0 - log(1.0 + exp(2.0))
+            let w = (2.1 - 2.0) / 0.3
+            let expected_sample = -0.9189385332046727 - log(0.3) - 0.5 * w * w
+            return abs(duration - expected_duration) < 1e-12 && abs(landing - expected_landing) < 1e-12 && abs(sample - expected_sample) < 1e-12
+        _ =>
+            return false
+
+test "the three likelihoods equal their closed forms" [numbers=float64] =
+    expect closed_forms()
+```
+
+One report thus yields predictions for a duration, a discrete choice, a fast sampled signal, and a slow one. All four share the marks, the anchors, and the availability cut. The duration, the choice, and the fast signal share the triangular kernel and differ in their likelihoods, and the slow prediction evaluates the double-gamma kernel at its own acquisition times.
+
+The [recording examples](../../../recordings/src/recordings.qvr.md) apply this chain to reading times, eye movements, EEG, MEG, and fMRI. In place of the projection and kernel used here, they use the sensor models of [`electrophysiology.forward`](https://github.com/quivers-dev/timeseries/blob/main/packages/electrophysiology/src/electrophysiology/forward.qvr.md) and the vascular models of [`fmri.vascular`](https://github.com/quivers-dev/timeseries/blob/main/packages/fmri/src/fmri/vascular.qvr.md).

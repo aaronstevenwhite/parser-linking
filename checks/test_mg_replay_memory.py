@@ -15,7 +15,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 ROOTS_ENV = "PARSER_LINKING_MG_REPLAY_ROOTS"
-MODULE = ROOT / "examples/proof_ports/proof_ports/mg_memory.qvr.md"
+CI_PACKAGES_ENV = "QVR_CI_PACKAGES"
+MODULE = ROOT / "examples/proof_ports/src/proof_ports/mg_memory_fixture.qvr.md"
 WORDS = ("sees", "Jo")
 
 
@@ -111,10 +112,14 @@ class MGReplayMemoryTest(unittest.TestCase):
                 )
 
     @unittest.skipUnless(
-        os.environ.get(ROOTS_ENV), "Requires the staged QVR source roots."
+        os.environ.get(CI_PACKAGES_ENV) or os.environ.get(ROOTS_ENV),
+        "Requires the staged QVR source roots.",
     )
     def test_literate_agreement_uses_the_current_proof_ages(self):
-        roots = json.loads(os.environ[ROOTS_ENV])
+        if CI_PACKAGES_ENV in os.environ:
+            roots = list(json.loads(os.environ[CI_PACKAGES_ENV]).values())
+        else:
+            roots = json.loads(os.environ[ROOTS_ENV])
         root_args = [arg for root in roots for arg in ("--root", root)]
         for proof, expected_tenure, agrees in (
             (ORDINARY, ORDINARY.overt_tenure, True),

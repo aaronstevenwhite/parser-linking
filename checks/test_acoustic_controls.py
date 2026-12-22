@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from examples.recordings.neural import acoustic_controls as acoustics
+from examples.recordings.benchmarks.neural import acoustic_controls as acoustics
 
 
 class AcousticControlsTest(unittest.TestCase):

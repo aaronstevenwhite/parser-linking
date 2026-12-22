@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from examples.recordings.shared.layers_recordings import (
+from examples.recordings.benchmarks.shared.layers_recordings import (
     Observation,
     Recording,
     SignalArray,

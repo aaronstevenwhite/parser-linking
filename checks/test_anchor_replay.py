@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from quivers.packages.workspace import Workspace
 
-from examples.recordings.neural import replay_anchors as replay
+from examples.recordings.benchmarks.neural import replay_anchors as replay
 
 
 def digest(content):
@@ -101,6 +101,22 @@ class AnchorReplayTest(unittest.TestCase):
                 events.write_bytes(b"modified event table")
                 with self.assertRaisesRegex(ValueError, "archived event tables"):
                     replay.prepare(prepared, None, None, package, validate_only=True)
+
+    def test_prepare_one_modality_without_other_recordings(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            prepared, package = self.prepare_inputs(root)
+            (prepared / "decoded" / "meg-1-0-0" / "events.tsv").unlink()
+            workspace = root / "replay"
+            with (
+                patch.object(replay, "acquisitions", side_effect=lambda _, mode: [(mode, "1", "0", "0")]),
+                patch.object(replay, "run") as run,
+            ):
+                groups = replay.prepare(prepared, root / "cache", workspace, package, modalities=("eeg",))
+                self.assertEqual(groups, {"eeg": ("eeg-1-0-0",)})
+                run.assert_called_once()
+                staged = workspace / "inputs" / "decoded"
+                self.assertEqual(tuple(path.name for path in staged.iterdir()), ("eeg-1-0-0",))
 
     def test_locked_pair_rejects_wrong_checkpoint(self):
         with TemporaryDirectory() as temp:

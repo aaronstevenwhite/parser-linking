@@ -5,9 +5,9 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from examples.recordings.shared.mg_backends import Readout, parseport_tree, trf_readout
-from examples.recordings.shared.parser_features import Event, group_sentences, read_events, write_dataset
-from examples.recordings.shared.word_surprisal import score_batch
+from examples.recordings.benchmarks.shared.mg_backends import Readout, parseport_tree, trf_readout
+from examples.recordings.benchmarks.shared.parser_features import Event, group_sentences, read_events, write_dataset
+from examples.recordings.benchmarks.shared.word_surprisal import score_batch
 
 
 class ParserFeaturesTest(unittest.TestCase):
@@ -97,7 +97,7 @@ class ParserFeaturesTest(unittest.TestCase):
         self.assertEqual(actual.measures["parser_parse_depth"], 5.5)
 
     def test_native_frontier_age_precedes_current_word_reanalysis(self):
-        from examples.recordings.neural.state_readouts import (
+        from examples.recordings.benchmarks.neural.state_readouts import (
             NATIVE_CONTROLS, NATIVE_HELD, NATIVE_MEASURES, NATIVE_OFFSET, native_readouts,
         )
 
@@ -130,7 +130,7 @@ class ParserFeaturesTest(unittest.TestCase):
 
     def test_history_depends_only_on_the_observed_prefix(self):
         import numpy as np
-        from examples.recordings.neural.state_readouts import HISTORY_INPUTS, history_readouts
+        from examples.recordings.benchmarks.neural.state_readouts import HISTORY_INPUTS, history_readouts
 
         words = [SimpleNamespace(sentence_id=s, position_in_sentence=p)
                  for s, p in [("a", 1), ("a", 2), ("a", 3), ("a", 4), ("b", 1), ("b", 3)]]

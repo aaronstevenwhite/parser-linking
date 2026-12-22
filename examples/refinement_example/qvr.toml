@@ -1,0 +1,9 @@
+[package]
+name = "refinement_example"
+version = "0.1.0"
+quivers = ">=0.95"
+modules = ["refinement_example", "refinement_example.equivalence", "refinement_example.observations"]
+source = "src"
+
+[dependencies]
+state_measures = { path = "../../packages/state_measures" }

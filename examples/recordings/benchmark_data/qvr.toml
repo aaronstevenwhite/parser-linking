@@ -1,7 +1,0 @@
-[package]
-name = "recording_benchmark_data"
-version = "0.1.0"
-modules = []
-
-[data]
-predictors = { path = "data/parser-linking-predictors.zip" }

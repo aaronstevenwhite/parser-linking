@@ -4,7 +4,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
-from shutil import copyfile
+from shutil import copyfile, copytree
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 from quivers.packages.workspace import PackageError, Workspace
 
-from examples.recordings.reproduce import (
+from examples.recordings.benchmarks.reproduce import (
     ARCHIVES,
     DATA_PACKAGE,
     REFERENCE_REPORTS,
@@ -32,6 +32,7 @@ class RecordingReplayTest(unittest.TestCase):
             data = package / "data"
             data.mkdir(parents=True)
             copyfile(DATA_PACKAGE / "qvr.toml", package / "qvr.toml")
+            copytree(DATA_PACKAGE / "src", package / "src")
             events = root / "events.tsv"
             events.write_bytes(b"stimulus")
             table = b"run_id\tword_id\tparser_merge_count\nrun\t1\t2\n"
@@ -93,7 +94,7 @@ class ReportComparisonTest(unittest.TestCase):
             expected = {"eeg-history-assessment.json", "meg-assessment.json"}
             with (
                 ZipFile(bundle) as archive,
-                patch("examples.recordings.reproduce.REFERENCE_REPORTS", expected),
+                patch("examples.recordings.benchmarks.reproduce.REFERENCE_REPORTS", expected),
             ):
                 summary = compare(archive, reports)
             self.assertEqual(
@@ -140,7 +141,7 @@ class ReportComparisonTest(unittest.TestCase):
             with (
                 ZipFile(bundle) as archive,
                 patch(
-                    "examples.recordings.reproduce.REFERENCE_REPORTS",
+                    "examples.recordings.benchmarks.reproduce.REFERENCE_REPORTS",
                     {"eeg-assessment.json"},
                 ),
             ):
@@ -156,13 +157,13 @@ class ReportComparisonTest(unittest.TestCase):
 
         reports = Path("reports")
         with (
-            patch("examples.recordings.reproduce.run", record),
+            patch("examples.recordings.benchmarks.reproduce.run", record),
             patch(
-                "examples.recordings.reproduce.acquisitions",
+                "examples.recordings.benchmarks.reproduce.acquisitions",
                 lambda root, suite: [[suite, "1", "0", "0"]],
             ),
             patch(
-                "examples.recordings.reproduce.stage",
+                "examples.recordings.benchmarks.reproduce.stage",
                 lambda source, archive, destination, profile: destination,
             ),
         ):
@@ -180,7 +181,7 @@ class ReportComparisonTest(unittest.TestCase):
                 for name in sorted(REFERENCE_REPORTS)[1:]:
                     archive.writestr(f"reference/{name}", "{}")
             with ZipFile(bundle) as archive:
-                with self.assertRaisesRegex(ValueError, "original reports"):
+                with self.assertRaisesRegex(ValueError, "reference reports"):
                     compare(archive, Path(directory))
 
 
@@ -200,8 +201,8 @@ class FetchTest(unittest.TestCase):
                 )
             }
             with (
-                patch("examples.recordings.reproduce.RELEASE", served.as_uri()),
-                patch("examples.recordings.reproduce.ARCHIVES", archives),
+                patch("examples.recordings.benchmarks.reproduce.RELEASE", served.as_uri()),
+                patch("examples.recordings.benchmarks.reproduce.ARCHIVES", archives),
             ):
                 with self.assertRaisesRegex(ValueError, "integrity check"):
                     fetch_archives(("benchmark",))

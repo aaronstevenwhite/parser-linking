@@ -1,0 +1,10 @@
+[package]
+name = "recordings"
+version = "0.2.0"
+quivers = ">=0.95"
+modules = ["recordings", "recordings.parsers", "recordings.parseport", "recordings.mapping", "recordings.reproduce", "recordings.shared.recording_models", "recordings.behavioral", "recordings.behavioral.behavior_scores", "recordings.behavioral.scores", "recordings.behavioral.pilots", "recordings.neural", "recordings.neural.meeg_models", "recordings.neural.neural_models", "recordings.neural.fmri", "recordings.neural.pilots", "recordings.neural.factorial", "recordings.neural.factorial_measures", "recordings.neural.factorial_expectations", "recordings.neural.factorial_crossing", "recordings.neural.model_sample", "recordings.neural.factorial_runs", "recordings.neural.follow_up", "recordings.references"]
+source = "src"
+
+[workspaces]
+timeseries = { version = "0.1.0", workspace = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/timeseries" }
+process_models = { version = "0.1.0", workspace = "@did:plc:34mbm5v3umztwvvgnttvcz6e/process_models" }

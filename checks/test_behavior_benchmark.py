@@ -7,9 +7,10 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
+from scipy.special import expit
 
-from examples.recordings.behavioral.behavior_benchmark import BehaviorScores, Prediction, _splits
-from examples.recordings.behavioral.behavior_data import EVENT_COLUMNS, StimulusWord, _record, read_benchmark
+from examples.recordings.benchmarks.behavioral.behavior_benchmark import BehaviorScores, Prediction, _splits
+from examples.recordings.benchmarks.behavioral.behavior_data import EVENT_COLUMNS, StimulusWord, _record, read_benchmark
 
 
 class BehaviorBenchmarkTest(unittest.TestCase):
@@ -51,10 +52,25 @@ class BehaviorBenchmarkTest(unittest.TestCase):
         np.testing.assert_allclose(
             density, -0.5 * np.log(2 * np.pi) - np.log(durations)
         )
+        with self.assertRaisesRegex(ValueError, "InvalidObservation"):
+            scores.contributions(Prediction(np.asarray([1.0, 0.0]), np.zeros(2), 1.0))
+        with self.assertRaisesRegex(ValueError, "InvalidParameters"):
+            scores.contributions(Prediction(durations, np.log(durations), 0.0))
 
         fixated = np.asarray([1, 0])
         mass = scores.contributions(Prediction(fixated, np.log([1.0, 3.0]), None))
         np.testing.assert_allclose(mass, np.log([0.5, 0.25]))
+
+        lags = scores.lags(np.asarray([0, 0, 1, 1]), np.asarray([2.0, 3.0, 5.0, 7.0]))
+        np.testing.assert_array_equal(lags, [[2, 3, 5, 7], [0, 2, 0, 5], [0, 0, 0, 0]])
+
+        nodes, weights = np.polynomial.hermite.hermgauss(9)
+        means, scale = np.asarray([-2.0, 0.0, 3.0]), 1.25
+        expected = expit(means[:, None] + np.sqrt(2.0) * scale * nodes) @ weights
+        np.testing.assert_allclose(
+            scores.reader_probability(means, scale), expected / np.sqrt(np.pi),
+            rtol=1e-14, atol=1e-14,
+        )
 
     def test_read_roundtrip_and_artifact_integrity(self):
         with TemporaryDirectory() as tmp:

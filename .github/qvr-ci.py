@@ -17,6 +17,10 @@ from urllib.parse import urlencode
 
 import tomlkit
 
+from quivers.packages import atindex, release as package_release
+from quivers.packages.git import GitCache
+from quivers.packages.versions import Version
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / ".github" / "qvr-ci.toml"
 NAME = re.compile(r"[a-z_][a-z0-9_]*")
@@ -95,8 +99,6 @@ def member_manifests(root: Path) -> dict:
 
 
 def ordered_members(members: dict, publisher: str) -> list[dict]:
-    from quivers.packages.versions import Version
-
     pending = {}
     for name, (path, manifest) in members.items():
         deps = {}
@@ -146,26 +148,33 @@ def ordered_members(members: dict, publisher: str) -> list[dict]:
 
 
 def source(cfg: dict) -> None:
-    from quivers.packages.versions import Version
-
     member_manifests(ROOT)
     check_workspace_tool()
-    run(sys.executable, "-m", "unittest", "discover", "-s", "checks")
     with TemporaryDirectory(prefix="qvr-workspace-") as tmp:
-        stage = Path(tmp)
+        stage = Path(tmp).resolve()
         repo = stage / "source"
         shutil.copytree(
             ROOT,
             repo,
             ignore=shutil.ignore_patterns(
-                ".git", ".qvr", "qvr.lock", ".venv", "__pycache__", ".ruff_cache"
+                ".git",
+                ".qvr",
+                "qvr.lock",
+                ".venv",
+                "__pycache__",
+                ".ruff_cache",
+                "work",
             ),
         )
         packages = {
             name: repo / relative
             for name, (relative, _) in member_manifests(repo).items()
         }
-        packages["proof_ports"] = repo / "examples" / "proof_ports"
+        sources = tuple(repo / path for path in cfg["source"]["packages"])
+        for directory in sources:
+            name = read(directory / "qvr.toml")["package"]["name"]
+            packages[name] = directory
+        bundles: dict[str, dict[str, Path]] = {}
         for name, pin in cfg["bootstrap"].items():
             directory = stage / name
             directory.mkdir()
@@ -184,14 +193,56 @@ def source(cfg: dict) -> None:
                 cwd=directory,
             )
             git("checkout", "-q", "--detach", pin["commit"], cwd=directory)
-            if read(directory / "qvr.toml")["package"]["name"] != name:
-                raise ValueError(
-                    f"The source pin for {name} describes another package."
-                )
-            packages[name] = directory
+            if pin.get("workspace"):
+                release = read(directory / ".github" / "qvr-ci.toml")["release"]
+                if release["workspace"] != name:
+                    raise ValueError(
+                        f"The source pin for {name} describes another workspace."
+                    )
+                members = read(directory / "qvr-workspace.toml")["workspace"]["members"]
+                bundle: dict[str, Path] = {}
+                for member in members:
+                    path = (directory / member).resolve()
+                    if not path.is_relative_to(directory / "packages"):
+                        raise ValueError(f"Invalid member path: {member}.")
+                    found = read(path / "qvr.toml")["package"]["name"]
+                    if found in bundle:
+                        raise ValueError(f"Repeated workspace member {found}.")
+                    bundle[found] = path
+                bundles[name] = bundle
+            else:
+                if read(directory / "qvr.toml")["package"]["name"] != name:
+                    raise ValueError(
+                        f"The source pin for {name} describes another package."
+                    )
+                bundle = {name: directory}
+            for member, path in bundle.items():
+                if member in packages:
+                    raise ValueError(f"Two source pins provide {member}.")
+                packages[member] = path
         for directory in packages.values():
             path = directory / "qvr.toml"
+            authored = read(path)
             doc = tomlkit.parse(path.read_text(encoding="utf-8"))
+            if "dependencies" not in doc:
+                doc["dependencies"] = tomlkit.table()
+            for name, requirement in authored.get("workspaces", {}).items():
+                if name not in bundles:
+                    raise ValueError(f"No reviewed workspace source pin for {name}.")
+                release = read(stage / name / ".github" / "qvr-ci.toml")["release"]
+                minimum = Version.parse(requirement["version"])
+                actual = Version.parse(release["version"])
+                if not minimum.compatible(actual) or actual.key() < minimum.key():
+                    raise ValueError(
+                        f"The source pin for {name} must satisfy {minimum.render()}."
+                    )
+                for member, member_path in bundles[name].items():
+                    if member not in doc["dependencies"]:
+                        doc["dependencies"][member] = {
+                            "path": os.path.relpath(member_path, directory)
+                        }
+            if "workspaces" in doc:
+                del doc["workspaces"]
             for name, declaration in read(path).get("dependencies", {}).items():
                 if name not in packages:
                     raise ValueError(f"No reviewed source pin for {name}.")
@@ -215,17 +266,26 @@ def source(cfg: dict) -> None:
             path.write_text(tomlkit.dumps(doc), encoding="utf-8")
         run("qvr", "lock", "--workspace", cwd=repo)
         run("qvr", "build", "--workspace", "--offline", cwd=repo)
-        recordings = repo / "examples" / "recordings"
-        modules = {
-            repo / "examples": "parse_timecourse.qvr.md",
-            recordings / "behavioral": "behavior_scores.qvr.md",
-            recordings / "neural": "neural_models.qvr.md",
-            recordings / "shared": "recording_models.qvr.md",
-        }
-        paths = [repo / path for path, _ in member_manifests(repo).values()]
-        paths.append(packages["proof_ports"])
-        paths.extend(root / name for root, name in modules.items())
-        roots = [str(path) for path in (*packages.values(), *modules)]
+        for directory in sources:
+            run("qvr", "lock", cwd=directory)
+            run("qvr", "build", "--offline", cwd=directory)
+        run(
+            sys.executable,
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "checks",
+            cwd=repo,
+            env={**os.environ, "PARSER_LINKING_RELEASE_ROOT": str(ROOT)},
+        )
+        def source_root(directory: Path) -> Path:
+            manifest = read(directory / "qvr.toml")["package"]
+            return directory / manifest.get("source", ".")
+
+        paths = [source_root(repo / path) for path, _ in member_manifests(repo).values()]
+        paths.extend(source_root(directory) for directory in sources)
+        roots = [str(source_root(directory)) for directory in packages.values()]
         literate = {
             file
             for file in (repo / "examples").rglob("*.qvr.md")
@@ -255,8 +315,8 @@ def source(cfg: dict) -> None:
                 "PARSER_LINKING_MG_REPLAY_ROOTS": json.dumps(roots),
             },
         )
-        for example in ("fit_parse_timecourse.py", "semiring_example.py"):
-            run(sys.executable, f"examples/{example}", cwd=repo)
+        for example in ("fit_parse_timecourse", "semiring_example"):
+            run(sys.executable, "-m", f"examples.examples.benchmarks.{example}", cwd=repo)
 
 
 def github_api(path: str) -> dict:
@@ -368,8 +428,6 @@ def require_main_ci(identity: dict) -> None:
 
 
 def check_existing(identity: dict, member: dict, publisher):
-    from quivers.packages.versions import Version
-
     version = Version.parse(member["version"])
     if version not in publisher.versions(member["name"]):
         return None
@@ -418,21 +476,18 @@ def check_existing(identity: dict, member: dict, publisher):
 
 
 def plan(cfg: dict, output: Path) -> None:
-    from quivers.packages.atindex import Publisher
-    from quivers.packages.versions import Version
-
     identity = release_identity(cfg)
     require_main_ci(identity)
     members = ordered_members(member_manifests(ROOT), identity["publisher"])
     names = {member["name"] for member in members}
-    publisher = Publisher.open(identity["publisher"])
+    publisher = atindex.Publisher.open(identity["publisher"])
     for member in members:
         check_existing(identity, member, publisher)
         for name, ref in member["dependencies"].items():
             if name in names:
                 continue
             actor = ref["package"][1:].rsplit("/", 1)[0]
-            dependency = Publisher.open(actor)
+            dependency = atindex.Publisher.open(actor)
             minimum = Version.parse(ref["version"])
             if not any(
                 minimum.compatible(version) and version.key() >= minimum.key()
@@ -492,10 +547,6 @@ def workspace_command(identity: dict, *options: str) -> None:
 
 
 def publish(cfg: dict, file: Path) -> None:
-    from quivers.packages import atindex
-    from quivers.packages.git import GitCache
-    from quivers.packages.release import publish_record
-
     identity = release_identity(cfg)
     require_main_ci(identity)
     if not os.environ.get("QVR_ATPROTO_IDENTIFIER") or not os.environ.get(
@@ -524,7 +575,7 @@ def publish(cfg: dict, file: Path) -> None:
             continue
         # A first release resolves a sibling through the public PDS only after
         # that sibling has been written. This preflight runs before each write.
-        entry, _ = publish_record(
+        entry, _ = package_release.publish_record(
             actor,
             identity["git"],
             identity["commit"],
@@ -595,10 +646,8 @@ def install_as_consumer(identity: dict, members: list[dict], publisher) -> None:
 
 
 def verify(cfg: dict) -> None:
-    from quivers.packages.atindex import Publisher
-
     identity = release_identity(cfg)
-    publisher = Publisher.open(identity["publisher"])
+    publisher = atindex.Publisher.open(identity["publisher"])
     for member in ordered_members(member_manifests(ROOT), identity["publisher"]):
         if check_existing(identity, member, publisher) is None:
             raise ValueError(f"Missing published version of {member['name']}.")
