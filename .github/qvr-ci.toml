@@ -16,3 +16,13 @@ packages = ["examples/examples", "examples/neural_anchor_data", "examples/proof_
 repository = "quivers-dev/grammars"
 commit = "5fca4fb2edf910479d57b386ec15ef168fa8bf6e"
 workspace = true
+
+[bootstrap.timeseries]
+repository = "quivers-dev/timeseries"
+commit = "2d929c70245a6697e50e7c6d5791e301b8c2e28c"
+workspace = true
+
+[bootstrap.process_models]
+repository = "aaronstevenwhite/process-models"
+commit = "53074a6506b1916057e22c3b1d9d7b13b104cbbb"
+workspace = true
