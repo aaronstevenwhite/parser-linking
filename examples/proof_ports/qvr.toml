@@ -1,7 +1,7 @@
 [package]
 name = "proof_ports"
 version = "0.1.0"
-quivers = ">=0.95"
+quivers = ">=0.97"
 modules = ["proof_ports", "proof_ports.mg", "proof_ports.mg_memory", "proof_ports.mg_memory_fixture", "proof_ports.study", "proof_ports.timed"]
 source = "src"
 

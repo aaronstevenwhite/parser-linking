@@ -127,13 +127,13 @@ def _snapshot(graph: subproofs.SubproofGraph) -> state.Snapshot:
         The commitments and their precedence.
     """
     commitments = tuple(
-        state.Commitment(_label(path), positions)
+        state.Commitment(id=_label(path), footprint=positions)
         for path, positions in graph.footprints.items()
     )
     precedence = tuple(
         (_label(path), _label(path[:-1])) for path in graph.footprints if path
     )
-    return state.Snapshot(graph.boundary, commitments, precedence)
+    return state.Snapshot(boundary=graph.boundary, commitments=commitments, precedence=precedence)
 
 
 def _random_bundle(rng: random.Random) -> tuple[str, ...]:
@@ -268,24 +268,24 @@ def _transition_evidence(
     def snapshot(prefix: list[dict]) -> state.Snapshot:
         boundary = sum(event["operation"] == "scan" for event in prefix)
         commitments = tuple(
-            state.Commitment(_label(event["path"]), _dominated(event["path"], prefix))
+            state.Commitment(id=_label(event["path"]), footprint=_dominated(event["path"], prefix))
             for event in prefix
             if event["operation"].startswith(("merge", "move"))
         )
-        return state.Snapshot(boundary, commitments)
+        return state.Snapshot(boundary=boundary, commitments=commitments)
 
     introductions = tuple(
         state.TransitionEvent(
-            "introduced",
-            state.Commitment(
-                _label(event["path"]), _dominated(event["path"], events[:index])
+            direction="introduced",
+            commitment=state.Commitment(
+                id=_label(event["path"]), footprint=_dominated(event["path"], events[:index])
             ),
         )
         for index, event in enumerate(events[first:last], start=first)
         if event["operation"].startswith(("merge", "move"))
     )
     return state.TransitionEvidence(
-        snapshot(events[:first]), snapshot(events[:last]), introductions
+        previous=snapshot(events[:first]), current=snapshot(events[:last]), trace=introductions
     )
 
 
@@ -297,7 +297,7 @@ class AdapterRegistryAgreementTest(unittest.TestCase):
             hypothesis, admitted = _random_hypothesis(rng)
             graph = subproofs.subproof_graph(hypothesis, admitted)
             trees += bool(graph.footprints)
-            evidence = state.OutstandingEvidence(_snapshot(graph))
+            evidence = state.OutstandingEvidence(current=_snapshot(graph))
             for weight in subproofs.WEIGHTS:
                 aggregates = subproofs._aggregates(graph, weight)
                 for column, aggregate in enumerate(subproofs.AGGREGATES):
@@ -361,7 +361,7 @@ class AdapterRegistryAgreementTest(unittest.TestCase):
                     step=rng.randint(0, closed_step),
                 )
                 closed = state.ClockPoint(word=closed_word, step=closed_step)
-                closures.append(state.Lifetime(f"closed:{index}", opened, closed))
+                closures.append(state.Lifetime(id=f"closed:{index}", opened=opened, closed=closed))
             queue = [
                 SimpleNamespace(
                     path=(1,) * (depth + 1),
@@ -376,13 +376,13 @@ class AdapterRegistryAgreementTest(unittest.TestCase):
             )
             open_lifetimes = tuple(
                 state.Lifetime(
-                    f"open:{index}",
-                    state.ClockPoint(word=item.born.word, step=item.born.step),
+                    id=f"open:{index}",
+                    opened=state.ClockPoint(word=item.born.word, step=item.born.step),
                 )
                 for index, item in enumerate(queue)
             )
             evidence = state.PersistenceEvidence(
-                current, (*closures, *open_lifetimes), previous
+                current=current, lifetimes=(*closures, *open_lifetimes), previous=previous
             )
             for cell, value in zip(trace.TRACE_PERSISTENCE_CELLS, values, strict=True):
                 with self.subTest(cell=cell, closures=closures, queue=queue):

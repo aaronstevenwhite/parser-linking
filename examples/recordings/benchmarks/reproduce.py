@@ -17,12 +17,12 @@ from zipfile import ZipFile
 
 from quivers.packages.workspace import Workspace
 
-from examples.recordings.benchmarks.shared.import_recordings import fetch
-from examples.recordings.benchmarks.shared.parser_features import file_hash
+from examples.recordings.benchmarks.shared.public_recordings import fetch
+from examples.recordings.benchmarks.shared.parser_events import file_hash
 
 DATA_PACKAGE = Path(__file__).parents[2] / "recording_benchmark_data"
 ANCHOR_PACKAGE = Path(__file__).parents[2] / "neural_anchor_data"
-RELEASE = "https://github.com/aaronstevenwhite/parser-linking/releases/download/v0.2.0"
+RELEASE = "https://github.com/aaronstevenwhite/parser-linking/releases/download/predictors-2026-12-16"
 ARCHIVES = {
     "benchmark": (
         DATA_PACKAGE,

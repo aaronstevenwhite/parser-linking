@@ -102,10 +102,23 @@ define replay_agrees(nested : Bool, first : Int, second : Int) : Bool !{} =
             case (a, b)
                 (D.Some(x), D.Some(y)) =>
                     return first_token && second_token && x == first && y == second
-                _ =>
+                (D.None, _) =>
                     return false
-        _ =>
+                (D.Some(_), D.None) =>
+                    return false
+        (D.None, _) =>
             return false
+        (D.Some(_), D.None) =>
+            return false
+
+# The verdicts that the workspace check reads with the tenures that the
+# FeatureMG parser records: each proof agrees with its own tenures, and the
+# nested proof disagrees with the tenures of the direct one.
+define replay_verdicts(direct_first : Int, direct_second : Int, nested_first : Int, nested_second : Int) : Bool !{} =
+    let direct <- replay_agrees(false, direct_first, direct_second)
+    let crossed <- replay_agrees(true, direct_first, direct_second)
+    let nested <- replay_agrees(true, nested_first, nested_second)
+    return direct && not crossed && nested
 ```
 
 ## Tests
@@ -160,6 +173,9 @@ test "a proof that fails to converge has no memory value or change" =
 test "the two licensed proofs have different overt leaf tenures" =
     expect replay_agrees(false, 1, 2)
     expect replay_agrees(true, 2, 4)
+    expect not replay_agrees(true, 1, 2)
+    expect replay_verdicts(1, 2, 2, 4)
+    expect not replay_verdicts(1, 2, 1, 2)
 
 define checks_sums() : Bool !{} =
     let (grammar, direct) <- fixture(false)

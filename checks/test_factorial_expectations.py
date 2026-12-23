@@ -22,7 +22,7 @@ from examples.recordings.benchmarks.shared.expectation_scores import (
     score_expectations,
 )
 from examples.recordings.benchmarks.shared.merge_candidates import merge
-from examples.recordings.benchmarks.shared.parser_features import file_hash
+from examples.recordings.benchmarks.shared.parser_events import file_hash
 
 
 def shifted_log_sum(shifted_terms, delta):

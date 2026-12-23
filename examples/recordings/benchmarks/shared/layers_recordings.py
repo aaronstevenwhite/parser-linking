@@ -6,35 +6,35 @@ import csv
 import json
 import math
 import re
-from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Iterable
+from typing import Iterable
 
-if TYPE_CHECKING:
-    from numpy import ndarray
+import didactic.api as dx
+from lairs.records._generated.acquisition import Participant, Session
+from lairs.records._generated.annotation import AnnotationLayer
+from lairs.records._generated.expression import Expression
+from lairs.records._generated.media import Media
+from lairs.records._generated.segmentation import Segmentation
+from lairs.store import Repository
+import numpy as np
 
-if __package__:
-    from .layers_artifacts import artifact_fields, verify_artifact
-else:
-    from examples.recordings.benchmarks.shared.layers_artifacts import artifact_fields, verify_artifact
+from examples.recordings.benchmarks.shared.layers_artifacts import artifact_fields, verify_artifact
 
 
-@dataclass(frozen=True)
-class Word:
+class Word(dx.Model):
     word_id: str
     word: str
     onset_s: float
     duration_s: float
     sentence_id: str
     position_in_sentence: int
-    features: dict[str, str] = field(default_factory=dict)
+    features: dict[str, str] = dx.field(default_factory=dict)
 
 
-@dataclass(frozen=True)
-class Observation:
+class Observation(dx.Model):
     observation_id: str
     time_s: float | None
     value: float
@@ -43,28 +43,40 @@ class Observation:
     status: str = "observed"
 
 
-@dataclass(frozen=True)
-class SignalArray:
-    times_s: ndarray
-    values: ndarray
+class SignalArray(dx.Model):
+    """A dense response: sample times, one column per channel, and the geometry.
+
+    Parameters
+    ----------
+    times_s : np.ndarray
+        The sample times in seconds on the recording clock.
+    values : np.ndarray
+        The samples, one row per time and one column per channel.
+    channels : tuple[str, ...]
+        The channel names in column order.
+    geometry : dict
+        The acquisition geometry as decoded JSON.
+    """
+
+    times_s: np.ndarray = dx.field(opaque=True)
+    values: np.ndarray = dx.field(opaque=True)
     channels: tuple[str, ...]
-    geometry: dict = field(default_factory=dict)
+    geometry: dict = dx.field(default_factory=dict, opaque=True)
 
 
-@dataclass(frozen=True)
-class Recording:
+class Recording(dx.Model):
     run_id: str
     modality: str
     clock: str
     source_url: str
     response_url: str
     license: str
-    words: list[Word]
-    observations: list[Observation]
+    words: tuple[Word, ...]
+    observations: tuple[Observation, ...]
     unit: str
     sample_hz: float | None = None
     source_response_license: str | None = None
-    signal: SignalArray | None = None
+    signal: SignalArray | None = dx.field(default=None, opaque=True)
     participant_id: str | None = None
     acquisition_id: str | None = None
 
@@ -96,8 +108,6 @@ def _validate(run: Recording) -> None:
     ):
         raise ValueError(f"{run.run_id} has an invalid sampling rate.")
     if run.signal is not None:
-        from numpy import all, diff, isfinite
-
         values, times, channels = (
             run.signal.values,
             run.signal.times_s,
@@ -112,9 +122,9 @@ def _validate(run: Recording) -> None:
             or len(channels) != len(set(channels))
             or values.shape != (len(times), len(channels))
             or times[0] < 0
-            or not all(diff(times) > 0)
-            or not all(isfinite(times))
-            or not all(isfinite(values))
+            or not np.all(np.diff(times) > 0)
+            or not np.all(np.isfinite(times))
+            or not np.all(np.isfinite(values))
         ):
             raise ValueError(f"{run.run_id} has an invalid sampled array.")
     words = {}
@@ -183,8 +193,6 @@ def _license(spdx: str) -> dict:
 
 
 def _write_array(directory: Path, run: Recording) -> dict:
-    from numpy import asarray, savez_compressed
-
     signal = run.signal
     if signal is None:
         return {}
@@ -194,11 +202,11 @@ def _write_array(directory: Path, run: Recording) -> dict:
     ).encode("utf-8")
     geometry = path.parent / f"{sha256(geometry_bytes).hexdigest()}.geometry.json"
     path.parent.mkdir(exist_ok=True)
-    savez_compressed(
+    np.savez_compressed(
         path,
         times_s=signal.times_s,
         values=signal.values,
-        channels=asarray(signal.channels),
+        channels=np.asarray(signal.channels),
     )
     if not geometry.exists():
         geometry.write_bytes(geometry_bytes)
@@ -218,7 +226,6 @@ def _read_array(directory: Path, response: dict) -> SignalArray | None:
     attrs = _feature_values(response)
     if "artifact_path" not in attrs:
         return None
-    from numpy import load
 
     sample_file = verify_artifact(directory, response)
     geometry_file = verify_artifact(
@@ -229,9 +236,9 @@ def _read_array(directory: Path, response: dict) -> SignalArray | None:
         },
     )
     geometry = json.loads(geometry_file.read_text(encoding="utf-8"))
-    with load(sample_file, allow_pickle=False) as data:
+    with np.load(sample_file, allow_pickle=False) as data:
         return SignalArray(
-            data["times_s"], data["values"], tuple(data["channels"].tolist()), geometry
+            times_s=data["times_s"], values=data["values"], channels=tuple(data["channels"].tolist()), geometry=geometry
         )
 
 
@@ -490,11 +497,7 @@ def _make_records(run: Recording, created: str, array: dict) -> tuple[dict, dict
     observations = layer(
         "observations", "span", response_annotations, mediaRefs=[response]
     )
-    metadata = {
-        item.name: getattr(run, item.name)
-        for item in fields(run)
-        if item.name not in {"words", "observations", "signal"}
-    }
+    metadata = run.model_dump(exclude={"words", "observations", "signal"})
     return records, {
         **metadata,
         "session": session,
@@ -540,24 +543,17 @@ def _write_tsvs(directory: Path, recordings: Iterable[Recording]) -> None:
         obs_writer.writeheader()
         for run in recordings:
             for word in run.words:
-                row = asdict(word)
+                row = word.model_dump()
                 row["features"] = json.dumps(
                     word.features, ensure_ascii=False, sort_keys=True
                 )
                 word_writer.writerow({"run_id": run.run_id, **row})
             for obs in run.observations:
-                obs_writer.writerow({"run_id": run.run_id, **asdict(obs)})
+                obs_writer.writerow({"run_id": run.run_id, **obs.model_dump()})
 
 
 def write_layers(directory: Path, recordings: Iterable[Recording]) -> str:
     """Validate the generated Layers models, then commit a local snapshot."""
-    from lairs.records._generated.acquisition import Participant, Session
-    from lairs.records._generated.annotation import AnnotationLayer
-    from lairs.records._generated.expression import Expression
-    from lairs.records._generated.media import Media
-    from lairs.records._generated.segmentation import Segmentation
-    from lairs.store import Repository
-
     directory = directory.resolve()
     if directory.exists():
         raise FileExistsError(f"Choose a new output directory: {directory}")
@@ -612,8 +608,6 @@ def read_layers(
     sample_channels: set[str] | None = None,
 ) -> list[Recording]:
     """Read the stimulus and response values committed to the Lairs repository."""
-    from lairs.store import Repository
-
     index = json.loads((directory / "recording.json").read_text(encoding="utf-8"))
     if index["schema"] != 1:
         raise ValueError("Unsupported recording index version.")
@@ -651,13 +645,13 @@ def read_layers(
                 features = _feature_values(annotation)
                 words.append(
                     Word(
-                        features.pop("word_id"),
-                        token["text"],
-                        span["startNanos"] / 1e9,
-                        (span["endingNanos"] - span["startNanos"]) / 1e9,
-                        features.pop("sentence_id"),
-                        int(features.pop("position_in_sentence")),
-                        features,
+                        word_id=features.pop("word_id"),
+                        word=token["text"],
+                        onset_s=span["startNanos"] / 1e9,
+                        duration_s=(span["endingNanos"] - span["startNanos"]) / 1e9,
+                        sentence_id=features.pop("sentence_id"),
+                        position_in_sentence=int(features.pop("position_in_sentence")),
+                        features=features,
                     )
                 )
         responses = []
@@ -667,12 +661,12 @@ def read_layers(
                 span = annotation["anchor"].get("temporalSpan")
                 responses.append(
                     Observation(
-                        features["observation_id"],
-                        None if span is None else span["startNanos"] / 1e9,
-                        float(annotation["value"]),
-                        features.get("word_id"),
-                        annotation["label"],
-                        features["status"],
+                        observation_id=features["observation_id"],
+                        time_s=None if span is None else span["startNanos"] / 1e9,
+                        value=float(annotation["value"]),
+                        word_id=features.get("word_id"),
+                        channel=annotation["label"],
+                        status=features["status"],
                     )
                 )
         signal = _read_array(directory, response)
@@ -682,20 +676,18 @@ def read_layers(
                     continue
                 responses.extend(
                     Observation(
-                        f"sample-{i}-c{column}",
-                        float(time),
-                        float(value),
-                        None,
-                        channel,
-                        signal.geometry.get("channel_status", {}).get(
-                            channel, "observed"
-                        ),
+                        observation_id=f"sample-{i}-c{column}",
+                        time_s=float(time),
+                        value=float(value),
+                        word_id=None,
+                        channel=channel,
+                        status=signal.geometry.get("channel_status", {}).get(channel, "observed"),
                     )
                     for i, (time, value) in enumerate(
                         zip(signal.times_s, signal.values[:, column], strict=True)
                     )
                 )
-        recording = Recording(**run, words=words, observations=responses, signal=signal)
+        recording = Recording(**run, words=tuple(words), observations=tuple(responses), signal=signal)
         _validate(recording)
         runs.append(recording)
     return runs
@@ -703,8 +695,6 @@ def read_layers(
 
 def read_signal(directory: Path, run_id: str) -> SignalArray:
     """Read one dense response array and its acquisition geometry."""
-    from lairs.store import Repository
-
     index = json.loads((directory / "recording.json").read_text(encoding="utf-8"))
     entry = next((row for row in index["runs"] if row["run_id"] == run_id), None)
     if index["schema"] != 1 or entry is None:

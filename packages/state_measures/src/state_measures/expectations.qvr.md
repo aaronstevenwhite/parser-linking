@@ -187,6 +187,16 @@ test "an unchanged formal distribution assigns all surprisal to the word" =
 
 test "excluded prior mass and reweighting both count toward the formal score" =
     expect reweighted() == (2.0, 2.0) exactly
+
+define residual[n : Nat](word : Real, posterior : Real[Fin n], log_prior : Real[Fin n], log_posterior : Real[Fin n]) : Real !{} =
+    let result <- decompose[n](word, posterior, log_prior, log_posterior)
+    return result.formal + result.lexical - word * sum(posterior)
+
+property "the two scores sum to the surprisal times the posterior mass over three outcomes" forall (word : Real, posterior : Real[Fin 3], log_prior : Real[Fin 3], log_posterior : Real[Fin 3]) =
+    expect residual[3](word, posterior, log_prior, log_posterior) == 0.0 exactly
+
+property "the two scores sum to the surprisal times the posterior mass over one outcome" forall (word : Real, posterior : Real[Fin 1], log_prior : Real[Fin 1], log_posterior : Real[Fin 1]) =
+    expect residual[1](word, posterior, log_prior, log_posterior) == 0.0 exactly
 ```
 
 The posterior in (1) is a distribution over the alternatives that a

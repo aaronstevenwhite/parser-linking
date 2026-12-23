@@ -140,31 +140,58 @@ The code below declares the two record types and the family of terms, and
 defines `specialize`, which folds the alternatives of a sum and the parts of a product with the operations of the semiring.
 
 ```qvr
-export family Algebra[K : Type] : Type = {zero : K, one : K, plus : K * K -> K !{}, times : K * K -> K !{}}
-export family Semimodule[K : Type, V : Type] : Type = {zero : V, plus : V * V -> V !{}, scale : K * V -> V !{}}
+export signature WeightAlgebra
+    family K : Type
+    define zero() : K !{}
+    define one() : K !{}
+    define plus(x : K, y : K) : K !{}
+    define times(x : K, y : K) : K !{}
+    equations
+        plus_assoc : plus(plus(x, y), z) = plus(x, plus(y, z))
+        plus_comm : plus(x, y) = plus(y, x)
+        plus_unit : plus(zero, x) = x
+        times_assoc : times(times(x, y), z) = times(x, times(y, z))
+        times_comm : times(x, y) = times(y, x)
+        times_unit : times(one, x) = x
+        distrib : times(x, plus(y, z)) = plus(times(x, y), times(x, z))
+        annihilate : times(zero, x) = zero
+
+export module RealWeights : WeightAlgebra
+    export family K : Type = Real
+    export define zero() : Real !{} =
+        return 0.0
+    export define one() : Real !{} =
+        return 1.0
+    export define plus(x : Real, y : Real) : Real !{} =
+        return x + y
+    export define times(x : Real, y : Real) : Real !{} =
+        return x * y
 
 export family SumProduct[G : Type] : Type
     constructor Atom : G -> SumProduct[G]
     constructor Choice : D.List[SumProduct[G]] -> SumProduct[G]
     constructor Sequence : D.List[SumProduct[G]] -> SumProduct[G]
 
-export define specialize[G : Type, K : Type](
-    algebra : Algebra[K], image : G -> K !{}, term : SumProduct[G],
-) : K !{} =
-    case term
-        Atom(generator) =>
-            image(generator)
-        Choice(alternatives) =>
-            D.fold_left[SumProduct[G], K](add, algebra.zero, alternatives)
-        Sequence(parts) =>
-            D.fold_left[SumProduct[G], K](multiply, algebra.one, parts)
-where
-    define add(total : K, alternative : SumProduct[G]) : K !{} =
-        let value <- specialize[G, K](algebra, image, alternative)
-        algebra.plus(total, value)
-    define multiply(total : K, part : SumProduct[G]) : K !{} =
-        let value <- specialize[G, K](algebra, image, part)
-        algebra.times(total, value)
+export module Evaluation(A : WeightAlgebra)
+    export define specialize[G : Type](image : G -> A.K !{}, term : SumProduct[G]) : A.K !{} =
+        case term
+            Atom(generator) =>
+                image(generator)
+            Choice(alternatives) =>
+                let start <- A.zero()
+                D.fold_left[SumProduct[G], A.K](add, start, alternatives)
+            Sequence(parts) =>
+                let start <- A.one()
+                D.fold_left[SumProduct[G], A.K](multiply, start, parts)
+    where
+        define add(total : A.K, alternative : SumProduct[G]) : A.K !{} =
+            let value <- specialize[G](image, alternative)
+            A.plus(total, value)
+        define multiply(total : A.K, part : SumProduct[G]) : A.K !{} =
+            let value <- specialize[G](image, part)
+            A.times(total, value)
+
+export module Inside = Evaluation(RealWeights)
 ```
 
 ## The expectation semiring
@@ -234,28 +261,56 @@ requirement on the caller. The code below defines `expectation` and the two
 real-valued instances.
 
 ```qvr
-# The weight algebra must be a commutative semiring and features a semimodule over it.
-export define expectation[K : Type, V : Type](
-    weights : Algebra[K], features : Semimodule[K, V],
-) : Algebra[K * V] !{} =
-    return {zero = (weights.zero, features.zero), one = (weights.one, features.zero), plus = plus_moments, times = times_moments}
-where
-    define plus_moments(a : K * V, b : K * V) : K * V !{} =
-        let mass <- weights.plus(a[0], b[0])
-        let feature <- features.plus(a[1], b[1])
+export signature Semimodule
+    module Scalars : WeightAlgebra
+    family V : Type
+    define zero() : V !{}
+    define plus(u : V, v : V) : V !{}
+    define scale(k : Scalars.K, v : V) : V !{}
+    equations
+        plus_assoc : plus(plus(u, v), w) = plus(u, plus(v, w))
+        plus_comm : plus(u, v) = plus(v, u)
+        plus_unit : plus(zero, v) = v
+        scale_vectors : scale(k, plus(u, v)) = plus(scale(k, u), scale(k, v))
+        scale_scalars : scale(Scalars.plus(k, l), v) = plus(scale(k, v), scale(l, v))
+        scale_compose : scale(Scalars.times(k, l), v) = scale(k, scale(l, v))
+        scale_one : scale(Scalars.one, v) = v
+        scale_zero : scale(Scalars.zero, v) = zero
+
+export module Expectation(F : Semimodule) : WeightAlgebra
+    export family K : Type = F.Scalars.K * F.V
+    export define zero() : F.Scalars.K * F.V !{} =
+        let mass <- F.Scalars.zero()
+        let feature <- F.zero()
         return (mass, feature)
-    define times_moments(a : K * V, b : K * V) : K * V !{} =
-        let mass <- weights.times(a[0], b[0])
-        let left <- features.scale(b[0], a[1])
-        let right <- features.scale(a[0], b[1])
-        let feature <- features.plus(left, right)
+    export define one() : F.Scalars.K * F.V !{} =
+        let mass <- F.Scalars.one()
+        let feature <- F.zero()
+        return (mass, feature)
+    export define plus(a : F.Scalars.K * F.V, b : F.Scalars.K * F.V) : F.Scalars.K * F.V !{} =
+        let mass <- F.Scalars.plus(a[0], b[0])
+        let feature <- F.plus(a[1], b[1])
+        return (mass, feature)
+    export define times(a : F.Scalars.K * F.V, b : F.Scalars.K * F.V) : F.Scalars.K * F.V !{} =
+        let mass <- F.Scalars.times(a[0], b[0])
+        let left <- F.scale(b[0], a[1])
+        let right <- F.scale(a[0], b[1])
+        let feature <- F.plus(left, right)
         return (mass, feature)
 
-export define real_weights() : Algebra[Real] !{} =
-    return {zero = 0.0, one = 1.0, plus = D.add_real, times = D.mul_real}
+export module ScalarFeatures : Semimodule
+    export module Scalars = RealWeights
+    export family V : Type = Real
+    export define zero() : Real !{} =
+        return 0.0
+    export define plus(u : Real, v : Real) : Real !{} =
+        return u + v
+    export define scale(k : Real, v : Real) : Real !{} =
+        return k * v
 
-export define scalar_features() : Semimodule[Real, Real] !{} =
-    return {zero = 0.0, plus = D.add_real, scale = D.mul_real}
+export module RealExpectation = Expectation(ScalarFeatures)
+
+export module Moments = Evaluation(RealExpectation)
 ```
 
 ## Tests
@@ -293,13 +348,10 @@ define weighted_edges(edge : Real * Real) : Real * Real !{} =
     return (edge[0], edge[0] * edge[1])
 
 define moment_example() : Real * Real !{} =
-    let weights <- real_weights()
-    let features <- scalar_features()
-    let algebra <- expectation[Real, Real](weights, features)
     let first = Sequence(D.Cons(Atom((0.5, 1.0)), D.Cons(Atom((0.5, 2.0)), D.Nil)))
     let second = Atom((0.75, 4.0))
     let choices = Choice(D.Cons(first, D.Cons(second, D.Nil)))
-    specialize[Real * Real, Real * Real](algebra, weighted_edges, choices)
+    Moments.specialize[Real * Real](weighted_edges, choices)
 
 test "expectation algebra composes events and pools their alternatives" =
     expect moment_example() == (1.0, 3.75) exactly
@@ -307,32 +359,56 @@ test "expectation algebra composes events and pools their alternatives" =
 define edge_weight(edge : Real * Real) : Real !{} =
     return edge[0]
 
-define larger(a : Real, b : Real) : Real !{} =
-    if a < b then
-        return b
-    else
-        return a
+family Score : Type deriving (Eq)
+    constructor Impossible : Score
+    constructor Finite : Real -> Score
 
-define best_weights() : Algebra[Real] !{} =
-    return {zero = 0.0, one = 1.0, plus = larger, times = D.mul_real}
+module BestScores : WeightAlgebra
+    export family K : Type = Score
+    export define zero() : Score !{} =
+        return Impossible
+    export define one() : Score !{} =
+        return Finite(0.0)
+    export define plus(x : Score, y : Score) : Score !{} =
+        case (x, y)
+            (Impossible, _) =>
+                return y
+            (Finite(_), Impossible) =>
+                return x
+            (Finite(a), Finite(b)) =>
+                if a < b then
+                    return y
+                else
+                    return x
+    export define times(x : Score, y : Score) : Score !{} =
+        case (x, y)
+            (Finite(a), Finite(b)) =>
+                return Finite(a + b)
+            (Impossible, _) =>
+                return Impossible
+            (Finite(_), Impossible) =>
+                return Impossible
 
-define total_and_best() : Real * Real !{} =
-    let sum_product <- real_weights()
-    let max_product <- best_weights()
+module Best = Evaluation(BestScores)
+
+define edge_score(edge : Real * Real) : Score !{} =
+    return Finite(edge[0])
+
+define total_and_best() : Real * Score !{} =
     let first = Sequence(D.Cons(Atom((0.5, 1.0)), D.Cons(Atom((0.5, 2.0)), D.Nil)))
     let second = Atom((0.75, 4.0))
     let choices = Choice(D.Cons(first, D.Cons(second, D.Nil)))
-    let total <- specialize[Real * Real, Real](sum_product, edge_weight, choices)
-    let best <- specialize[Real * Real, Real](max_product, edge_weight, choices)
+    let total <- Inside.specialize[Real * Real](edge_weight, choices)
+    let logs = Sequence(D.Cons(Atom((-1.0, 1.0)), D.Cons(Atom((-1.0, 2.0)), D.Nil)))
+    let single = Atom((-0.5, 4.0))
+    let log_choices = Choice(D.Cons(logs, D.Cons(single, D.Nil)))
+    let best <- Best.specialize[Real * Real](edge_score, log_choices)
     return (total, best)
 
-test "sum-product gives the total weight and max-product the best analysis" =
-    expect total_and_best() == (1.0, 0.75) exactly
+test "sum-product gives the total weight and max-plus the best analysis" =
+    expect total_and_best() == (1.0, Finite(-0.5)) exactly
 
 define factored_and_expanded() : Real * Real * Real * Real !{} =
-    let weights <- real_weights()
-    let features <- scalar_features()
-    let algebra <- expectation[Real, Real](weights, features)
     let a : SumProduct[Real * Real] = Atom((0.5, 1.0))
     let b : SumProduct[Real * Real] = Atom((0.25, 2.0))
     let c : SumProduct[Real * Real] = Atom((0.5, 4.0))
@@ -341,12 +417,109 @@ define factored_and_expanded() : Real * Real * Real * Real !{} =
     let left = Sequence(D.Cons(a, D.Cons(c, D.Nil)))
     let right = Sequence(D.Cons(b, D.Cons(c, D.Nil)))
     let expanded = Choice(D.Cons(left, D.Cons(right, D.Nil)))
-    let x <- specialize[Real * Real, Real * Real](algebra, weighted_edges, factored)
-    let y <- specialize[Real * Real, Real * Real](algebra, weighted_edges, expanded)
+    let x <- Moments.specialize[Real * Real](weighted_edges, factored)
+    let y <- Moments.specialize[Real * Real](weighted_edges, expanded)
     return (x[0], x[1], y[0], y[1])
 
 test "a factored term and its expansion have the same weight and first moment" =
     expect factored_and_expanded() == (0.375, 2.0, 0.375, 2.0) exactly
+
+define analyses[G : Type](term : SumProduct[G]) : D.List[D.List[G]] !{} =
+    case term
+        Atom(generator) =>
+            return D.Cons(D.Cons(generator, D.Nil), D.Nil)
+        Choice(alternatives) =>
+            let each <- D.List.map[SumProduct[G], D.List[D.List[G]]](alternative_analyses, alternatives)
+            D.concat[D.List[G]](each)
+        Sequence(parts) =>
+            let empty : D.List[G] = D.Nil
+            let none : D.List[D.List[G]] = D.Nil
+            D.fold_left[SumProduct[G], D.List[D.List[G]]](extend, D.Cons(empty, none), parts)
+where
+    define alternative_analyses(alternative : SumProduct[G]) : D.List[D.List[G]] !{} =
+        analyses[G](alternative)
+    define extend(prefixes : D.List[D.List[G]], part : SumProduct[G]) : D.List[D.List[G]] !{} =
+        let continuations <- analyses[G](part)
+        joined[G](prefixes, continuations)
+
+# Every prefix followed by every continuation, prefixes outermost.
+define joined[G : Type](prefixes : D.List[D.List[G]], continuations : D.List[D.List[G]]) : D.List[D.List[G]] !{} =
+    let each <- D.List.map[D.List[G], D.List[D.List[G]]](continued, prefixes)
+    D.concat[D.List[G]](each)
+where
+    define continued(prefix : D.List[G]) : D.List[D.List[G]] !{} =
+        extended[G](prefix, continuations)
+
+# The prefix followed by each continuation.
+define extended[G : Type](prefix : D.List[G], continuations : D.List[D.List[G]]) : D.List[D.List[G]] !{} =
+    D.List.map[D.List[G], D.List[G]](after, continuations)
+where
+    define after(continuation : D.List[G]) : D.List[G] !{} =
+        D.append[G](prefix, continuation)
+
+# The sum over a list of analyses of the product of the images of their
+# generators, the right side of (5).
+module Expansion(A : WeightAlgebra)
+    export define summed[G : Type](image : G -> A.K !{}, derivations : D.List[D.List[G]]) : A.K !{} =
+        let start <- A.zero()
+        D.fold_left[D.List[G], A.K](add, start, derivations)
+    where
+        define add(total : A.K, derivation : D.List[G]) : A.K !{} =
+            let neutral <- A.one()
+            let weight <- D.fold_left[G, A.K](multiply, neutral, derivation)
+            A.plus(total, weight)
+        define multiply(total : A.K, generator : G) : A.K !{} =
+            let value <- image(generator)
+            A.times(total, value)
+
+module InsideSums = Expansion(RealWeights)
+module BestSums = Expansion(BestScores)
+module MomentSums = Expansion(RealExpectation)
+
+# Reads a term off a list of codes: a code's remainder modulo 5 chooses an
+# atom (0 or 1), a choice (2 or 3) or a sequence (4), its remainder modulo 3
+# the number of children, and the children are read from the codes that
+# follow. An exhausted list reads as an atom, so every list reads as a term.
+define grow(codes : D.List[Int * Real * Real]) : SumProduct[Real * Real] * D.List[Int * Real * Real] !{} =
+    case codes
+        D.Nil =>
+            let none : D.List[Int * Real * Real] = D.Nil
+            return (Atom((1.0, 0.0)), none)
+        D.Cons((code, weight, feature), rest) =>
+            let shape = abs(code) % 5
+            if shape < 2 then
+                return (Atom((weight, feature)), rest)
+            else
+                let built <- children(abs(code) % 3, rest)
+                if shape < 4 then
+                    return (Choice(built[0]), built[1])
+                else
+                    return (Sequence(built[0]), built[1])
+where
+    define children(count : Int, remaining : D.List[Int * Real * Real]) : D.List[SumProduct[Real * Real]] * D.List[Int * Real * Real] !{} =
+        if count <= 0 then
+            let none : D.List[SumProduct[Real * Real]] = D.Nil
+            return (none, remaining)
+        else
+            let first <- grow(remaining)
+            let others <- children(count - 1, first[1])
+            return (D.Cons(first[0], others[0]), others[1])
+
+define sums_analyses(codes : D.List[Int * Real * Real]) : Bool !{} =
+    let built <- grow(codes)
+    let term = built[0]
+    let derivations <- analyses[Real * Real](term)
+    let inside <- Inside.specialize[Real * Real](edge_weight, term)
+    let inside_sum <- InsideSums.summed[Real * Real](edge_weight, derivations)
+    let best <- Best.specialize[Real * Real](edge_score, term)
+    let best_sum <- BestSums.summed[Real * Real](edge_score, derivations)
+    let moments <- Moments.specialize[Real * Real](weighted_edges, term)
+    let moments_sum <- MomentSums.summed[Real * Real](weighted_edges, derivations)
+    let same_best <- Score.eq(best, best_sum)
+    return inside == inside_sum && same_best && moments[0] == moments_sum[0] && moments[1] == moments_sum[1]
+
+property "evaluating a term in each algebra sums over the analyses it stands for" forall (codes : D.List[Int * Real * Real]) =
+    expect sums_analyses(codes)
 ```
 
 The aggregates in this module treat the alternatives as a finite, explicitly

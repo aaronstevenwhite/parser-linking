@@ -24,6 +24,8 @@ The block below imports the Time Series packages, declares the finite index sets
 ```qvr
 import std.semiring as SR
 import std.data as D
+import std.math as Math
+import std.weights as W
 import timecourse as T
 import convolution as Convolution
 import convolution.encode as E
@@ -113,19 +115,105 @@ define late_attachment(left : Real[Fin 3], right : Real[Fin 3]) : Real[Fin 3] !{
 define completion(left : Real[Fin 3], right : Real[Fin 3]) : Real[Fin 3] !{} =
     return [left[0] + right[0], left[1] + right[1], 1.0]
 
+family Bracketing : Type deriving (Eq)
+    constructor Unattached : Bracketing
+    constructor EarlyAttachment : Bracketing
+    constructor LateAttachment : Bracketing
+    constructor DoubleAttachment : Bracketing
+
+# Which attachment rule a proof used: the axioms attach nothing, each pairing
+# rule attaches once, and a completion keeps the attachment of its premises.
+interpret bracketing : Attachment -> Bracketing
+    axiom span = unattached
+    rule left_pair = attach_early
+    rule right_pair = attach_late
+    rule finish_early = carry
+    rule finish_late = carry
+
+define unattached(word : String) : Bracketing !{} =
+    return Unattached
+
+define attach(kind : Bracketing, left : Bracketing, right : Bracketing) : Bracketing !{} =
+    case (left, right)
+        (Unattached, Unattached) =>
+            return kind
+        (Unattached, EarlyAttachment | LateAttachment | DoubleAttachment) =>
+            return DoubleAttachment
+        (EarlyAttachment | LateAttachment | DoubleAttachment, _) =>
+            return DoubleAttachment
+
+define attach_early(left : Bracketing, right : Bracketing) : Bracketing !{} =
+    attach(EarlyAttachment, left, right)
+
+define attach_late(left : Bracketing, right : Bracketing) : Bracketing !{} =
+    attach(LateAttachment, left, right)
+
+define carry(left : Bracketing, right : Bracketing) : Bracketing !{} =
+    case (left, right)
+        (Unattached, _) =>
+            return right
+        (EarlyAttachment | LateAttachment, Unattached) =>
+            return left
+        (EarlyAttachment | LateAttachment, EarlyAttachment | LateAttachment | DoubleAttachment) =>
+            return DoubleAttachment
+        (DoubleAttachment, _) =>
+            return DoubleAttachment
+
+family Problem : Type deriving (Eq)
+    constructor MissingBracketing : Problem
+    constructor RepeatedBracketing : Problem
+    constructor UnclassifiedProof : Problem
+
+record Reading {bracketing : Bracketing, events : Real[Fin 3], probability : Real}
+
 record Alternatives {early : Real[Fin 3], late : Real[Fin 3], probabilities : Real[Fin Path]}
 
-define alternatives(proofs : Attachment.Proofs) : Alternatives !{} =
-    case proofs motive => Alternatives
+define readings(proofs : Attachment.Proofs) : D.List[Reading] !{} =
+    case proofs motive => D.List[Reading]
         Attachment.proof_end =>
-            return {early = [0.0, 0.0, 0.0], late = [0.0, 0.0, 0.0], probabilities = [0.0, 0.0]}
+            return D.Nil
         Attachment.proof_entry[i, j, category](proof, weight, tail) =>
             let events <- structural_events[i, j, category](proof)
-            let rest <- alternatives(tail)
-            if events[0] > 0.0 then
-                return {early = events, late = rest.late, probabilities = [exp(weight), rest.probabilities[1]]}
-            else
-                return {early = rest.early, late = events, probabilities = [rest.probabilities[0], exp(weight)]}
+            let kind <- bracketing[i, j, category](proof)
+            let rest <- readings(tail)
+            let reading : Reading = {bracketing = kind, events = events, probability = exp(weight)}
+            return D.Cons(reading, rest)
+
+define collect(found : D.List[Reading]) : D.Result[Problem, Alternatives] !{} =
+    let none : D.Option[Real[Fin 3] * Real] = D.None
+    let start : D.Result[Problem, D.Option[Real[Fin 3] * Real] * D.Option[Real[Fin 3] * Real]] = D.Ok((none, none))
+    let gathered <- D.fold_left[Reading, D.Result[Problem, D.Option[Real[Fin 3] * Real] * D.Option[Real[Fin 3] * Real]]](place, start, found)
+    case gathered
+        D.Err(problem) =>
+            return D.Err(problem)
+        D.Ok((D.Some((early, p)), D.Some((late, q)))) =>
+            return D.Ok({early = early, late = late, probabilities = [p, q]})
+        D.Ok((D.None, _)) =>
+            return D.Err(MissingBracketing)
+        D.Ok((D.Some(_), D.None)) =>
+            return D.Err(MissingBracketing)
+where
+    define place(sofar : D.Result[Problem, D.Option[Real[Fin 3] * Real] * D.Option[Real[Fin 3] * Real]], reading : Reading) : D.Result[Problem, D.Option[Real[Fin 3] * Real] * D.Option[Real[Fin 3] * Real]] !{} =
+        case sofar
+            D.Err(problem) =>
+                return D.Err(problem)
+            D.Ok((early, late)) =>
+                let entry : D.Option[Real[Fin 3] * Real] = D.Some((reading.events, reading.probability))
+                case (reading.bracketing, early, late)
+                    (EarlyAttachment, D.None, _) =>
+                        return D.Ok((entry, late))
+                    (EarlyAttachment, D.Some(_), _) =>
+                        return D.Err(RepeatedBracketing)
+                    (LateAttachment, _, D.None) =>
+                        return D.Ok((early, entry))
+                    (LateAttachment, _, D.Some(_)) =>
+                        return D.Err(RepeatedBracketing)
+                    (Unattached | DoubleAttachment, _, _) =>
+                        return D.Err(UnclassifiedProof)
+
+define alternatives(proofs : Attachment.Proofs) : D.Result[Problem, Alternatives] !{} =
+    let found <- readings(proofs)
+    collect(found)
 
 define response_mean(
     events : Real[Fin 3], weights : Real[Fin 2],
@@ -146,14 +234,67 @@ record ResponseLaw {means : Real[Fin Path, Fin Tick], probabilities : Real[Fin P
 define response_law(early : Real[Fin Tick], late : Real[Fin Tick], probabilities : Real[Fin Path]) : ResponseLaw !{} =
     return {means = [early, late], probabilities = probabilities}
 
+# The probability of each bracketing: the summed probabilities of its listed
+# proofs. The parser lists only proofs of positive weight, so a bracketing of
+# probability zero has no entry here and keeps the mass zero.
+define bracketing_mass(found : D.List[Reading]) : D.Result[Problem, Real[Fin Path]] !{} =
+    D.fold_left[Reading, D.Result[Problem, Real[Fin Path]]](add, D.Ok([0.0, 0.0]), found)
+where
+    define add(total : D.Result[Problem, Real[Fin Path]], reading : Reading) : D.Result[Problem, Real[Fin Path]] !{} =
+        case total
+            D.Err(problem) =>
+                return D.Err(problem)
+            D.Ok(sofar) =>
+                case reading.bracketing
+                    EarlyAttachment =>
+                        return D.Ok(sofar + [reading.probability, 0.0])
+                    LateAttachment =>
+                        return D.Ok(sofar + [0.0, reading.probability])
+                    Unattached | DoubleAttachment =>
+                        return D.Err(UnclassifiedProof)
+
+# The law on the closed simplex. The events of each bracketing depend on the
+# rules its proof uses and not on the preference, so they are read from the
+# listing `structure` of every structural proof. The probabilities are read
+# from the listing `weighted` at the preference, in which a bracketing of
+# probability zero has no proof and thus mass zero.
 define proof_responses(
-    proofs : Attachment.Proofs, anchors : Real[Fin Anchor], times : Real[Fin Tick], weights : Real[Fin 2],
+    structure : Attachment.Proofs, weighted : Attachment.Proofs,
+    anchors : Real[Fin Anchor], times : Real[Fin Tick], weights : Real[Fin 2],
+) : D.Result[Problem, ResponseLaw] !{} =
+    let shapes <- alternatives(structure)
+    let listed <- readings(weighted)
+    let masses <- bracketing_mass(listed)
+    case (shapes, masses)
+        (D.Ok(found), D.Ok(probabilities)) =>
+            let early <- response_mean(found.early, weights, anchors, times)
+            let late <- response_mean(found.late, weights, anchors, times)
+            let law <- response_law(early, late, probabilities)
+            return D.Ok(law)
+        (D.Err(problem), _) =>
+            return D.Err(problem)
+        (D.Ok(_), D.Err(problem)) =>
+            return D.Err(problem)
+
+# The deduction refuses a sentence with no proof of the goal before this
+# definition runs. A program has no step that branches on a result and no
+# effect that ends a run, so a structural listing without exactly one proof
+# of each bracketing, or a listed proof with no attachment or two, gives a law
+# whose every entry is NaN, and the first distribution that reads the law
+# refuses the run. The programs read `structure` at the uniform preference,
+# under which every proof of this grammar has positive weight and is listed.
+define bracketed_law(
+    structure : Attachment.Proofs, weighted : Attachment.Proofs,
+    anchors : Real[Fin Anchor], times : Real[Fin Tick], weights : Real[Fin 2],
 ) : ResponseLaw !{} =
-    let readings <- alternatives(proofs)
-    let early <- response_mean(readings.early, weights, anchors, times)
-    let late <- response_mean(readings.late, weights, anchors, times)
-    let law <- response_law(early, late, readings.probabilities)
-    return law
+    let found <- proof_responses(structure, weighted, anchors, times, weights)
+    case found
+        D.Ok(law) =>
+            return law
+        D.Err(_) =>
+            let undefined <- Math.nan()
+            let means = undefined * [0.0 * times, 0.0 * times]
+            return {means = means, probabilities = [undefined, undefined]}
 ```
 
 ## The generative model
@@ -200,8 +341,9 @@ program parse_response(
 ) : Trial -> Forecast
     let preference <- sample Dirichlet(concentration=[1.0, 1.0])
     let weights <- sample MultivariateNormal(loc=[0.0, 0.0], scale_tril=[[2.0, 0.0], [0.0, 2.0]])
-    let proofs = parse_normalized_proofs(Attachment, sentence, 2, ("S", preference))
-    let law <- proof_responses(proofs, anchors, times, weights)
+    let structure = parse_normalized_proofs(Attachment, sentence, 2, ("S", [0.5, 0.5]))
+    let weighted = parse_normalized_proofs(Attachment, sentence, 2, ("S", preference))
+    let law <- bracketed_law(structure, weighted, anchors, times, weights)
     let means = law.means
     let probabilities = law.probabilities
     let expected = probabilities[0] * means[0] + probabilities[1] * means[1]
@@ -214,8 +356,9 @@ program simulate_response(
     sentence : String[Fin Word], anchors : Real[Fin Anchor], times : Real[Fin Tick],
     preference : Real[Fin Path], weights : Real[Fin 2], noise : Real[Fin Tick, Fin Tick],
 ) : Trial -> Recording
-    let proofs = parse_normalized_proofs(Attachment, sentence, 2, ("S", preference))
-    let law <- proof_responses(proofs, anchors, times, weights)
+    let structure = parse_normalized_proofs(Attachment, sentence, 2, ("S", [0.5, 0.5]))
+    let weighted = parse_normalized_proofs(Attachment, sentence, 2, ("S", preference))
+    let law <- bracketed_law(structure, weighted, anchors, times, weights)
     let means = law.means
     let probabilities = law.probabilities
     let path : Trial <- sample Categorical(probs=probabilities)
@@ -250,11 +393,16 @@ test "the planted weights give the stated early and late means" [numbers=float64
 
 object Bracketings : Real 8
 
-define flatten(readings : Alternatives) : Real[Fin 8] !{} =
-    let early = readings.early
-    let late = readings.late
-    let probabilities = readings.probabilities
-    return [early[0], early[1], early[2], late[0], late[1], late[2], probabilities[0], probabilities[1]]
+define flatten(found : D.Result[Problem, Alternatives]) : Real[Fin 8] !{} =
+    case found
+        D.Ok(readings) =>
+            let early = readings.early
+            let late = readings.late
+            let probabilities = readings.probabilities
+            return [early[0], early[1], early[2], late[0], late[1], late[2], probabilities[0], probabilities[1]]
+        D.Err(_) =>
+            let undefined <- Math.nan()
+            return undefined * [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 
 program bracketings(sentence : String[Fin Word], preference : Real[Fin Path]) : Word -> Bracketings
     let proofs = parse_normalized_proofs(Attachment, sentence, 2, ("S", preference))
@@ -265,6 +413,199 @@ program bracketings(sentence : String[Fin Word], preference : Real[Fin Path]) : 
 test "each proof is assigned to its bracketing with the rule probability" [numbers=float64] =
     expect bracketings(["we", "saw", "them"], [0.25, 0.75]) == [1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.25, 0.75] within 1e-12
     expect bracketings(["we", "saw", "them"], [0.6, 0.4]) == [1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.6, 0.4] within 1e-12
+
+define reading_of(kind : Bracketing, mark : Real) : Reading !{} =
+    return {bracketing = kind, events = [mark, 0.0, 1.0], probability = mark}
+
+define refused(found : D.List[Reading], expected : Problem) : Bool !{} =
+    let result <- collect(found)
+    case result
+        D.Err(problem) =>
+            return problem == expected
+        D.Ok(_) =>
+            return false
+
+define collected(found : D.List[Reading]) : Bool !{} =
+    let result <- collect(found)
+    case result
+        D.Ok(readings) =>
+            let probabilities = readings.probabilities
+            return readings.early[0] == 0.25 && readings.late[0] == 0.75 && probabilities[0] == 0.25 && probabilities[1] == 0.75
+        D.Err(_) =>
+            return false
+
+define collection_cases() : Bool !{} =
+    let early <- reading_of(EarlyAttachment, 0.25)
+    let late <- reading_of(LateAttachment, 0.75)
+    let unattached <- reading_of(Unattached, 0.5)
+    let double <- reading_of(DoubleAttachment, 0.5)
+    let either_order <- collected(D.Cons(late, D.Cons(early, D.Nil)))
+    let in_order <- collected(D.Cons(early, D.Cons(late, D.Nil)))
+    let no_proofs <- refused(D.Nil, MissingBracketing)
+    let no_late <- refused(D.Cons(early, D.Nil), MissingBracketing)
+    let no_early <- refused(D.Cons(late, D.Nil), MissingBracketing)
+    let two_early <- refused(D.Cons(early, D.Cons(late, D.Cons(early, D.Nil))), RepeatedBracketing)
+    let two_late <- refused(D.Cons(late, D.Cons(early, D.Cons(late, D.Nil))), RepeatedBracketing)
+    let no_attachment <- refused(D.Cons(early, D.Cons(unattached, D.Cons(late, D.Nil))), UnclassifiedProof)
+    let two_attachments <- refused(D.Cons(double, D.Nil), UnclassifiedProof)
+    return either_order && in_order && no_proofs && no_late && no_early && two_early && two_late && no_attachment && two_attachments
+
+test "collecting readings needs exactly one proof of each bracketing" =
+    expect collection_cases()
+
+object Definedness : Real 3
+
+# Whether the probability of the early parse and one late mean are finite, and
+# the probability itself where it is, -1 where it is not.
+define definedness(law : ResponseLaw) : Real[Fin 3] !{} =
+    let probability = law.probabilities[0]
+    let means = law.means
+    let probability_finite <- Math.finite(probability)
+    let mean_finite <- Math.finite(means[1, 2])
+    return [select(probability_finite, 1.0, 0.0), select(mean_finite, 1.0, 0.0), select(probability_finite, probability, -1.0)]
+
+# The structural listing is read at `structural`, which the programs fix at
+# the uniform preference; the tests also pass a vertex there.
+program law_definedness(
+    sentence : String[Fin Word], structural : Real[Fin Path], preference : Real[Fin Path],
+) : Word -> Definedness
+    let structure = parse_normalized_proofs(Attachment, sentence, 2, ("S", structural))
+    let weighted = parse_normalized_proofs(Attachment, sentence, 2, ("S", preference))
+    let law <- bracketed_law(structure, weighted, [0.2, 0.9], [0.2, 0.55, 1.05, 1.45], [1.2, 0.7])
+    let summary <- definedness(law)
+    return summary
+
+test "the proofs of a grammatical sentence give a defined law" [numbers=float64] =
+    expect law_definedness(["we", "saw", "them"], [0.5, 0.5], [0.25, 0.75]) == [1.0, 1.0, 0.25] within 1e-12
+    expect law_definedness(["we", "saw", "them"], [0.5, 0.5], [0.999, 0.001]) == [1.0, 1.0, 0.999] within 1e-12
+
+test "the law is defined at both vertices of the simplex" [numbers=float64] =
+    expect law_definedness(["we", "saw", "them"], [0.5, 0.5], [1.0, 0.0]) == [1.0, 1.0, 1.0] within 1e-12
+    expect law_definedness(["we", "saw", "them"], [0.5, 0.5], [0.0, 1.0]) == [1.0, 1.0, 0.0] within 1e-12
+
+# Read at a vertex, the structural listing lacks the bracketing of probability
+# zero, `collect` refuses with `MissingBracketing`, and the law is undefined.
+test "a structural listing without both bracketings gives an undefined law" [numbers=float64] =
+    expect law_definedness(["we", "saw", "them"], [1.0, 0.0], [0.25, 0.75]) == [0.0, 0.0, -1.0] within 1e-12
+    expect law_definedness(["we", "saw", "them"], [0.0, 1.0], [0.25, 0.75]) == [0.0, 0.0, -1.0] within 1e-12
+
+object Listing : Real 3
+
+# The number of listed proofs and the mass of each bracketing among them, or
+# -1 in every entry when a listed proof is unclassified.
+define listing_summary(found : D.List[Reading]) : Real[Fin 3] !{} =
+    let count <- D.fold_left[Reading, Real](tally, 0.0, found)
+    let masses <- bracketing_mass(found)
+    case masses
+        D.Ok(probabilities) =>
+            return [count, probabilities[0], probabilities[1]]
+        D.Err(_) =>
+            return [-1.0, -1.0, -1.0]
+where
+    define tally(sofar : Real, reading : Reading) : Real !{} =
+        return sofar + 1.0
+
+program listing(sentence : String[Fin Word], preference : Real[Fin Path]) : Word -> Listing
+    let weighted = parse_normalized_proofs(Attachment, sentence, 2, ("S", preference))
+    let found <- readings(weighted)
+    let summary <- listing_summary(found)
+    return summary
+
+test "at a vertex the parser lists only the proof of positive weight" [numbers=float64] =
+    expect listing(["we", "saw", "them"], [0.25, 0.75]) == [2.0, 0.25, 0.75] within 1e-12
+    expect listing(["we", "saw", "them"], [1.0, 0.0]) == [1.0, 1.0, 0.0] within 1e-12
+    expect listing(["we", "saw", "them"], [0.0, 1.0]) == [1.0, 0.0, 1.0] within 1e-12
+
+define mass_cases() : Bool !{} =
+    let early <- reading_of(EarlyAttachment, 0.25)
+    let late <- reading_of(LateAttachment, 0.75)
+    let double <- reading_of(DoubleAttachment, 0.5)
+    let both <- listing_summary(D.Cons(late, D.Cons(early, D.Nil)))
+    let only_early <- listing_summary(D.Cons(early, D.Nil))
+    let none <- listing_summary(D.Nil)
+    let repeated <- listing_summary(D.Cons(early, D.Cons(early, D.Nil)))
+    let unclassified <- listing_summary(D.Cons(early, D.Cons(double, D.Nil)))
+    let first <- same_listing(both, [2.0, 0.25, 0.75])
+    let second <- same_listing(only_early, [1.0, 0.25, 0.0])
+    let third <- same_listing(none, [0.0, 0.0, 0.0])
+    let fourth <- same_listing(repeated, [2.0, 0.5, 0.0])
+    let fifth <- same_listing(unclassified, [-1.0, -1.0, -1.0])
+    return first && second && third && fourth && fifth
+where
+    define same_listing(observed : Real[Fin 3], expected : Real[Fin 3]) : Bool !{} =
+        return observed[0] == expected[0] && observed[1] == expected[1] && observed[2] == expected[2]
+
+test "a bracketing's mass sums its listed proofs and is zero when none is listed" =
+    expect mass_cases()
+
+object Law : Real 10
+
+define law_summary(law : ResponseLaw) : Real[Fin 10] !{} =
+    let p = law.probabilities
+    let m = law.means
+    return [p[0], p[1], m[0, 0], m[0, 1], m[0, 2], m[0, 3], m[1, 0], m[1, 1], m[1, 2], m[1, 3]]
+
+# The preference that the driver forms from a log odds, as the logistic
+# function of it and of its negation.
+program logistic_law(sentence : String[Fin Word], log_odds : Real) : Word -> Law
+    let preference = [sigmoid(log_odds), sigmoid(0.0 - log_odds)]
+    let structure = parse_normalized_proofs(Attachment, sentence, 2, ("S", [0.5, 0.5]))
+    let weighted = parse_normalized_proofs(Attachment, sentence, 2, ("S", preference))
+    let law <- bracketed_law(structure, weighted, [0.2, 0.9], [0.2, 0.55, 1.05, 1.45], [1.2, 0.7])
+    let summary <- law_summary(law)
+    return summary
+
+# In float64 the logistic function of 800 is 1 and that of -800 is 0, so a
+# fitted log odds of that size reaches a vertex of the simplex.
+test "a log odds whose logistic value reaches a vertex gives the law of one bracketing" [numbers=float64] =
+    expect logistic_law(["we", "saw", "them"], 0.0) == [0.5, 0.5, 0.0, 1.56, 0.78, 0.63, 0.0, 0.0, 1.14, 1.71] within 1e-12
+    expect logistic_law(["we", "saw", "them"], 800.0) == [1.0, 0.0, 0.0, 1.56, 0.78, 0.63, 0.0, 0.0, 1.14, 1.71] within 1e-12
+    expect logistic_law(["we", "saw", "them"], -800.0) == [0.0, 1.0, 0.0, 1.56, 0.78, 0.63, 0.0, 0.0, 1.14, 1.71] within 1e-12
+
+object Window : Real 2
+
+program vertex_density(sentence : String[Fin Word], preference : Real[Fin Path], window : Real[Fin Tick]) : Word -> Window
+    let structure = parse_normalized_proofs(Attachment, sentence, 2, ("S", [0.5, 0.5]))
+    let weighted = parse_normalized_proofs(Attachment, sentence, 2, ("S", preference))
+    let law <- bracketed_law(structure, weighted, [0.2, 0.9], [0.2, 0.55, 1.05, 1.45], [1.2, 0.7])
+    let means = law.means
+    let probabilities = law.probabilities
+    marginalize path : Path <- Categorical(probs=probabilities)
+        let center = means[path]
+        observe window <- MultivariateNormal(loc=center, scale_tril=[[0.08, 0.0, 0.0, 0.0], [0.0, 0.08, 0.0, 0.0], [0.0, 0.0, 0.08, 0.0], [0.0, 0.0, 0.0, 0.08]])
+    return probabilities
+
+define window_weight(preference : Real[Fin Path], window : Real[Fin Tick]) : Real[Fin Path] * LogWeight !{} =
+    handle score with W.weigh in
+        vertex_density(["we", "saw", "them"], preference, window)
+
+define window_log_density(preference : Real[Fin Path], window : Real[Fin Tick]) : Real !{} =
+    let weighed <- window_weight(preference, window)
+    let (_, log_mass) = weighed
+    return weight_value(log_mass)
+
+# At a vertex the mixture (9) has one component, so a window equal to that
+# bracketing's mean has the density of a four-dimensional normal at its
+# center, -4 log(0.08 sqrt(2 pi)), and a window equal to the other mean has
+# that density times exp(-d / (2 0.08^2)), d the squared distance of the means.
+define vertex_log_densities() : Bool !{} =
+    let center = 0.0 - 4.0 * log(0.08 * sqrt(2.0 * 3.141592653589793))
+    let early_at_early <- window_log_density([1.0, 0.0], [0.0, 1.56, 0.78, 0.63])
+    let late_at_late <- window_log_density([0.0, 1.0], [0.0, 0.0, 1.14, 1.71])
+    let late_at_early <- window_log_density([0.0, 1.0], [0.0, 1.56, 0.78, 0.63])
+    let distance = 1.56 * 1.56 + 0.36 * 0.36 + 1.08 * 1.08
+    let off = center - distance / (2.0 * 0.08 * 0.08)
+    return abs(early_at_early - center) < 1e-9 && abs(late_at_late - center) < 1e-9 && abs(late_at_early - off) < 1e-6
+
+test "the mixture at a vertex is the density of its one bracketing" [numbers=float64] =
+    expect vertex_log_densities()
+
+test "a completion keeps the attachment of its premises and a second attachment is refused" =
+    expect carry(Unattached, EarlyAttachment) == EarlyAttachment
+    expect carry(LateAttachment, Unattached) == LateAttachment
+    expect carry(EarlyAttachment, LateAttachment) == DoubleAttachment
+    expect attach_early(Unattached, Unattached) == EarlyAttachment
+    expect attach_late(Unattached, LateAttachment) == DoubleAttachment
 ```
 
 The mixture in (9) lets each parse predict a complete response and weights the predictions. An analysis can instead average the predictors over parses before any response is computed. [The semiring example](../../benchmarks/semiring_example.py) takes that route: it evaluates a chart in the [expectation semiring](../../../../packages/state_measures/src/state_measures/weighted.qvr.md) to obtain expected rule counts, fits a linear readout to them, and then changes the distribution over analyses without rebuilding the chart.

@@ -1,23 +1,47 @@
 """Source-constrained Gaussian fits with diagonal or autoregressive noise."""
 
-from dataclasses import dataclass
+from __future__ import annotations
 
+import didactic.api as dx
 import numpy as np
 from scipy.linalg import solve, solve_discrete_lyapunov, solve_triangular
 from scipy.sparse.linalg import LinearOperator, cg
 from scipy.special import gammaln
 
-from examples.recordings.benchmarks.neural.fit_meeg_pool import Moments, error
+from examples.recordings.benchmarks.neural.meeg_pool import Moments, error
 
 
-@dataclass
-class Observation:
+class Observation(dx.Model):
+    """An autoregressive sensor noise model with optional spatial and Student-t terms.
+
+    Parameters
+    ----------
+    rho : float
+        The first autoregressive coefficient.
+    precision : np.ndarray
+        The relative precision of each channel.
+    log_initial_jacobian : float
+        The log Jacobian of the stationary filter on the first samples.
+    second : float | None
+        The second autoregressive coefficient of an AR(2) model.
+    initial : np.ndarray | None
+        The whitening of the first two samples of an AR(2) model.
+    sensor_transform : np.ndarray | None
+        The spatial whitening applied to filtered sensor values.
+    log_sensor_jacobian : float
+        The log Jacobian of the spatial whitening.
+    degrees_of_freedom : float | None
+        The degrees of freedom of a Student-t segment likelihood.
+    segment_precision : dict[str, float] | None
+        The training weight of each segment under the Student-t likelihood.
+    """
+
     rho: float
-    precision: np.ndarray
+    precision: np.ndarray = dx.field(opaque=True)
     log_initial_jacobian: float
     second: float | None = None
-    initial: np.ndarray | None = None
-    sensor_transform: np.ndarray | None = None
+    initial: np.ndarray | None = dx.field(default=None, opaque=True)
+    sensor_transform: np.ndarray | None = dx.field(default=None, opaque=True)
     log_sensor_jacobian: float = 0.0
     degrees_of_freedom: float | None = None
     segment_precision: dict[str, float] | None = None
@@ -42,7 +66,7 @@ class Observation:
     def estimate(cls, runs, kind):
         channel_count = runs[0].response.shape[1]
         if kind == "independent":
-            return cls(0.0, np.ones(channel_count), 0.0)
+            return cls(rho=0.0, precision=np.ones(channel_count), log_initial_jacobian=0.0)
         if kind in ("ar2", "ar2_spatial", "ar2_student"):
             return cls.estimate_order_two(runs, kind)
         if kind != "ar1":
@@ -61,7 +85,7 @@ class Observation:
             axis=0,
         )
         precision = conservative_precision(variance)
-        return cls(rho, precision, float(0.5 * np.log1p(-(rho**2))))
+        return cls(rho=rho, precision=precision, log_initial_jacobian=float(0.5 * np.log1p(-(rho**2))))
 
     @classmethod
     def estimate_order_two(cls, runs, kind):
@@ -84,21 +108,39 @@ class Observation:
             [np.mean(observer.filter(run.response) ** 2, axis=0) for run in runs]
         )
         variance = np.median(energies, axis=0)
-        observer.precision = conservative_precision(variance)
+        observer = observer.with_(precision=conservative_precision(variance))
         if kind == "ar2_spatial":
-            observer.set_spatial_covariance(runs, np.sqrt(variance))
-        elif kind == "ar2_student":
-            observer.degrees_of_freedom = 8.0
+            return observer.with_spatial_covariance(runs, np.sqrt(variance))
+        if kind == "ar2_student":
+            degrees_of_freedom = 8.0
             relative_energy = (energies / variance).mean(axis=1)
-            observer.segment_precision = {
-                run.identity: student_precision(
-                    run.response.size, energy, observer.degrees_of_freedom
-                )
-                for run, energy in zip(runs, relative_energy, strict=True)
-            }
+            return observer.with_(
+                degrees_of_freedom=degrees_of_freedom,
+                segment_precision={
+                    run.identity: student_precision(
+                        run.response.size, energy, degrees_of_freedom
+                    )
+                    for run, energy in zip(runs, relative_energy, strict=True)
+                },
+            )
         return observer
 
-    def set_spatial_covariance(self, runs, scale):
+    def with_spatial_covariance(self, runs, scale) -> Observation:
+        """Return this model with a spatial whitening estimated from the runs.
+
+        Parameters
+        ----------
+        runs : Sequence[Run]
+            The training runs.
+        scale : np.ndarray
+            The innovation scale of each channel.
+
+        Returns
+        -------
+        Observation
+            This model with the sensor transform, its log Jacobian, and unit
+            channel precision.
+        """
         # Bound leverage in the training covariance estimate. The fitted
         # likelihood still evaluates every recorded observation unmodified.
         covariance = np.zeros((len(scale), len(scale)))
@@ -108,13 +150,11 @@ class Observation:
         empirical_scale = np.sqrt(np.diag(covariance))
         correlation = covariance / (empirical_scale[:, None] * empirical_scale)
         factor = np.linalg.cholesky(0.8 * correlation + 0.2 * np.eye(len(scale)))
-        self.sensor_transform = solve_triangular(
-            factor, np.diag(1.0 / scale), lower=True
+        return self.with_(
+            sensor_transform=solve_triangular(factor, np.diag(1.0 / scale), lower=True),
+            log_sensor_jacobian=float(-np.log(factor.diagonal()).sum() - np.log(scale).sum()),
+            precision=np.ones(len(scale)),
         )
-        self.log_sensor_jacobian = float(
-            -np.log(factor.diagonal()).sum() - np.log(scale).sum()
-        )
-        self.precision = np.ones(len(scale))
 
     def moments(self, runs, basis, mean, scale, *, release_design=False):
         projected = {}
@@ -133,15 +173,13 @@ class Observation:
             if self.sensor_transform is not None:
                 response = response @ self.sensor_transform.T
             output[run.identity] = Moments(
-                run,
-                design.T @ design,
-                design.T @ response,
-                np.einsum("ij,ij->j", response, response),
-                projected[key],
-                len(design),
+                run=run.with_(design=None) if release_design else run,
+                gram=design.T @ design,
+                cross=design.T @ response,
+                squares=np.einsum("ij,ij->j", response, response),
+                calibrated_field=projected[key],
+                size=len(design),
             )
-            if release_design:
-                run.design = None
         return output
 
     def score(self, model, rows, columns):
@@ -196,11 +234,11 @@ def ar2_observation(first, second, channel_count):
     unit_innovation = np.asarray([[1.0, 0.0], [0.0, 0.0]])
     factor = np.linalg.cholesky(solve_discrete_lyapunov(transition, unit_innovation))
     return Observation(
-        first,
-        np.ones(channel_count),
-        float(-np.log(factor.diagonal()).sum()),
-        second,
-        solve_triangular(factor, np.eye(2), lower=True),
+        rho=first,
+        precision=np.ones(channel_count),
+        log_initial_jacobian=float(-np.log(factor.diagonal()).sum()),
+        second=second,
+        initial=solve_triangular(factor, np.eye(2), lower=True),
     )
 
 

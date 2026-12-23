@@ -7,6 +7,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from lairs.store import Repository
+from numpy import array
+from numpy.testing import assert_array_equal
+
 from examples.recordings.benchmarks.shared.layers_recordings import (
     Observation,
     Recording,
@@ -21,25 +25,41 @@ from examples.recordings.benchmarks.shared.layers_recordings import (
 class RecordingLayersTest(unittest.TestCase):
     def test_snapshot_keeps_utf8_spans_sample_clock_and_untimed_skips(self):
         source = "https://example.org/published"
-        words = [Word(str(i), "café", i / 10, 0.05, "1", i) for i in range(1, 259)]
+        words = [
+            Word(
+                word_id=str(i),
+                word="café",
+                onset_s=i / 10,
+                duration_s=0.05,
+                sentence_id="1",
+                position_in_sentence=i,
+            )
+            for i in range(1, 259)
+        ]
         observations = [
-            Observation("skipped", None, 0.0, "257", "fixated"),
-            Observation("first-run", 25.75, 0.175, "257", "gaze_duration"),
+            Observation(
+                observation_id="skipped", time_s=None, value=0.0, word_id="257", channel="fixated"
+            ),
+            Observation(
+                observation_id="first-run",
+                time_s=25.75,
+                value=0.175,
+                word_id="257",
+                channel="gaze_duration",
+            ),
         ]
         recording = Recording(
-            "reader-1",
-            "eye",
-            "passage reveal",
-            source,
-            source,
-            "CC-BY-4.0",
-            words,
-            observations,
-            "channel-specific",
+            run_id="reader-1",
+            modality="eye",
+            clock="passage reveal",
+            source_url=source,
+            response_url=source,
+            license="CC-BY-4.0",
+            words=tuple(words),
+            observations=tuple(observations),
+            unit="channel-specific",
         )
         with TemporaryDirectory() as tmp:
-            from lairs.store import Repository
-
             output = Path(tmp) / "eye"
             commit = write_layers(output, [recording])
             index = json.loads((output / "recording.json").read_text(encoding="utf-8"))
@@ -70,20 +90,35 @@ class RecordingLayersTest(unittest.TestCase):
             )
 
     def test_sampled_derivative_retains_session_offset(self):
-        from lairs.store import Repository
-
         src = "https://example.org/fmri"
         run = Recording(
-            "listener",
-            "fmri",
-            "scanner first volume",
-            src,
-            src,
-            "CC0-1.0",
-            [Word("1", "word", 20.1, 0.2, "1", 1)],
-            [Observation("volume-10", 20.0, 31.0, None, "LATL")],
-            "arbitrary",
-            0.5,
+            run_id="listener",
+            modality="fmri",
+            clock="scanner first volume",
+            source_url=src,
+            response_url=src,
+            license="CC0-1.0",
+            words=(
+                Word(
+                    word_id="1",
+                    word="word",
+                    onset_s=20.1,
+                    duration_s=0.2,
+                    sentence_id="1",
+                    position_in_sentence=1,
+                ),
+            ),
+            observations=(
+                Observation(
+                    observation_id="volume-10",
+                    time_s=20.0,
+                    value=31.0,
+                    word_id=None,
+                    channel="LATL",
+                ),
+            ),
+            unit="arbitrary",
+            sample_hz=0.5,
         )
         with TemporaryDirectory() as tmp:
             output = Path(tmp) / "fmri"
@@ -96,27 +131,33 @@ class RecordingLayersTest(unittest.TestCase):
             self.assertEqual(read_layers(output), [run])
 
     def test_dense_signal_preserves_channels_units_and_verifies_committed_bytes(self):
-        from numpy import array
-        from numpy.testing import assert_array_equal
-
         source = "https://example.org/eeg"
         signal = SignalArray(
-            array([2.0, 2.05]),
-            array([[1.25, 4.0], [2.5, 8.0]]),
-            ("27", "30"),
-            {"eeg_reference": "average (offline)", "coordinate_units": "m"},
+            times_s=array([2.0, 2.05]),
+            values=array([[1.25, 4.0], [2.5, 8.0]]),
+            channels=("27", "30"),
+            geometry={"eeg_reference": "average (offline)", "coordinate_units": "m"},
         )
         recording = Recording(
-            "listener",
-            "eeg",
-            "first sample",
-            source,
-            source,
-            "CC-BY-4.0",
-            [Word("1", "word", 2.0, 0.05, "1", 1)],
-            [],
-            "microvolt",
-            20,
+            run_id="listener",
+            modality="eeg",
+            clock="first sample",
+            source_url=source,
+            response_url=source,
+            license="CC-BY-4.0",
+            words=(
+                Word(
+                    word_id="1",
+                    word="word",
+                    onset_s=2.0,
+                    duration_s=0.05,
+                    sentence_id="1",
+                    position_in_sentence=1,
+                ),
+            ),
+            observations=(),
+            unit="microvolt",
+            sample_hz=20,
             signal=signal,
         )
         with TemporaryDirectory() as tmp:
@@ -146,15 +187,32 @@ class RecordingLayersTest(unittest.TestCase):
     def test_unknown_behavioral_word_is_rejected_before_output(self):
         source = "https://example.org/reading"
         run = Recording(
-            "reader-1",
-            "spr",
-            "first reveal",
-            source,
-            source,
-            "CC0-1.0",
-            [Word("1", "word", 0.0, 0.25, "1", 1)],
-            [Observation("response", 0.25, 0.25, "2", "reading_time")],
-            "second",
+            run_id="reader-1",
+            modality="spr",
+            clock="first reveal",
+            source_url=source,
+            response_url=source,
+            license="CC0-1.0",
+            words=(
+                Word(
+                    word_id="1",
+                    word="word",
+                    onset_s=0.0,
+                    duration_s=0.25,
+                    sentence_id="1",
+                    position_in_sentence=1,
+                ),
+            ),
+            observations=(
+                Observation(
+                    observation_id="response",
+                    time_s=0.25,
+                    value=0.25,
+                    word_id="2",
+                    channel="reading_time",
+                ),
+            ),
+            unit="second",
         )
         with TemporaryDirectory() as tmp:
             output = Path(tmp) / "invalid"

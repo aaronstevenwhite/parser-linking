@@ -1,19 +1,31 @@
 """Estimate stimulus-dependent innovation scale at a fixed source mean."""
 
-from dataclasses import dataclass
-
+import didactic.api as dx
 import numpy as np
 from scipy.linalg import solve
 from scipy.special import gammaln
 
-from examples.recordings.benchmarks.neural.fit_meeg_pool import PEAKS
+from examples.recordings.benchmarks.neural.meeg_pool import PEAKS
 
 
-@dataclass
-class Trace:
+class Trace(dx.Model):
+    """The residual energy of one segment with the design of its scale model.
+
+    Parameters
+    ----------
+    identity : str
+        The segment.
+    design : np.ndarray
+        An intercept column and the envelope of each predictor, one row per sample.
+    energy : np.ndarray
+        The squared standardized residual at each sample, averaged over channels.
+    training_precision : float
+        The weight of the segment in the training fit.
+    """
+
     identity: str
-    design: np.ndarray
-    energy: np.ndarray
+    design: np.ndarray = dx.field(opaque=True)
+    energy: np.ndarray = dx.field(opaque=True)
     training_precision: float
 
 
@@ -35,10 +47,10 @@ class InnovationScale:
         design = np.column_stack((np.ones(len(design)), envelope))
         weights = self.observation.segment_precision
         return Trace(
-            row.run.identity,
-            design,
-            energy,
-            1.0 if weights is None else weights.get(row.run.identity, 1.0),
+            identity=row.run.identity,
+            design=design,
+            energy=energy,
+            training_precision=1.0 if weights is None else weights.get(row.run.identity, 1.0),
         )
 
     def score(self, model, rows, columns):

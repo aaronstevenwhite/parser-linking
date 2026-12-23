@@ -55,29 +55,61 @@ family TrialClock : Type
 family Evidence : Type
     constructor Evidence : Evidence
 
+# A report has three outcomes. A parsed prefix becomes a mark, a rejected
+# prefix gives none, and a prefix the recognizer does not support refuses the
+# whole list, since its verdict is neither an acceptance nor a rejection.
+family Problem : Type
+    constructor UnsupportedPrefix : String -> Problem
+    constructor Unplaced : TC.Problem -> Problem
+
 define accepted(
     reports : D.List[P.Report[MG.Recognition](S.Prefix)], weight : Real,
-) : D.List[TC.Mark[Real, Evidence]] !{} =
-    D.filter_map[P.Report[MG.Recognition](S.Prefix), TC.Mark[Real, Evidence]](mark, reports)
+) : D.Result[Problem, D.List[TC.Mark[Real, Evidence]]] !{} =
+    let none : D.List[TC.Mark[Real, Evidence]] = D.Nil
+    let gathered <- D.fold_left[P.Report[MG.Recognition](S.Prefix), D.Result[Problem, D.List[TC.Mark[Real, Evidence]]]](add, D.Ok(none), reports)
+    case gathered
+        D.Err(problem) =>
+            return D.Err(problem)
+        D.Ok(reversed) =>
+            let marks <- D.reverse[TC.Mark[Real, Evidence]](reversed)
+            return D.Ok(marks)
 where
-    define mark(entry : P.Report[MG.Recognition](S.Prefix)) : D.Option[TC.Mark[Real, Evidence]] !{} =
+    define add(
+        sofar : D.Result[Problem, D.List[TC.Mark[Real, Evidence]]], entry : P.Report[MG.Recognition](S.Prefix),
+    ) : D.Result[Problem, D.List[TC.Mark[Real, Evidence]]] !{} =
         let P.PrefixReport(report) = entry
-        case report.value
-            MG.Parsed(_) =>
-                return D.Some({occurrence = report.occurrence, available = Clock.Tick[Evidence](report.available), value = weight})
-            _ =>
-                return D.None
+        case sofar
+            D.Err(problem) =>
+                return D.Err(problem)
+            D.Ok(marks) =>
+                case report.value
+                    MG.Parsed(_) =>
+                        let mark : TC.Mark[Real, Evidence] = {occurrence = report.occurrence, available = Clock.Tick[Evidence](report.available), value = weight}
+                        return D.Ok(D.Cons(mark, marks))
+                    MG.Rejected =>
+                        return D.Ok(marks)
+                    MG.Unsupported =>
+                        return D.Err(UnsupportedPrefix(report.occurrence))
 
-define drivers(weight : Real, clock : Clock.Clock[TrialClock](Clock.Metric)) : D.Result[TC.Problem, TC.Stream[TC.Mark[A.Allocated[Real], Evidence], TrialClock, TC.Point]] !{} =
+define drivers(weight : Real, clock : Clock.Clock[TrialClock](Clock.Metric)) : D.Result[Problem, TC.Stream[TC.Mark[A.Allocated[Real], Evidence], TrialClock, TC.Point]] !{} =
     let rules : G.Rules = {order = G.Structural, locality = G.UniqueAtMove, specifiers = G.Transparent, heads = false, covert = false, rightward = false}
     let verb = T.Item("sees", G.Sel(G.ByStatus, G.Separate, "d", G.Cat("v", G.End)))
     let noun = T.Item("Jo", G.Cat("d", G.End))
     let lexicon = D.Cons(verb, D.Cons(noun, D.Nil))
     let input = D.Cons({occurrence = "verb", value = "sees"}, D.Cons({occurrence = "object", value = "Jo"}, D.Nil))
     let reports <- Port.recognize_prefixes({rules = rules, lexicon = lexicon, start = "v"}, input)
-    let marks <- accepted(reports, weight)
-    let anchors : D.List[A.Anchor] = D.Cons({occurrence = "object", time = 1.0, share = 1.0}, D.Nil)
-    A.place[Real, Evidence, TrialClock](clock, marks, anchors)
+    let found <- accepted(reports, weight)
+    case found
+        D.Err(problem) =>
+            return D.Err(problem)
+        D.Ok(marks) =>
+            let anchors : D.List[A.Anchor] = D.Cons({occurrence = "object", time = 1.0, share = 1.0}, D.Nil)
+            let placed <- A.place[Real, Evidence, TrialClock](clock, marks, anchors)
+            case placed
+                D.Err(problem) =>
+                    return D.Err(Unplaced(problem))
+                D.Ok(stream) =>
+                    return D.Ok(stream)
 ```
 
 ## Predicted responses and their likelihoods
@@ -166,7 +198,7 @@ define compare_modalities(neural : Real[Fin 2], hemodynamic : Real[Fin 2]) : Boo
 test "one MG report drives duration, gaze, sensor and BOLD predictions" [numbers=float64] =
     expect modality_checks()
 
-define recognized(object : String) : D.List[TC.Mark[Real, Evidence]] !{} =
+define recognized(object : String) : D.Result[Problem, D.List[TC.Mark[Real, Evidence]]] !{} =
     let rules : G.Rules = {order = G.Structural, locality = G.UniqueAtMove, specifiers = G.Transparent, heads = false, covert = false, rightward = false}
     let verb = T.Item("sees", G.Sel(G.ByStatus, G.Separate, "d", G.Cat("v", G.End)))
     let noun = T.Item("Jo", G.Cat("d", G.End))
@@ -179,14 +211,29 @@ define marks_accepted_prefixes() : Bool !{} =
     let unparsed <- recognized("different")
     let parsed <- recognized("Jo")
     case (unparsed, parsed)
-        (D.Nil, D.Cons(mark, D.Nil)) =>
+        (D.Ok(D.Nil), D.Ok(D.Cons(mark, D.Nil))) =>
             let available <- Clock.tick_index[Evidence](mark.available)
             return mark.occurrence == "object" && available == 2 && mark.value == 2.0
         _ =>
             return false
 
+# The recognizer does not support an empty token, so the prefix that ends in
+# one is refused by its occurrence and gives neither a mark nor no mark.
+define refuses_unsupported_prefix() : Bool !{} =
+    let unsupported <- recognized("")
+    case unsupported
+        D.Err(UnsupportedPrefix(occurrence)) =>
+            return occurrence == "object"
+        D.Err(Unplaced(_)) =>
+            return false
+        D.Ok(_) =>
+            return false
+
 test "only an accepted prefix becomes a mark" =
     expect marks_accepted_prefixes()
+
+test "a prefix the recognizer does not support is refused" =
+    expect refuses_unsupported_prefix()
 
 define closed_forms() : Bool !{} =
     let duration_score <- L.lognormal(C.Time(2.0), 0.2, 0.4)

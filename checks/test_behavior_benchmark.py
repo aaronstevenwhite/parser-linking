@@ -16,9 +16,9 @@ from examples.recordings.benchmarks.behavioral.behavior_data import EVENT_COLUMN
 class BehaviorBenchmarkTest(unittest.TestCase):
     def setUp(self):
         self.words = [
-            StimulusWord("natural-stories-1", 1, "There", "1", 1),
-            StimulusWord("natural-stories-2", 1, "Here", "1", 1),
-            StimulusWord("natural-stories-9", 1, "Now", "1", 1),
+            StimulusWord(run="natural-stories-1", ordinal=1, form="There", sentence="1", within=1),
+            StimulusWord(run="natural-stories-2", ordinal=1, form="Here", sentence="1", within=1),
+            StimulusWord(run="natural-stories-9", ordinal=1, form="Now", sentence="1", within=1),
         ]
         self.data = {
             "participants": np.asarray([0, 1, 2, 2]),
@@ -48,17 +48,17 @@ class BehaviorBenchmarkTest(unittest.TestCase):
     def test_scoring_program_returns_per_observation_values(self):
         scores = BehaviorScores()
         durations = np.asarray([1.0, 2.0])
-        density = scores.contributions(Prediction(durations, np.log(durations), 1.0))
+        density = scores.contributions(Prediction(target=durations, center=np.log(durations), variance=1.0))
         np.testing.assert_allclose(
             density, -0.5 * np.log(2 * np.pi) - np.log(durations)
         )
         with self.assertRaisesRegex(ValueError, "InvalidObservation"):
-            scores.contributions(Prediction(np.asarray([1.0, 0.0]), np.zeros(2), 1.0))
+            scores.contributions(Prediction(target=np.asarray([1.0, 0.0]), center=np.zeros(2), variance=1.0))
         with self.assertRaisesRegex(ValueError, "InvalidParameters"):
-            scores.contributions(Prediction(durations, np.log(durations), 0.0))
+            scores.contributions(Prediction(target=durations, center=np.log(durations), variance=0.0))
 
         fixated = np.asarray([1, 0])
-        mass = scores.contributions(Prediction(fixated, np.log([1.0, 3.0]), None))
+        mass = scores.contributions(Prediction(target=fixated, center=np.log([1.0, 3.0]), variance=None))
         np.testing.assert_allclose(mass, np.log([0.5, 0.25]))
 
         lags = scores.lags(np.asarray([0, 0, 1, 1]), np.asarray([2.0, 3.0, 5.0, 7.0]))

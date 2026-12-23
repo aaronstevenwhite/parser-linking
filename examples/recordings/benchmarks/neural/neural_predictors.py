@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from examples.recordings.benchmarks.shared.fit_recording import PARSER_CONTROLS, PARSER_MEASURES
-from examples.recordings.benchmarks.shared.parser_features import file_hash
+from examples.recordings.benchmarks.shared.parser_events import file_hash
 
 PRE_SCAN = ("parser_prefix_entropy", "parser_pending_predictions")
 POST_SCAN = ("parser_update_nll", "parser_tag_entropy", "parser_parse_depth")

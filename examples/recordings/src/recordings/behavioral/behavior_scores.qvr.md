@@ -175,6 +175,30 @@ test "spillover lags stay within a segment" [numbers=float64] =
 
 test "a reader deviation of zero leaves the logistic probability unchanged" [numbers=float64] =
     expect new_reader(means=[0.0, 1.0986122886681098, -2.0], deviation=0.0) == logistic_means() within 1e-12
+
+test "a nonzero reader deviation averages the logistic over nine Gauss-Hermite nodes" [numbers=float64] =
+    expect new_reader(means=[-2.0, 0.0, 3.0], deviation=1.25) == [0.17233344825943364, 0.5, 0.91811493129005517] within 1e-12
+
+define nonfinite_centers() : Bool !{} =
+    let inf <- M.inf()
+    let nan <- M.nan()
+    let high <- duration_scores[2]([1.0, 2.0], [0.0, inf], 1.0)
+    let low <- duration_scores[2]([1.0, 2.0], [-inf, 0.0], 1.0)
+    let undefined <- duration_scores[2]([1.0, 2.0], [nan, 0.0], 1.0)
+    let first <- invalid_parameters(high)
+    let second <- invalid_parameters(low)
+    let third <- invalid_parameters(undefined)
+    return first && second && third
+
+define invalid_parameters(result : D.Result[O.Problem, Real[Fin 2]]) : Bool !{} =
+    case result
+        D.Err(problem) =>
+            return problem == O.InvalidParameters
+        D.Ok(_) =>
+            return false
+
+test "a duration score refuses a center that is not finite" [numbers=float64] =
+    expect nonfinite_centers()
 ```
 
 The [benchmark guide](../behavioral.qvr.md#fit-and-assess) gives the estimator of $\beta$, $\hat\sigma^2$, and $\hat\tau^2$ and the folds over which these scores are averaged. The [pilot likelihoods](../shared/recording_models.qvr.md) score fits to a single reader, which need no integral over readers.

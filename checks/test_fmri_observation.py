@@ -21,7 +21,7 @@ def test_ar1_score_agrees_with_the_dense_gaussian():
     design = np.array([[-1.0], [0.0], [2.0], [1.0]])
     observations = np.array([1.5, 1.0, 0.7, 1.1])
     model = RegionFit(
-        1.2, np.array([0.0]), np.array([1.0]), np.array([-0.3]), sigma, (0,), rho
+        center=1.2, mean=np.array([0.0]), scale=np.array([1.0]), weights=np.array([-0.3]), innovation_scale=sigma, columns=(0,), autoregression=rho
     )
     distance = np.abs(
         np.arange(len(observations))[:, None] - np.arange(len(observations))

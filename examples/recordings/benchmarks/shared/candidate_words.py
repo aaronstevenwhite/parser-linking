@@ -14,52 +14,19 @@ from os import link
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from examples.recordings.benchmarks.shared.decompose_expectations import event_contexts
-from examples.recordings.benchmarks.shared.parser_features import file_hash, read_events
-from examples.recordings.benchmarks.shared.word_surprisal import (
-    MODELS,
-    beginning_token,
-    load_scoring_model,
-    select_model,
+import torch
+import transformers
+from transformers.cache_utils import DynamicCache, DynamicLayer
+
+from examples.recordings.benchmarks.shared.parser_events import file_hash
+from examples.recordings.benchmarks.shared.candidate_sets import (
+    contexts,
+    prefix_shard,
+    read_candidates,
+    write_candidates,
 )
-
-
-def contexts(directories):
-    result = defaultdict(set)
-    for directory in directories:
-        events, _ = read_events(directory / "events.tsv")
-        for prefix, word in event_contexts(events).values():
-            result[prefix].add(word)
-    return result
-
-
-def prefix_shard(observed, shards, shard_index):
-    prefixes = sorted(observed)
-    if not (1 <= shards <= len(prefixes) and 0 <= shard_index < shards):
-        raise ValueError("Use a nonempty prefix shard and a zero-based shard index.")
-    start = len(prefixes) * shard_index // shards
-    stop = len(prefixes) * (shard_index + 1) // shards
-    return prefixes[start:stop]
-
-
-def write_candidates(path, observed):
-    candidates = sorted({word for words in observed.values() for word in words})
-    path.write_text(json.dumps(candidates, indent=2) + "\n", encoding="utf-8")
-
-
-def read_candidates(path, observed):
-    candidates = json.loads(path.read_text(encoding="utf-8"))
-    if (
-        not isinstance(candidates, list)
-        or not candidates
-        or any(not isinstance(word, str) or not word for word in candidates)
-        or candidates != sorted(set(candidates))
-    ):
-        raise ValueError("The candidate file must contain a sorted, unique word list.")
-    absent = {word for words in observed.values() for word in words} - set(candidates)
-    if absent:
-        raise ValueError(f"The candidate file omits {len(absent)} observed types.")
-    return candidates
+from examples.recordings.benchmarks.shared.word_scores import MODELS, beginning_token, select_model
+from examples.recordings.benchmarks.shared.word_surprisal import load_scoring_model
 
 
 def word_tokens(tokenizer, candidate, *, initial):
@@ -94,11 +61,6 @@ def _can_reuse_prefix(model):
 
 
 def _full_attention_cache(result, cache_argument, prefix_length):
-    try:
-        from transformers.cache_utils import DynamicCache, DynamicLayer
-    except ImportError:
-        return None
-
     cache = getattr(result, cache_argument, None)
     if (
         type(cache) is DynamicCache
@@ -140,8 +102,6 @@ def candidate_weights(
     optional for supported decoder configurations. The resulting scores
     require finite-support normalization to define a word distribution.
     """
-    import torch
-
     parameters = inspect.signature(model.forward).parameters
     selective = "logits_to_keep" in parameters
     cache_argument = next(
@@ -217,8 +177,6 @@ def candidate_weights(
 
 def masked_candidate_weights(model, prefix, choices, *, mask, batch_size, device):
     """Score each distinct left context and mask once."""
-    import torch
-
     token_queries = defaultdict(lambda: defaultdict(set))
     for word, tokens in choices.items():
         if not tokens:
@@ -264,9 +222,6 @@ def write_model_weights(
     split_aliases=False,
     dtype=None,
 ):
-    import torch
-    import transformers
-
     tokenizer, model, input_device = load_scoring_model(
         selected, objective=objective, cache=cache, device=device, dtype=dtype
     )

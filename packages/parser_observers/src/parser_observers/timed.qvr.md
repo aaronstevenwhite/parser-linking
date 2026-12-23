@@ -438,4 +438,67 @@ define early_timer() : Bool !{} =
 
 test "a step that sets a timer before its own event gives an invalid time" [numbers=float64] =
     expect early_timer()
+
+define reading_at(model : Model[Real, Int, Real, Int, Int], arrivals : D.List[Arrival[Int]], until : Real) : D.Result[Problem, Real * Int] !{} =
+    let initial <- start[Real, Int, Real, Int, Int](0.0, 0.0, 0)
+    case initial
+        D.Err(problem) =>
+            return D.Err(problem)
+        D.Ok(run) =>
+            let offered <- offer[Real, Int, Real, Int, Int](run, arrivals)
+            case offered
+                D.Err(problem) =>
+                    return D.Err(problem)
+                D.Ok(ready) =>
+                    let read <- query[Real, Int, Real, Int, Int, Real](model, ready, until, 100, read_example)
+                    case read
+                        D.Err(problem) =>
+                            return D.Err(problem)
+                        D.Ok((_, AtQuery(_, count, value))) =>
+                            return D.Ok((value, count))
+
+define same_reading(left : D.Result[Problem, Real * Int], right : D.Result[Problem, Real * Int]) : Bool !{} =
+    case (left, right)
+        (D.Ok((x, n)), D.Ok((y, m))) =>
+            return x == y && n == m
+        (D.Err(a), D.Err(b)) =>
+            return a == b
+        (D.Ok(_), D.Err(_)) =>
+            return false
+        (D.Err(_), D.Ok(_)) =>
+            return false
+
+# A code (value, time) is an input of value |value| mod 10 at one of the
+# times 0, 0.5 and 1 within the causal prefix, so that inputs tie with each
+# other and with the timers the models set, or at one of 1.25, 1.75 and 2.25
+# after it.
+define within(code : Int * Int) : Arrival[Int] !{} =
+    arrive(abs(code[0]) % 10, 0.5 * real(abs(code[1]) % 3))
+
+define beyond(code : Int * Int) : Arrival[Int] !{} =
+    arrive(abs(code[0]) % 10, 1.25 + 0.5 * real(abs(code[1]) % 3))
+
+define schedule(prefix : D.List[Int * Int], suffix : D.List[Int * Int]) : D.List[Arrival[Int]] !{} =
+    let early <- D.List.map[Int * Int, Arrival[Int]](within, prefix)
+    let late <- D.List.map[Int * Int, Arrival[Int]](beyond, suffix)
+    D.append[Arrival[Int]](early, late)
+
+define determined(model : Model[Real, Int, Real, Int, Int], prefix : D.List[Int * Int], left : D.List[Int * Int], right : D.List[Int * Int]) : Bool !{} =
+    let first <- schedule(prefix, left)
+    let second <- schedule(prefix, right)
+    let one <- reading_at(model, first, 1.0)
+    let other <- reading_at(model, second, 1.0)
+    same_reading(one, other)
+
+define determined_for_each_model(prefix : D.List[Int * Int], left : D.List[Int * Int], right : D.List[Int * Int]) : Bool !{} =
+    let linear : Model[Real, Int, Real, Int, Int] = {flow = flow_example, step = step_example, route = route_example}
+    let quadratic : Model[Real, Int, Real, Int, Int] = {flow = flow_quadratic, step = step_example, route = route_example}
+    let ordered : Model[Real, Int, Real, Int, Int] = {flow = flow_still, step = step_ordered, route = route_none}
+    let a <- determined(linear, prefix, left, right)
+    let b <- determined(quadratic, prefix, left, right)
+    let c <- determined(ordered, prefix, left, right)
+    return a && b && c
+
+property "a reading depends only on the inputs offered for times up to it" [numbers=float64] forall (prefix : D.List[Int * Int], left : D.List[Int * Int], right : D.List[Int * Int]) =
+    expect determined_for_each_model(prefix, left, right)
 ```

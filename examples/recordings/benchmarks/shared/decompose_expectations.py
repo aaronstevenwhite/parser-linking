@@ -6,7 +6,6 @@ import argparse
 from collections import defaultdict
 from collections.abc import Mapping
 import csv
-from dataclasses import replace
 import json
 import math
 from pathlib import Path
@@ -14,7 +13,7 @@ from tempfile import NamedTemporaryFile
 
 from examples.recordings.benchmarks.shared.candidate_projections import grouped_projection
 from examples.recordings.benchmarks.shared.expectation_scores import score_grouped
-from examples.recordings.benchmarks.shared.parser_features import (
+from examples.recordings.benchmarks.shared.parser_events import (
     file_hash,
     group_sentences,
     read_events,
@@ -71,7 +70,7 @@ def score_contexts(word_rows, parser_rows, wanted, projection, candidate_groups=
         )
         truncated = bool(parser.get("search_truncated", False))
         scores.update(
-            ((prefix, word), replace(score, search_truncated=truncated))
+            ((prefix, word), score.with_(search_truncated=truncated))
             for word, score in observed_scores.items()
         )
     if wanted.keys() - seen:

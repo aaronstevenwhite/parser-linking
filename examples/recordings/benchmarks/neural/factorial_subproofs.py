@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from math import exp, fsum, isfinite
 from types import MappingProxyType
+
+import didactic.api as dx
 
 
 AGGREGATES = ("total_load", "critical_path", "width")
@@ -43,12 +44,19 @@ SUBPROOF_DESIGN = {
 ProofPath = tuple[int, ...]
 
 
-@dataclass(frozen=True, slots=True)
-class SubproofGraph:
-    """The rooted completion tree at a word boundary, or an empty tree."""
+class SubproofGraph(dx.Model):
+    """The rooted completion tree at a word boundary, or an empty tree.
+
+    Parameters
+    ----------
+    boundary : int
+        The word boundary.
+    footprints : Mapping[ProofPath, frozenset[int]]
+        The word positions under each proof path, keyed by path.
+    """
 
     boundary: int
-    footprints: Mapping[ProofPath, frozenset[int]]
+    footprints: Mapping[ProofPath, frozenset[int]] = dx.field(opaque=True)
 
     @property
     def precedence(self) -> tuple[tuple[ProofPath, ProofPath], ...]:
@@ -109,8 +117,8 @@ def subproof_graph(hypothesis, boundary: int) -> SubproofGraph:
             raise ValueError("A FeatureMG Move node has no right child")
 
     return SubproofGraph(
-        boundary,
-        MappingProxyType(
+        boundary=boundary,
+        footprints=MappingProxyType(
             {path: frozenset(positions) for path, positions in footprints.items()}
         ),
     )

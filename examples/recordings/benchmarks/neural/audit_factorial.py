@@ -6,15 +6,15 @@ from pathlib import Path
 
 import numpy as np
 
-from examples.recordings.benchmarks.neural.compare_meeg_models import save_report
+from examples.recordings.benchmarks.neural.meeg_comparison import save_report
 from examples.recordings.benchmarks.neural.factorial_predictors import measure_table
-from examples.recordings.benchmarks.neural.fit_meeg_pool import (
+from examples.recordings.benchmarks.neural.meeg_pool import (
     acquisition_identity,
     coverage,
     split_run,
 )
 from examples.recordings.benchmarks.shared.factorial_state import MEASURE_CELLS
-from examples.recordings.benchmarks.shared.parser_features import read_events
+from examples.recordings.benchmarks.shared.parser_events import read_events
 
 CELLS = tuple(cell.id for cell in MEASURE_CELLS)
 

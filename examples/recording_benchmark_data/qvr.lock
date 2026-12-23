@@ -11,6 +11,6 @@ blake3 = "07140e4fd9ac8d1dda67aecc1d14e66af19ab7e077a6f6f4e86af704bc7c163e"
 
 [[package]]
 name = "std"
-version = "0.95.0"
+version = "0.97.0"
 source = "builtin"
 dependencies = []

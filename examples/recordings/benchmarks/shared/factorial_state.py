@@ -4,21 +4,24 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from itertools import product
 from math import exp, fsum, inf, isfinite, log
 from types import MappingProxyType
+
+import didactic.api as dx
+import numpy as np
+from scipy.optimize import linprog
+from scipy.sparse import coo_matrix
 
 
 class UnavailableMeasure(ValueError):
     """The input lacks information needed to evaluate a measure."""
 
 
-@dataclass(frozen=True, slots=True)
-class MeasureCell:
+class MeasureCell(dx.Model):
     id: str
     block: str
-    factors: tuple[tuple[str, str], ...]
+    factors: tuple[tuple[str, ...], ...]
     requirements: frozenset[str]
 
 
@@ -93,7 +96,10 @@ def _measure_cells() -> tuple[MeasureCell, ...]:
                     requirements.add(requirement)
             cells.append(
                 MeasureCell(
-                    ".".join((block, *levels)), block, factors, frozenset(requirements)
+                    id=".".join((block, *levels)),
+                    block=block,
+                    factors=factors,
+                    requirements=frozenset(requirements),
                 )
             )
     return tuple(cells)
@@ -120,19 +126,30 @@ def _adjacent(previous: int, current: int) -> None:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class Commitment:
+class Commitment(dx.Model):
     id: str
     # Positions are zero based. None means the footprint was not observed.
     footprint: frozenset[int] | None = None
 
-    def __post_init__(self) -> None:
+    @dx.model_validator()
+    def _validate(self) -> Commitment:
+        """Check the identifier and the footprint positions.
+
+        Returns
+        -------
+        Commitment
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If a nonempty identifier or a nonnegative integer position is missing.
+        """
         _identity(self.id, "Commitment ID")
         if self.footprint is not None:
-            footprint = frozenset(self.footprint)
-            for coordinate in footprint:
+            for coordinate in self.footprint:
                 _coordinate(coordinate, "Footprint position")
-            object.__setattr__(self, "footprint", footprint)
+        return self
 
 
 def _check_footprint(commitment: Commitment, boundary: int) -> None:
@@ -152,10 +169,35 @@ def _weight(commitment: Commitment, mode: str) -> int:
     return len(commitment.footprint)
 
 
-@dataclass(frozen=True, slots=True)
-class _DAG:
+class _DAG(dx.Model):
     successors: tuple[tuple[int, ...], ...]
     order: tuple[int, ...]
+
+
+def _edges(precedence: tuple[tuple[str, ...], ...]) -> tuple[tuple[str, str], ...]:
+    """Read each precedence entry as a (predecessor, successor) pair.
+
+    Parameters
+    ----------
+    precedence
+        Entries naming a predecessor and a successor commitment ID.
+
+    Returns
+    -------
+    tuple[tuple[str, str], ...]
+        The entries as pairs.
+
+    Raises
+    ------
+    ValueError
+        If an entry does not hold exactly two commitment IDs.
+    """
+    pairs = []
+    for entry in precedence:
+        if len(entry) != 2:
+            raise ValueError("A precedence edge names exactly two commitments")
+        pairs.append((entry[0], entry[1]))
+    return tuple(pairs)
 
 
 def _dag(ids: tuple[str, ...], edges: tuple[tuple[str, str], ...]) -> _DAG:
@@ -183,37 +225,63 @@ def _dag(ids: tuple[str, ...], edges: tuple[tuple[str, str], ...]) -> _DAG:
                 ready.append(target)
     if len(order) != len(ids):
         raise ValueError("Commitment precedence must be acyclic")
-    return _DAG(adjacency, tuple(order))
+    return _DAG(successors=adjacency, order=tuple(order))
 
 
-@dataclass(frozen=True, slots=True)
-class Snapshot:
+class Snapshot(dx.Model):
     """Commitments at a word boundary and, when known, their precedence DAG."""
 
     boundary: int
     commitments: tuple[Commitment, ...]
     # An empty tuple asserts no precedence. None means precedence is unavailable.
-    precedence: tuple[tuple[str, str], ...] | None = None
-    _order: _DAG | None = field(init=False, repr=False, compare=False)
+    # Each entry is a (predecessor, successor) pair of commitment IDs.
+    precedence: tuple[tuple[str, ...], ...] | None = None
 
-    def __post_init__(self) -> None:
+    @dx.model_validator()
+    def _validate(self) -> Snapshot:
+        """Check the boundary, the commitment identifiers, the footprints, and acyclic precedence.
+
+        Returns
+        -------
+        Snapshot
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If the boundary is not a nonnegative integer, identifiers repeat, a footprint extends past the boundary, a precedence edge is malformed or names an unknown commitment, or precedence is cyclic.
+        """
         _coordinate(self.boundary, "Word boundary")
-        commitments = tuple(self.commitments)
-        ids = tuple(commitment.id for commitment in commitments)
+        ids = tuple(commitment.id for commitment in self.commitments)
         if len(set(ids)) != len(ids):
             raise ValueError("A snapshot contains repeated commitment IDs")
-        for commitment in commitments:
+        for commitment in self.commitments:
             _check_footprint(commitment, self.boundary)
-        object.__setattr__(self, "commitments", commitments)
-        precedence = None if self.precedence is None else tuple(self.precedence)
-        object.__setattr__(self, "precedence", precedence)
-        object.__setattr__(
-            self, "_order", None if precedence is None else _dag(ids, precedence)
-        )
+        if self.precedence is not None:
+            _dag(ids, _edges(self.precedence))
+        return self
+
+    @dx.computed
+    def _order(self) -> _DAG | None:
+        """Return the precedence DAG, or None when precedence is unavailable.
+
+        Returns
+        -------
+        _DAG | None
+            Successor lists and a topological order over the commitments.
+
+        Raises
+        ------
+        ValueError
+            If precedence is malformed or cyclic.
+        """
+        if self.precedence is None:
+            return None
+        ids = tuple(commitment.id for commitment in self.commitments)
+        return _dag(ids, _edges(self.precedence))
 
 
-@dataclass(frozen=True, slots=True)
-class OutstandingEvidence:
+class OutstandingEvidence(dx.Model):
     current: Snapshot
     previous: Snapshot | None = None
 
@@ -226,19 +294,33 @@ def _critical_path(order: _DAG, weights: tuple[int, ...]) -> int:
     return max(best, default=0)
 
 
-@dataclass(slots=True)
-class _Edge:
+class _Edge(dx.Model):
+    """An arc of the flow network and the position of its reverse arc.
+
+    Parameters
+    ----------
+    target : int
+        The vertex the arc enters.
+    reverse : int
+        The index of the reverse arc in the target's arc list.
+    """
+
     target: int
-    capacity: int
     reverse: int
 
 
-def _arc(graph: list[list[_Edge]], source: int, target: int, capacity: int) -> None:
-    graph[source].append(_Edge(target, capacity, len(graph[target])))
-    graph[target].append(_Edge(source, 0, len(graph[source]) - 1))
+def _arc(
+    arcs: list[list[_Edge]], residual: list[list[int]], source: int, target: int, capacity: int
+) -> None:
+    arcs[source].append(_Edge(target=target, reverse=len(arcs[target])))
+    residual[source].append(capacity)
+    arcs[target].append(_Edge(target=source, reverse=len(arcs[source]) - 1))
+    residual[target].append(0)
 
 
-def _max_flow(graph: list[list[_Edge]], source: int, sink: int, upper: int) -> int:
+def _max_flow(
+    graph: list[list[_Edge]], residual: list[list[int]], source: int, sink: int, upper: int
+) -> int:
     total = 0
     while total < upper:
         predecessor: list[tuple[int, int] | None] = [None] * len(graph)
@@ -247,7 +329,7 @@ def _max_flow(graph: list[list[_Edge]], source: int, sink: int, upper: int) -> i
         while ready and predecessor[sink] is None:
             vertex = ready.popleft()
             for index, edge in enumerate(graph[vertex]):
-                if edge.capacity and predecessor[edge.target] is None:
+                if residual[vertex][index] and predecessor[edge.target] is None:
                     predecessor[edge.target] = (vertex, index)
                     ready.append(edge.target)
         if predecessor[sink] is None:
@@ -260,12 +342,12 @@ def _max_flow(graph: list[list[_Edge]], source: int, sink: int, upper: int) -> i
             assert step is not None
             parent, index = step
             edge = graph[parent][index]
-            amount = min(amount, edge.capacity)
-            path.append(edge)
+            amount = min(amount, residual[parent][index])
+            path.append((parent, index, edge))
             vertex = parent
-        for edge in path:
-            edge.capacity -= amount
-            graph[edge.target][edge.reverse].capacity += amount
+        for parent, index, edge in path:
+            residual[parent][index] -= amount
+            residual[edge.target][edge.reverse] += amount
         total += amount
     return total
 
@@ -276,18 +358,19 @@ def _width(order: _DAG, weights: tuple[int, ...]) -> int:
     total = sum(weights)
     source, sink = 3 * n, 3 * n + 1
     graph: list[list[_Edge]] = [[] for _ in range(3 * n + 2)]
+    residual: list[list[int]] = [[] for _ in range(3 * n + 2)]
 
     # Left and right capacities are the vertex multiplicities in a Dilworth
     # matching. An intermediate DAG routes every strict comparison without
     # creating one edge per comparable pair or replicating weighted vertices.
     for vertex, weight in enumerate(weights):
-        _arc(graph, source, vertex, weight)
-        _arc(graph, 2 * n + vertex, sink, weight)
-        _arc(graph, n + vertex, 2 * n + vertex, total)
+        _arc(graph, residual, source, vertex, weight)
+        _arc(graph, residual, 2 * n + vertex, sink, weight)
+        _arc(graph, residual, n + vertex, 2 * n + vertex, total)
         for target in order.successors[vertex]:
-            _arc(graph, vertex, n + target, total)
-            _arc(graph, n + vertex, n + target, total)
-    return total - _max_flow(graph, source, sink, total)
+            _arc(graph, residual, vertex, n + target, total)
+            _arc(graph, residual, n + vertex, n + target, total)
+    return total - _max_flow(graph, residual, source, sink, total)
 
 
 def _outstanding(snapshot: Snapshot, aggregate: str, weight: str) -> int:
@@ -303,32 +386,56 @@ def _outstanding(snapshot: Snapshot, aggregate: str, weight: str) -> int:
     return _width(snapshot._order, weights)
 
 
-@dataclass(frozen=True, slots=True)
-class TransitionEvent:
+class TransitionEvent(dx.Model):
     direction: str
     commitment: Commitment
 
-    def __post_init__(self) -> None:
+    @dx.model_validator()
+    def _validate(self) -> TransitionEvent:
+        """Check that the event introduces or withdraws a commitment.
+
+        Returns
+        -------
+        TransitionEvent
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If the direction is neither introduced nor withdrawn.
+        """
         if self.direction not in ("introduced", "withdrawn"):
             raise ValueError(
                 "A transition event must introduce or withdraw a commitment"
             )
+        return self
 
 
-@dataclass(frozen=True, slots=True)
-class TransitionEvidence:
+class TransitionEvidence(dx.Model):
     previous: Snapshot
     current: Snapshot
     # None cannot certify transitions that cancel within the boundary.
     trace: tuple[TransitionEvent, ...] | None = None
 
-    def __post_init__(self) -> None:
+    @dx.model_validator()
+    def _validate(self) -> TransitionEvidence:
+        """Check adjacency and that the trace reproduces the current commitment identifiers.
+
+        Returns
+        -------
+        TransitionEvidence
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If the snapshots are not adjacent word boundaries, a trace event introduces an active or withdraws an inactive commitment, a footprint extends past the current boundary, or the trace does not end at the current identifiers.
+        """
         _adjacent(self.previous.boundary, self.current.boundary)
         if self.trace is None:
-            return
-        trace = tuple(self.trace)
+            return self
         active = {commitment.id for commitment in self.previous.commitments}
-        for event in trace:
+        for event in self.trace:
             item = event.commitment
             _check_footprint(item, self.current.boundary)
             if event.direction == "introduced":
@@ -345,7 +452,7 @@ class TransitionEvidence:
             raise ValueError(
                 "The trace does not reproduce the current active commitment IDs"
             )
-        object.__setattr__(self, "trace", trace)
+        return self
 
 
 def _transition(
@@ -372,16 +479,29 @@ def _transition(
     )
 
 
-@dataclass(frozen=True, slots=True)
-class ClockPoint:
+class ClockPoint(dx.Model):
     word: int | None = None
     step: int | None = None
 
-    def __post_init__(self) -> None:
+    @dx.model_validator()
+    def _validate(self) -> ClockPoint:
+        """Check that each supplied coordinate is a nonnegative integer.
+
+        Returns
+        -------
+        ClockPoint
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If a coordinate is not a nonnegative integer.
+        """
         for clock in ("word", "step"):
             position = getattr(self, clock)
             if position is not None:
                 _coordinate(position, clock)
+        return self
 
     def on(self, clock: str) -> int:
         position = getattr(self, clock)
@@ -390,20 +510,33 @@ class ClockPoint:
         return position
 
 
-@dataclass(frozen=True, slots=True)
-class Lifetime:
+class Lifetime(dx.Model):
     """A commitment occurrence on the supplied clocks, over [opened, closed)."""
 
     id: str
     opened: ClockPoint
     closed: ClockPoint | None = None
 
-    def __post_init__(self) -> None:
+    @dx.model_validator()
+    def _validate(self) -> Lifetime:
+        """Check the identifier and that the lifetime closes no earlier than it opens.
+
+        Returns
+        -------
+        Lifetime
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If the identifier is empty or the lifetime closes before it opens.
+        """
         _identity(self.id, "Lifetime ID")
         if self.closed is not None:
             _clock_order(
                 self.opened, self.closed, "A commitment closes before it opens"
             )
+        return self
 
 
 def _clock_order(earlier: ClockPoint, later: ClockPoint, message: str) -> None:
@@ -413,14 +546,26 @@ def _clock_order(earlier: ClockPoint, later: ClockPoint, message: str) -> None:
             raise ValueError(message)
 
 
-@dataclass(frozen=True, slots=True)
-class PersistenceEvidence:
+class PersistenceEvidence(dx.Model):
     current: ClockPoint
     lifetimes: tuple[Lifetime, ...]
     previous: ClockPoint | None = None
 
-    def __post_init__(self) -> None:
-        lifetimes = tuple(self.lifetimes)
+    @dx.model_validator()
+    def _validate(self) -> PersistenceEvidence:
+        """Check that lifetime identifiers are unique and the clock cuts are ordered.
+
+        Returns
+        -------
+        PersistenceEvidence
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If lifetime identifiers repeat or the predecessor cut is later than the current cut.
+        """
+        lifetimes = self.lifetimes
         if len({lifetime.id for lifetime in lifetimes}) != len(lifetimes):
             raise ValueError("Lifetime occurrence IDs must be unique")
         if self.previous is not None:
@@ -429,7 +574,7 @@ class PersistenceEvidence:
                 self.current,
                 "The predecessor clock cut is later than the current cut",
             )
-        object.__setattr__(self, "lifetimes", lifetimes)
+        return self
 
 
 def _persistence(
@@ -466,37 +611,62 @@ def _persistence(
     return sum(ages) if aggregate == "sum" else max(ages, default=0)
 
 
-@dataclass(frozen=True, slots=True)
-class Alternative:
+class Alternative(dx.Model):
     fine_id: str
     coarse_id: str | None
     mass: float
 
-    def __post_init__(self) -> None:
+    @dx.model_validator()
+    def _validate(self) -> Alternative:
+        """Check the identifiers and that the mass is finite and nonnegative.
+
+        Returns
+        -------
+        Alternative
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If an identifier is empty or the mass is not finite and nonnegative.
+        """
         _identity(self.fine_id, "Fine hypothesis ID")
         if self.coarse_id is not None:
             _identity(self.coarse_id, "Coarse hypothesis ID")
         if not isfinite(self.mass) or self.mass < 0:
             raise ValueError("Posterior masses must be finite and nonnegative")
+        return self
 
 
-@dataclass(frozen=True, slots=True)
-class Posterior:
+class Posterior(dx.Model):
     """A finite law over the supplied support, with an optional coarse projection."""
 
     boundary: int
     alternatives: tuple[Alternative, ...]
 
-    def __post_init__(self) -> None:
+    @dx.model_validator()
+    def _validate(self) -> Posterior:
+        """Check the boundary, the hypothesis identifiers, and the total mass.
+
+        Returns
+        -------
+        Posterior
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If the boundary is invalid, fine identifiers repeat, or no alternative has positive mass.
+        """
         _coordinate(self.boundary, "Posterior word boundary")
-        alternatives = tuple(self.alternatives)
+        alternatives = self.alternatives
         if len({alternative.fine_id for alternative in alternatives}) != len(
             alternatives
         ):
             raise ValueError("A posterior contains repeated fine hypothesis IDs")
         if not any(alternative.mass > 0 for alternative in alternatives):
             raise ValueError("A posterior needs positive total mass")
-        object.__setattr__(self, "alternatives", alternatives)
+        return self
 
     def probabilities(self, resolution: str) -> dict[str, float]:
         maximum = max(alternative.mass for alternative in self.alternatives)
@@ -515,8 +685,7 @@ class Posterior:
         return {key: mass / total for key, mass in pooled.items() if mass > 0}
 
 
-@dataclass(frozen=True, slots=True)
-class UncertaintyEvidence:
+class UncertaintyEvidence(dx.Model):
     current: Posterior
     previous: Posterior | None = None
 
@@ -536,15 +705,42 @@ def _entropy(probabilities: Mapping[str, float], method: str) -> float:
     return fsum(-p * log(p) for p in probabilities.values() if p > 0)
 
 
-@dataclass(frozen=True, slots=True)
-class RevisionEvidence:
+class RevisionEvidence(dx.Model):
+    """The posteriors at two adjacent word boundaries, with optional transport costs.
+
+    Parameters
+    ----------
+    previous : Posterior
+        The posterior at the earlier boundary.
+    current : Posterior
+        The posterior at the next boundary.
+    coarse_costs : Mapping[tuple[str, str], float] | None
+        The cost of moving mass between coarse identifiers, keyed by pair.
+    fine_costs : Mapping[tuple[str, str], float] | None
+        The cost of moving mass between fine identifiers, keyed by pair.
+    """
+
     previous: Posterior
     current: Posterior
-    coarse_costs: Mapping[tuple[str, str], float] | None = None
-    fine_costs: Mapping[tuple[str, str], float] | None = None
+    coarse_costs: Mapping[tuple[str, str], float] | None = dx.field(default=None, opaque=True)
+    fine_costs: Mapping[tuple[str, str], float] | None = dx.field(default=None, opaque=True)
 
-    def __post_init__(self) -> None:
+    @dx.model_validator()
+    def _validate(self) -> RevisionEvidence:
+        """Check that the two posteriors are at adjacent boundaries.
+
+        Returns
+        -------
+        RevisionEvidence
+            This record, once the check has passed.
+
+        Raises
+        ------
+        ValueError
+            If the current boundary does not immediately follow the previous one.
+        """
         _adjacent(self.previous.boundary, self.current.boundary)
+        return self
 
 
 def _js(previous: Mapping[str, float], current: Mapping[str, float]) -> float:
@@ -581,13 +777,6 @@ def _transport(
             if not isfinite(cost) or cost < 0:
                 raise ValueError("Transport costs must be finite and nonnegative")
             objective.append(cost)
-    try:
-        import numpy as np
-        from scipy.optimize import linprog
-        from scipy.sparse import coo_matrix
-    except ImportError as exc:
-        raise UnavailableMeasure("Optimal transport requires SciPy") from exc
-
     left, right = len(previous), len(current)
     variables = left * right
     rows = np.r_[
@@ -609,34 +798,59 @@ def _transport(
     return float(result.fun)
 
 
-@dataclass(frozen=True, slots=True)
-class RetrievalTarget:
+class RetrievalTarget(dx.Model):
     id: str
     recency_logit: float | None
     grammar_logit: float | None
 
-    def __post_init__(self) -> None:
+    @dx.model_validator()
+    def _validate(self) -> RetrievalTarget:
+        """Check the identifier and that each logit is finite or negative infinity.
+
+        Returns
+        -------
+        RetrievalTarget
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If the identifier is empty or a logit is positive infinity or not a number.
+        """
         _identity(self.id, "Retrieval target ID")
         for logit in (self.recency_logit, self.grammar_logit):
             if logit is not None and logit != -inf and not isfinite(logit):
                 raise ValueError("Retrieval logits must be finite or negative infinity")
+        return self
 
 
-@dataclass(frozen=True, slots=True)
-class RetrievalEvidence:
+class RetrievalEvidence(dx.Model):
     """Eligible targets and, when observed, the target that was retrieved."""
 
     targets: tuple[RetrievalTarget, ...]
     realized: str | None = None
 
-    def __post_init__(self) -> None:
-        targets = tuple(self.targets)
+    @dx.model_validator()
+    def _validate(self) -> RetrievalEvidence:
+        """Check that target identifiers are unique and the realized target is eligible.
+
+        Returns
+        -------
+        RetrievalEvidence
+            This record, once every check has passed.
+
+        Raises
+        ------
+        ValueError
+            If target identifiers repeat or the realized target is not among them.
+        """
+        targets = self.targets
         ids = {target.id for target in targets}
         if len(ids) != len(targets):
             raise ValueError("Eligible target IDs must be unique")
         if self.realized is not None and self.realized not in ids:
             raise ValueError("The realized target is outside the eligible target set")
-        object.__setattr__(self, "targets", targets)
+        return self
 
 
 def _retrieval(evidence: RetrievalEvidence, kernel: str, readout: str) -> float:

@@ -141,7 +141,9 @@ export define change(grammar : P.Grammar, which : Field, update : M.View[T.Tree,
         (D.Some(a), D.Some(b)) =>
             let difference <- M.change[K.Memory, M.Replay](selected, M.Adjacent(M.AtReplay(a), M.AtReplay(b)))
             return D.Some(difference)
-        _ =>
+        (D.None, _) =>
+            return D.None
+        (D.Some(_), D.None) =>
             return D.None
 where
     define selected(view : M.View[K.Memory, M.Replay](M.Point)) : Real !{} =

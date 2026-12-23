@@ -14,8 +14,8 @@ from zipfile import ZipFile
 
 from quivers.packages.workspace import Workspace
 
-from examples.recordings.benchmarks.neural.acoustic_controls import FILENAME as ACOUSTICS
-from examples.recordings.benchmarks.neural.compare_meeg_models import PENALTIES, save_report
+from examples.recordings.benchmarks.neural.acoustic_features import FILENAME as ACOUSTICS
+from examples.recordings.benchmarks.neural.meeg_comparison import PENALTIES, save_report
 from examples.recordings.benchmarks.neural.crossed_checkpoint import (
     ESTIMATION,
     MODALITIES,
@@ -33,8 +33,8 @@ from examples.recordings.benchmarks.reproduce import (
     stage,
 )
 from examples.recordings.benchmarks.shared.factorial_state import MEASURE_CELLS
-from examples.recordings.benchmarks.shared.parser_features import file_hash
-from examples.recordings.benchmarks.shared.word_surprisal import MODELS
+from examples.recordings.benchmarks.shared.parser_events import file_hash
+from examples.recordings.benchmarks.shared.word_scores import MODELS
 
 DATA_PACKAGE = Path(__file__).parents[3] / "neural_anchor_data"
 ANCHORS = ("gpt2", "olmo2-1b")

@@ -9,8 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from examples.recordings.benchmarks.neural.compare_meeg_models import save_report
-from examples.recordings.benchmarks.neural.fit_meeg_pool import acquisition_identity
+from examples.recordings.benchmarks.neural.meeg_comparison import save_report
+from examples.recordings.benchmarks.neural.meeg_pool import acquisition_identity
 from examples.recordings.benchmarks.shared.candidate_projections import PROJECTIONS
 from examples.recordings.benchmarks.shared.factorial_state import MEASURE_CELLS
 

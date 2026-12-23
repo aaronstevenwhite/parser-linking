@@ -53,6 +53,7 @@ full input. `replay` is total and pure, and it does not check that the tree
 came from a checked proof.
 
 ```qvr
+import grammar.address as A
 import grammar.derivation as V
 import std.data as D
 import state_measures as M
@@ -282,6 +283,149 @@ define arity_is_visible() : Bool !{} =
 
 test "a unary inference and an inference without premises are not leaves" =
     expect arity_is_visible()
+
+# Reads a tree off a list of codes: a code whose remainder modulo 5 is 0 or 1
+# is a tip labeled by the code, and any other code is an inference labeled by
+# the code with (code mod 4) daughters, read from the codes that follow. An
+# exhausted list reads as a tip, so every list reads as a tree.
+define grow(codes : D.List[Int]) : V.Tree[Int] * D.List[Int] !{} =
+    case codes
+        D.Nil =>
+            let none : D.List[Int] = D.Nil
+            return (V.Tip(0, V.Unlocated), none)
+        D.Cons(code, rest) =>
+            if abs(code) % 5 < 2 then
+                return (V.Tip(code, V.AtToken(abs(code))), rest)
+            else
+                let built <- daughters(abs(code) % 4, rest)
+                return (V.DerivationBranch(code, built[0]), built[1])
+where
+    define daughters(count : Int, remaining : D.List[Int]) : D.List[V.Tree[Int]] * D.List[Int] !{} =
+        if count <= 0 then
+            let none : D.List[V.Tree[Int]] = D.Nil
+            return (none, remaining)
+        else
+            let first <- grow(remaining)
+            let others <- daughters(count - 1, first[1])
+            return (D.Cons(first[0], others[0]), others[1])
+
+define tree_of(codes : D.List[Int]) : V.Tree[Int] !{} =
+    let built <- grow(codes)
+    return built[0]
+
+# The subshape at an address: each index of the address selects a daughter.
+define shape_at(s : Shape, address : D.List[Int]) : D.Option[Shape] !{} =
+    D.fold_left[Int, D.Option[Shape]](descend, D.Some(s), address)
+where
+    define descend(found : D.Option[Shape], i : Int) : D.Option[Shape] !{} =
+        case found
+            D.None =>
+                return D.None
+            D.Some(Leaf) =>
+                return D.None
+            D.Some(Inference(children)) =>
+                D.nth[Shape](children, i)
+
+define commutes_at(tree : V.Tree[Int], whole : Shape, address : D.List[Int]) : Bool !{} =
+    let below <- A.subtree[Int](tree, address)
+    let selected <- shape_at(whole, address)
+    case (below, selected)
+        (D.Some(sub), D.Some(part)) =>
+            let erased <- erase[Int](sub)
+            Shape.eq(erased, part)
+        (D.None, _) =>
+            return false
+        (D.Some(_), D.None) =>
+            return false
+
+define subtrees_commute(codes : D.List[Int]) : Bool !{} =
+    let tree <- tree_of(codes)
+    let whole <- erase[Int](tree)
+    let addresses <- A.domain[Int](tree)
+    D.all[D.List[Int]](at, addresses)
+where
+    define at(address : D.List[Int]) : Bool !{} =
+        let tree <- tree_of(codes)
+        let whole <- erase[Int](tree)
+        commutes_at(tree, whole, address)
+
+define spelled(n : Int) : String !{} =
+    let digits <- D.show_int(n)
+    D.append_string("w", digits)
+
+define relabel(tree : V.Tree[Int]) : V.Tree[String] !{} =
+    V.fold[Int, V.Tree[String]](tree, tip, branch)
+where
+    define tip(occurrence : V.Occurrence[Int]) : V.Tree[String] !{} =
+        let V.Occurs(label, location, _) = occurrence
+        let word <- spelled(label)
+        return V.Tip(word, location)
+    define branch(label : Int, address : D.List[Int], children : D.List[V.Tree[String]]) : V.Tree[String] !{} =
+        let word <- spelled(label)
+        return V.DerivationBranch(word, children)
+
+define relabeling_invariant(codes : D.List[Int]) : Bool !{} =
+    let tree <- tree_of(codes)
+    let renamed <- relabel(tree)
+    let before <- erase[Int](tree)
+    let after <- erase[String](renamed)
+    Shape.eq(before, after)
+
+define is_tip(tree : V.Tree[Int], address : D.List[Int]) : Bool !{} =
+    let found <- A.subtree[Int](tree, address)
+    case found
+        D.Some(V.Tip(_, _)) =>
+            return true
+        D.Some(V.DerivationBranch(_, _)) =>
+            return false
+        D.None =>
+            return false
+
+define tips(tree : V.Tree[Int]) : D.List[D.List[Int]] !{} =
+    let addresses <- A.domain[Int](tree)
+    D.filter[D.List[Int]](tip, addresses)
+where
+    define tip(address : D.List[Int]) : Bool !{} =
+        is_tip(tree, address)
+
+define same_addresses(left : D.List[D.List[Int]], right : D.List[D.List[Int]]) : Bool !{} =
+    D.List.eq[D.List[Int]](same_address, left, right)
+where
+    define same_address(a : D.List[Int], b : D.List[Int]) : Bool !{} =
+        D.List.eq[Int](D.eq_int, a, b)
+
+define characterized(first : V.Tree[Int], second : V.Tree[Int]) : Bool !{} =
+    let one <- erase[Int](first)
+    let other <- erase[Int](second)
+    let equal_shapes <- Shape.eq(one, other)
+    let first_domain <- A.domain[Int](first)
+    let second_domain <- A.domain[Int](second)
+    let first_tips <- tips(first)
+    let second_tips <- tips(second)
+    let equal_domains <- same_addresses(first_domain, second_domain)
+    let equal_tips <- same_addresses(first_tips, second_tips)
+    return equal_shapes == (equal_domains && equal_tips)
+
+define negated(code : Int) : Int !{} =
+    return 0 - code
+
+define shapes_and_addresses(left : D.List[Int], right : D.List[Int]) : Bool !{} =
+    let first <- tree_of(left)
+    let second <- tree_of(right)
+    let mirrored <- D.List.map[Int, Int](negated, left)
+    let image <- tree_of(mirrored)
+    let different <- characterized(first, second)
+    let same <- characterized(first, image)
+    return different && same
+
+property "erasure commutes with taking the subtree at every address" forall (codes : D.List[Int]) =
+    expect subtrees_commute(codes)
+
+property "relabeling a tree leaves its shape unchanged" forall (codes : D.List[Int]) =
+    expect relabeling_invariant(codes)
+
+property "two trees have one shape just in case they have the same addresses and the same tips" forall (left : D.List[Int], right : D.List[Int]) =
+    expect shapes_and_addresses(left, right)
 ```
 
 Shapes describe a proof once it is complete. For observations indexed by the

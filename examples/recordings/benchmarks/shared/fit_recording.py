@@ -11,10 +11,15 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import minimize
 from scipy.special import expit
+import torch
+
+from quivers.continuous.tensor_backend import TensorBackend
+from quivers.qiec.program_runtime import run_program
 
 from examples.examples.benchmarks.qvr_modules import load_example
 from examples.recordings.benchmarks.shared.layers_recordings import read_layers
-from examples.recordings.benchmarks.shared.parser_features import Event, file_hash, parser_word, read_events
+from examples.recordings.benchmarks.shared.mg_backends import parser_word
+from examples.recordings.benchmarks.shared.parser_events import Event, file_hash, read_events
 
 RECORDING_MODELS = Path(__file__).resolve().parents[2] / "src" / "recordings" / "shared" / "recording_models.qvr.md"
 PARSER_MEASURES = ("parser_merge_count", "parser_move_count")
@@ -37,11 +42,11 @@ def read_parser_features(directory: Path, recordings, *, extra=()) -> tuple[dict
     events, digest = read_events(directory / "events.tsv")
     expected = [
         Event(
-            run.run_id,
-            word.word_id,
-            word.sentence_id,
-            word.position_in_sentence,
-            parser_word(word.word),
+            run_id=run.run_id,
+            word_id=word.word_id,
+            sentence_id=word.sentence_id,
+            position=word.position_in_sentence,
+            word=parser_word(word.word),
         )
         for run in recordings
         for word in run.words
@@ -77,25 +82,34 @@ def read_parser_features(directory: Path, recordings, *, extra=()) -> tuple[dict
 
 class QVR:
     def __init__(self, source=RECORDING_MODELS):
-        import torch
-        from quivers.continuous.tensor_backend import TensorBackend
-        self.torch = torch
         torch.set_num_threads(1)
         self.module = load_example(source)
         self.backend = TensorBackend()
 
-    def evaluate(self, name, **data):
-        from quivers.qiec.program_runtime import run_program
+    def dtype(self, value):
+        """Return the tensor type of a program argument.
 
+        Parameters
+        ----------
+        value : array_like
+            The argument.
+
+        Returns
+        -------
+        torch.dtype
+            ``bool`` for Boolean values, ``int64`` for integers, and ``float64``
+            otherwise.
+        """
+        kind = np.asarray(value).dtype.kind
+        if kind == "b":
+            return torch.bool
+        if kind in "iu":
+            return torch.int64
+        return torch.float64
+
+    def evaluate(self, name, **data):
         tensors = {
-            key: self.torch.as_tensor(
-                value,
-                dtype=(
-                    self.torch.bool
-                    if np.asarray(value).dtype == np.bool_
-                    else self.torch.float64
-                ),
-            )
+            key: torch.as_tensor(value, dtype=self.dtype(value))
             for key, value in data.items()
         }
         return run_program(

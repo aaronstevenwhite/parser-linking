@@ -30,10 +30,16 @@ import std.data as D
 import tlg.proof as P
 import tlg.structure as T
 
+export family Refusal : Type deriving (Eq)
+    constructor UnknownWord : String -> Refusal
+    constructor UnsupportedGrammar : Refusal
+    constructor InvalidProblem : Refusal
+
 export family Verdict : Type deriving (Eq)
     constructor Accepted : Verdict
     constructor Rejected : Verdict
     constructor Undetermined : Verdict
+    constructor Withheld : Refusal -> Verdict
 
 family Deadline : Type
     constructor RequestDeadline : Deadline
@@ -48,7 +54,7 @@ export family Schedule : Type
 
 family Antecedent : Type
     constructor Hypotheses : T.Structure -> Antecedent
-    constructor UnknownWord : Antecedent
+    constructor Unlisted : String -> Antecedent
 
 export record Observation {early_words : Int, early : Verdict, late_words : Int, late : Verdict, requested : Bool}
 
@@ -68,13 +74,13 @@ define mg_read(view : M.View[D.List[String], M.Prefix](M.Point)) : Verdict !{} =
             return Accepted
         R.Rejected =>
             return Rejected
-        _ =>
-            return Undetermined
+        R.Unsupported =>
+            return Withheld(UnsupportedGrammar)
 
 define tlg_step(prefix : Antecedent, word : String) : Antecedent !{} =
     case prefix
-        UnknownWord =>
-            return UnknownWord
+        Unlisted(first) =>
+            return Unlisted(first)
         Hypotheses(structure) =>
             if word == "sees" then
                 let category = C.Over(C.Atom("v"), C.Atom("d"))
@@ -85,14 +91,14 @@ define tlg_step(prefix : Antecedent, word : String) : Antecedent !{} =
                     let next <- T.comma(structure, T.Hyp(C.Atom("d")))
                     return Hypotheses(next)
                 else
-                    return UnknownWord
+                    return Unlisted(word)
 
 define tlg_read(view : M.View[Antecedent, M.Prefix](M.Point)) : Verdict !{} =
     let M.At(origin) = view
     let M.AtPrefix(prefix) = origin
     case prefix
-        UnknownWord =>
-            return Rejected
+        Unlisted(word) =>
+            return Withheld(UnknownWord(word))
         Hypotheses(structure) =>
             let result <- P.prove(T.NL, T.Entails(structure, C.Atom("v")))
             case result
@@ -103,14 +109,14 @@ define tlg_read(view : M.View[Antecedent, M.Prefix](M.Point)) : Verdict !{} =
                 P.Incomplete =>
                     return Undetermined
                 P.Invalid =>
-                    return Undetermined
+                    return Withheld(InvalidProblem)
 
 define route(schedule : Schedule, at : Real, request : Request) : O.Offer[Schedule, String] !{} =
     case (schedule, request)
         (Feedback, RequestNext) =>
             let jo : O.Arrival[String] = O.Arrives(at + 0.25, {occurrence = "object", value = "Jo"})
             return {world = schedule, arrivals = D.Cons(jo, D.Nil)}
-        _ =>
+        (Fixed | Masked, RequestNext) =>
             return {world = schedule, arrivals = D.Nil}
 
 define observer[S : Type](advance : S * String -> S !{}, read : M.Measure[S, Verdict, M.Prefix, M.Point]) : O.Model[S, String, Deadline, Request, Schedule] !{} =
@@ -133,7 +139,7 @@ where
                 case verdict
                     Rejected =>
                         return {state = state, commands = D.Nil, actions = D.Cons(RequestNext, D.Nil)}
-                    _ =>
+                    Accepted | Undetermined | Withheld(_) =>
                         return {state = state, commands = D.Nil, actions = D.Nil}
 
 define arrivals(schedule : Schedule) : D.List[O.Arrival[String]] !{} =
@@ -142,7 +148,7 @@ define arrivals(schedule : Schedule) : D.List[O.Arrival[String]] !{} =
         Fixed =>
             let jo : O.Arrival[String] = O.Arrives(1.25, {occurrence = "object", value = "Jo"})
             return D.Cons(sees, D.Cons(jo, D.Nil))
-        _ =>
+        Feedback | Masked =>
             return D.Cons(sees, D.Nil)
 
 define observed[S : Type](initial : S, advance : S * String -> S !{}, read : M.Measure[S, Verdict, M.Prefix, M.Point], schedule : Schedule) : D.Result[O.Problem, Observation] !{} =
@@ -207,6 +213,48 @@ test "the MG and TLG recognize the same prefix under fixed and feedback schedule
 
 test "the same issued request can leave the object unavailable to either parser" [numbers=float64] =
     expect workflow(Masked, 1, Rejected)
+
+define tlg_verdict(prefix : Antecedent) : Verdict !{} =
+    tlg_read(M.At(M.AtPrefix(prefix)))
+
+define unknown_word() : Bool !{} =
+    let after <- tlg_step(Hypotheses(T.Empty), "Kim")
+    let later <- tlg_step(after, "sees")
+    let verdict <- tlg_verdict(later)
+    Verdict.eq(verdict, Withheld(UnknownWord("Kim")))
+
+define empty_goal() : Bool !{} =
+    let verdict <- tlg_verdict(Hypotheses(T.Empty))
+    Verdict.eq(verdict, Withheld(InvalidProblem))
+
+test "an unlisted word is refused by name and not rejected" =
+    expect unknown_word()
+
+test "a prover problem without hypotheses is refused as invalid" =
+    expect empty_goal()
+
+# The recognizer returns `Unsupported` for a grammar outside its fragment and
+# for an empty token, which the fixed grammar of `mg_read` does not rule out.
+define empty_token() : Bool !{} =
+    let verdict <- mg_read(M.At(M.AtPrefix(D.Cons("", D.Nil))))
+    Verdict.eq(verdict, Withheld(UnsupportedGrammar))
+
+test "an empty token is withheld and not rejected" =
+    expect empty_token()
+
+define withhold(view : M.View[D.List[String], M.Prefix](M.Point)) : Verdict !{} =
+    return Withheld(InvalidProblem)
+
+define withheld_requests_nothing() : Bool !{} =
+    let outcome <- observed[D.List[String]](D.Nil, mg_step, withhold, Masked)
+    case outcome
+        D.Ok(seen) =>
+            return not seen.requested
+        D.Err(_) =>
+            return false
+
+test "a withheld verdict requests no further word" [numbers=float64] =
+    expect withheld_requests_nothing()
 ```
 
 Each test requires, for both parsers, one available word and a rejection at 1 second, the stated number of available words and verdict at 2 seconds, and a single request at 1 second. The first test expects two words and an acceptance under the fixed and the feedback schedules, and the second expects one word and a rejection under the masked schedule. The two parsers thus agree on these values in all three versions of this two-word task, which is the extent of the comparison that the tests support.

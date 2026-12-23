@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
 import re
 
+import didactic.api as dx
 import numpy as np
 from scipy.linalg import expm
 
@@ -18,7 +18,7 @@ from examples.recordings.benchmarks.shared.fit_recording import (
     QVR,
     read_parser_features,
 )
-from examples.recordings.benchmarks.shared.import_recordings import (
+from examples.recordings.benchmarks.shared.public_recordings import (
     ALICE_FMRI_RADII,
     ALICE_FMRI_REGIONS,
 )
@@ -71,6 +71,19 @@ ARCHIVE_SUBJECTS = {
 
 
 def fitted_kernel():
+    """Return the vascular impulse response and its running integral.
+
+    Returns
+    -------
+    tuple of np.ndarray
+        The sample times, the peak-scaled response, and its trapezoidal
+        running integral.
+
+    Raises
+    ------
+    ValueError
+        If the vascular model refuses the response, naming its problem.
+    """
     model = QVR(Path(__file__).resolve().parents[2] / "src" / "recordings" / "neural" / "neural_models.qvr.md")
     coefficients = np.asarray(model.evaluate("vascular").value)
     dynamics, drive, readout = coefficients[:4], coefficients[4], coefficients[5]
@@ -81,19 +94,20 @@ def fitted_kernel():
     states[0] = drive
     for index in range(1, len(grid)):
         states[index] = advance @ states[index - 1]
-    raw, response, integral = np.asarray(
-        model.evaluate(
-            "vascular_kernel",
-            states=states,
-            readout=readout,
-            widths=np.diff(grid, prepend=grid[0]),
-            predecessors=np.maximum(0, np.arange(len(grid)) - 1),
-        ).value
-    )
-    if not np.isfinite(raw).all() or not np.any(raw > 0):
+    result = model.evaluate(
+        "vascular_kernel",
+        states=states,
+        readout=readout,
+        widths=np.diff(grid, prepend=grid[0]),
+        predecessors=np.maximum(0, np.arange(len(grid)) - 1),
+    ).value
+    names = {constructor.id: constructor.name for constructor in model.module.constructors}
+    if names[result.constructor] != "std.data:Ok":
+        problem = result.fields[0]
         raise ValueError(
-            "The vascular model must give a finite positive impulse response."
+            f"The vascular model gave no usable impulse response: {names[problem.constructor]}."
         )
+    raw, response, integral = np.asarray(result.fields[0])
     return grid, response, integral
 
 
@@ -234,12 +248,31 @@ def combine(rows):
     )
 
 
-@dataclass(frozen=True)
-class RegionFit:
+class RegionFit(dx.Model):
+    """A fitted region model with the standardization of its design columns.
+
+    Parameters
+    ----------
+    center : float
+        The intercept.
+    mean : np.ndarray
+        The training mean of each selected column.
+    scale : np.ndarray
+        The training scale of each selected column.
+    weights : np.ndarray
+        The coefficient of each selected column.
+    innovation_scale : float
+        The scale of the autoregressive innovations.
+    columns : tuple[int, ...]
+        The selected design columns.
+    autoregression : float
+        The first-order autoregressive coefficient.
+    """
+
     center: float
-    mean: np.ndarray
-    scale: np.ndarray
-    weights: np.ndarray
+    mean: np.ndarray = dx.field(opaque=True)
+    scale: np.ndarray = dx.field(opaque=True)
+    weights: np.ndarray = dx.field(opaque=True)
     innovation_scale: float
     columns: tuple[int, ...]
     autoregression: float
@@ -311,13 +344,13 @@ def coefficients(rows, width, baseline_penalty, grammar_penalty):
     if not np.isfinite(innovation_scale) or innovation_scale <= 0.0:
         raise ValueError("The fitted regional noise has no positive innovation scale.")
     return RegionFit(
-        float(estimate[0]),
-        mean,
-        scale,
-        estimate[1:],
-        float(innovation_scale),
-        tuple(width),
-        float(autoregression),
+        center=float(estimate[0]),
+        mean=mean,
+        scale=scale,
+        weights=estimate[1:],
+        innovation_scale=float(innovation_scale),
+        columns=tuple(width),
+        autoregression=float(autoregression),
     )
 
 

@@ -249,6 +249,111 @@ define padded() : Bool !{} =
 
 test "composing with the identity preserves the value and lengthens the record" =
     expect padded()
+
+family Shape : Type deriving (Fold)
+    constructor Lone : Shape
+    constructor Serial : Shape * Shape -> Shape
+    constructor Fork : Shape * Shape -> Shape
+
+define label(index : Int) : String !{} =
+    let digits <- D.show_int(index)
+    D.append_string("a", digits)
+
+define named_atom(name : String) : Expr[D.List[String], D.List[String]] !{} =
+    return Atom(name, write)
+where
+    define write(trace : D.List[String]) : D.List[String] !{} =
+        D.append[String](trace, D.Cons(name, D.Nil))
+
+# The length of the longest common prefix: the count of leading positions at
+# which the two lists agree.
+define shared_prefix(left : D.List[String], right : D.List[String]) : Int !{} =
+    let pairs <- D.zip[String, String](left, right)
+    let counted <- D.fold_left[String * String, Int * Bool](agree, (0, true), pairs)
+    return counted[0]
+where
+    define agree(sofar : Int * Bool, pair : String * String) : Int * Bool !{} =
+        let (count, matching) = sofar
+        let (a, b) = pair
+        if matching && a == b then
+            return (count + 1, true)
+        else
+            return (count, false)
+
+define named_join(name : String, left : Expr[D.List[String], D.List[String]], right : Expr[D.List[String], D.List[String]]) : Expr[D.List[String], D.List[String]] !{} =
+    return Combine(left, right, name, merge)
+where
+    define merge(first : D.List[String], second : D.List[String]) : D.List[String] !{} =
+        let common <- shared_prefix(first, second)
+        let later <- D.drop[String](common, second)
+        let both <- D.append[String](first, later)
+        D.append[String](both, D.Cons(name, D.Nil))
+
+# Every atom and join appends its own name to the trace it is given. Atoms are
+# numbered in the order of the term, so the two parts of a join begin with
+# different names and their traces share exactly the input as a prefix.
+# The fold of a shape is a function from the first free index to the built
+# term and the next free index.
+define build(shape : Shape, next : Int) : Expr[D.List[String], D.List[String]] * Int !{} =
+    let numbered <- Shape.fold[Int -> Expr[D.List[String], D.List[String]] * Int !{}](lone, serial, fork, shape)
+    numbered(next)
+where
+    define lone(nothing : Unit) : Int -> Expr[D.List[String], D.List[String]] * Int !{} =
+        return start -> numbered_atom(start)
+    define serial(first : Int -> Expr[D.List[String], D.List[String]] * Int !{}, second : Int -> Expr[D.List[String], D.List[String]] * Int !{}) : Int -> Expr[D.List[String], D.List[String]] * Int !{} =
+        return start -> in_series(first, second, start)
+    define fork(first : Int -> Expr[D.List[String], D.List[String]] * Int !{}, second : Int -> Expr[D.List[String], D.List[String]] * Int !{}) : Int -> Expr[D.List[String], D.List[String]] * Int !{} =
+        return start -> joined_in_order(first, second, start)
+
+define numbered_atom(start : Int) : Expr[D.List[String], D.List[String]] * Int !{} =
+    let name <- label(start)
+    let atom <- named_atom(name)
+    return (atom, start + 1)
+
+define in_series(
+    first : Int -> Expr[D.List[String], D.List[String]] * Int !{},
+    second : Int -> Expr[D.List[String], D.List[String]] * Int !{},
+    start : Int,
+) : Expr[D.List[String], D.List[String]] * Int !{} =
+    let a <- first(start)
+    let b <- second(a[1])
+    return (Compose(a[0], b[0]), b[1])
+
+define joined_in_order(
+    first : Int -> Expr[D.List[String], D.List[String]] * Int !{},
+    second : Int -> Expr[D.List[String], D.List[String]] * Int !{},
+    start : Int,
+) : Expr[D.List[String], D.List[String]] * Int !{} =
+    let a <- first(start)
+    let b <- second(a[1])
+    let name <- label(b[1])
+    let joined <- named_join(name, a[0], b[0])
+    return (joined, b[1] + 1)
+
+define evaluation_order(shape : Shape, input : D.List[String]) : Bool !{} =
+    let built <- build(shape, 0)
+    let names <- operations[D.List[String], D.List[String]](built[0])
+    let trace <- run[D.List[String], D.List[String]](built[0], input)
+    let expected <- D.append[String](input, names)
+    D.List.eq[String](D.eq_string, trace, expected)
+
+define left_identity(shape : Shape, input : D.List[String]) : Bool !{} =
+    let built <- build(shape, 0)
+    let same <- identity[D.List[String]]()
+    let padded_term = Compose(same, built[0])
+    let short_value <- run[D.List[String], D.List[String]](built[0], input)
+    let long_value <- run[D.List[String], D.List[String]](padded_term, input)
+    let short_names <- operations[D.List[String], D.List[String]](built[0])
+    let long_names <- operations[D.List[String], D.List[String]](padded_term)
+    let values <- D.List.eq[String](D.eq_string, short_value, long_value)
+    let records <- D.List.eq[String](D.eq_string, long_names, D.Cons("identity", short_names))
+    return values && records
+
+property "evaluation calls the named functions in the order of the record" forall (shape : Shape, input : D.List[String]) =
+    expect evaluation_order(shape, input)
+
+property "composing with the identity keeps the value and prefixes the record" forall (shape : Shape, input : D.List[String]) =
+    expect left_identity(shape, input)
 ```
 
 An expression whose input is a product of parameters and a parser view is a

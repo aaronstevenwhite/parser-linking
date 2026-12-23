@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
 import math
 
+import didactic.api as dx
 
-@dataclass(frozen=True)
-class ExpectationScores:
+
+class ExpectationScores(dx.Model):
     word: float
     formal: float
     lexical: float
@@ -112,10 +112,10 @@ def score_grouped(log_weights, distributions, groups, observed):
         ):
             raise ValueError("The score decomposition disagrees with word surprisal.")
         result[word] = ExpectationScores(
-            word_surprisal,
-            formal,
-            lexical,
-            unparsed_mass,
-            posterior.get("unparsed", 0.0),
+            word=word_surprisal,
+            formal=formal,
+            lexical=lexical,
+            unparsed_mass=unparsed_mass,
+            observed_unparsed_mass=posterior.get("unparsed", 0.0),
         )
     return result

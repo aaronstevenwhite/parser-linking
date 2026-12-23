@@ -282,6 +282,20 @@ define orders_above_one() : Bool !{} =
 test "order three and order one agree with their definitions on unnormalized weights" [numbers=float64] =
     expect orders_above_one()
 
+# At order 200 the divergence of (1/2, 1/2) from (1/4, 3/4) is
+# (198/199) log 2 + log(1 + 3^-199) / 199, and the second term is below the
+# rounding of the first.
+define large_order() : Bool !{} =
+    let divergence <- renyi[2](200.0, log([0.25, 0.75]), log([0.5, 0.5]))
+    case divergence
+        D.Ok(value) =>
+            near(value, (198.0 / 199.0) * log(2.0))
+        D.Err(_) =>
+            return false
+
+test "a large finite order is defined and agrees with its closed form" [numbers=float64] =
+    expect large_order()
+
 define renyi_problems() : Bool !{} =
     let inf <- Math.inf()
     let nan <- Math.nan()
@@ -297,6 +311,65 @@ define renyi_problems() : Bool !{} =
 
 test "below order one the weights are checked as in a shift" [numbers=float64] =
     expect renyi_problems()
+
+# The rounding bound of one divergence: each log weight is shifted by its
+# log-sum-exp and multiplied by at most max(order, 1), the log-sum-exp of n
+# such terms rounds each by a few units in the last place, and the division by
+# |order - 1| (or the KL sum at order one) scales that error by 1 / |order - 1|.
+define rounding(order : Real, before_weights : Real[Fin 3], posterior : Real[Fin 3]) : Real !{} =
+    let epsilon = 2.220446049250313e-16
+    let magnitude = 2.0 * (1.0 + max(abs(before_weights)) + max(abs(select(posterior > -1.0e308, posterior, 0.0))))
+    let gap = select(order == 1.0, 1.0, abs(order - 1.0))
+    return 16.0 * 3.0 * epsilon * max([order, 1.0]) * magnitude / gap
+
+define kept(admitted : Bool[Fin 3], posterior : Real[Fin 3]) : Real[Fin 3] !{} =
+    let inf <- Math.inf()
+    let mask = [true, admitted[1], admitted[2]]
+    return select(mask, posterior, -inf)
+
+define monotone(low : Real, high : Real, before_weights : Real[Fin 3], admitted : Bool[Fin 3], weights : Real[Fin 3]) : Bool !{} =
+    let posterior <- kept(admitted, weights)
+    let first <- renyi[3](low, before_weights, posterior)
+    let second <- renyi[3](high, before_weights, posterior)
+    let slack_low <- rounding(low, before_weights, posterior)
+    let slack_high <- rounding(high, before_weights, posterior)
+    case (first, second)
+        (D.Ok(smaller), D.Ok(larger)) =>
+            return low >= high || smaller <= larger + slack_low + slack_high
+        (D.Err(_), _) =>
+            return false
+        (_, D.Err(_)) =>
+            return false
+
+define nonnegative(order : Real, before_weights : Real[Fin 3], admitted : Bool[Fin 3], weights : Real[Fin 3]) : Bool !{} =
+    let posterior <- kept(admitted, weights)
+    let divergence <- renyi[3](order, before_weights, posterior)
+    let slack <- rounding(order, before_weights, posterior)
+    case divergence
+        D.Ok(value) =>
+            return value >= 0.0 - slack
+        D.Err(_) =>
+            return false
+
+# A positive order from a generated rational: its magnitude, moved off zero.
+# Generated rationals have every denominator up to the size, so the orders
+# fall below, at and above one and grow with the size.
+define positive_order(r : Real) : Real !{} =
+    return 0.000001 + abs(r)
+
+define monotone_orders(a : Real, b : Real, before_weights : Real[Fin 3], admitted : Bool[Fin 3], weights : Real[Fin 3]) : Bool !{} =
+    let low <- positive_order(a)
+    monotone(low, low + abs(b), before_weights, admitted, weights)
+
+define nonnegative_order(r : Real, before_weights : Real[Fin 3], admitted : Bool[Fin 3], weights : Real[Fin 3]) : Bool !{} =
+    let order <- positive_order(r)
+    nonnegative(order, before_weights, admitted, weights)
+
+property "the divergence does not decrease as the order increases" [numbers=float64] forall (a : Real, b : Real, before_weights : Real[Fin 3], admitted : Bool[Fin 3], weights : Real[Fin 3]) =
+    expect monotone_orders(a, b, before_weights, admitted, weights)
+
+property "the divergence is nonnegative at every order" [numbers=float64] forall (r : Real, before_weights : Real[Fin 3], admitted : Bool[Fin 3], weights : Real[Fin 3]) =
+    expect nonnegative_order(r, before_weights, admitted, weights)
 ```
 
 ## References

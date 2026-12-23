@@ -1,7 +1,7 @@
 [package]
 name = "state_measures"
 version = "0.2.0"
-quivers = ">=0.95"
+quivers = ">=0.97"
 modules = ["state_measures", "state_measures.expressions", "state_measures.attachment", "state_measures.effects", "state_measures.weighted", "state_measures.expectations", "state_measures.belief"]
 description = "Views of parser states and transitions indexed by prefix or replay horizon, with operations that pair, difference and transport measures."
 source = "src"

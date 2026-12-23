@@ -1,11 +1,14 @@
 """Read audited event-level predictors for the crossed neural comparisons."""
 
+import argparse
 import csv
 import json
 import math
+from pathlib import Path
+
 from examples.recordings.benchmarks.shared.candidate_projections import PROJECTIONS
 from examples.recordings.benchmarks.shared.decompose_expectations import COLUMNS
-from examples.recordings.benchmarks.shared.parser_features import file_hash
+from examples.recordings.benchmarks.shared.parser_events import file_hash
 
 
 def read_predictors(path, stem, fields, events_hash, *, availability):
@@ -118,9 +121,6 @@ def verify_projections(dataset, roots):
 
 
 def main():
-    import argparse
-    from pathlib import Path
-
     cli = argparse.ArgumentParser(description=verify_projections.__doc__)
     cli.add_argument("datasets", type=Path, nargs="+")
     cli.add_argument("--expectations-root", type=Path, required=True)

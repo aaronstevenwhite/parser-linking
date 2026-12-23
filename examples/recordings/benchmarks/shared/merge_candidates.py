@@ -7,7 +7,7 @@ from os import link
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from examples.recordings.benchmarks.shared.candidate_words import (
+from examples.recordings.benchmarks.shared.candidate_sets import (
     contexts,
     prefix_shard,
     read_candidates,
@@ -16,7 +16,7 @@ from examples.recordings.benchmarks.shared.candidate_projections import (
     PROJECTIONS,
     grouped_projection,
 )
-from examples.recordings.benchmarks.shared.parser_features import file_hash
+from examples.recordings.benchmarks.shared.parser_events import file_hash
 
 
 def merge(output, shards, observed, candidates, *, grouped_parser):

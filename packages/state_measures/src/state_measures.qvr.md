@@ -116,6 +116,8 @@ The following declarations define the two indices and the families of states
 and views.
 
 ```qvr
+import std.data as D
+
 export index Horizon = Prefix | Replay
 export index Domain = Point | Step
 
@@ -377,6 +379,125 @@ define telescoped() : Real * Real !{} =
 
 test "changes along a run sum to the change between its endpoints" =
     expect telescoped() == (-1.0, -1.0) exactly
+
+# The changes of the adjacent steps of the run, summed.
+define run_changes(first : Int, rest : D.List[Int]) : Real !{} =
+    let steps <- D.zip[Int, Int](D.Cons(first, rest), rest)
+    D.fold_left[Int * Int, Real](add, 0.0, steps)
+where
+    define add(total : Real, step : Int * Int) : Real !{} =
+        let (before, after) = step
+        let here <- step_change(before, after)
+        return total + here
+
+define telescopes(first : Int, rest : D.List[Int]) : Bool !{} =
+    let summed <- run_changes(first, rest)
+    let last <- D.last[Int](rest)
+    case last
+        D.None =>
+            return summed == 0.0
+        D.Some(final) =>
+            let whole <- step_change(first, final)
+            return summed == whole
+
+property "changes along any run sum to the change between its endpoints" forall (first : Int, rest : D.List[Int]) =
+    expect telescopes(first, rest)
+
+define point_state[S : Type, h : Horizon](view : View[S, h](Point)) : S !{} =
+    let At(origin) = view
+    case origin
+        AtPrefix(state) =>
+            return state
+        AtReplay(state) =>
+            return state
+
+define step_states[S : Type, h : Horizon](view : View[S, h](Step)) : S * S !{} =
+    let Adjacent(previous, current) = view
+    let before <- point_state[S, h](At(previous))
+    let after <- point_state[S, h](At(current))
+    return (before, after)
+
+define identity(n : Int) : Int !{} =
+    return n
+
+define double(n : Int) : Int !{} =
+    return n + n
+
+define shift(n : Int) : Int !{} =
+    return n + 3
+
+define double_then_shift(n : Int) : Int !{} =
+    let doubled <- double(n)
+    shift(doubled)
+
+define point_functor[h : Horizon](view : View[Int, h](Point)) : Bool !{} =
+    let original <- point_state[Int, h](view)
+    let same <- project[Int, Int, h, Point](identity, view)
+    let kept <- point_state[Int, h](same)
+    let once <- project[Int, Int, h, Point](double_then_shift, view)
+    let inner <- project[Int, Int, h, Point](double, view)
+    let twice <- project[Int, Int, h, Point](shift, inner)
+    let composed <- point_state[Int, h](once)
+    let stepwise <- point_state[Int, h](twice)
+    return kept == original && composed == stepwise
+
+define step_functor[h : Horizon](view : View[Int, h](Step)) : Bool !{} =
+    let original <- step_states[Int, h](view)
+    let same <- project[Int, Int, h, Step](identity, view)
+    let kept <- step_states[Int, h](same)
+    let once <- project[Int, Int, h, Step](double_then_shift, view)
+    let inner <- project[Int, Int, h, Step](double, view)
+    let twice <- project[Int, Int, h, Step](shift, inner)
+    let composed <- step_states[Int, h](once)
+    let stepwise <- step_states[Int, h](twice)
+    return kept[0] == original[0] && kept[1] == original[1] && composed[0] == stepwise[0] && composed[1] == stepwise[1]
+
+define functor_laws(a : Int, b : Int) : Bool !{} =
+    let prefix_point <- point_functor[Prefix](At(AtPrefix(a)))
+    let replay_point <- point_functor[Replay](At(AtReplay(a)))
+    let prefix_step <- step_functor[Prefix](Adjacent(AtPrefix(a), AtPrefix(b)))
+    let replay_step <- step_functor[Replay](Adjacent(AtReplay(a), AtReplay(b)))
+    return prefix_point && replay_point && prefix_step && replay_step
+
+property "projection preserves identities and composition at every horizon and domain" forall (a : Int, b : Int) =
+    expect functor_laws(a, b)
+
+define prefix_negated(v : View[Int, Prefix](Point)) : Real !{} =
+    let value <- prefix_count(v)
+    return 0.0 - value
+
+define negated_change(v : View[Int, Prefix](Step)) : Real !{} =
+    let value <- delta_count(v)
+    return 0.0 - value
+
+define pairing(a : Int, b : Int) : Bool !{} =
+    let prefix <- combine[Int, Real, Real, Real * Real, Prefix, Point](prefix_count, prefix_negated, levels, At(AtPrefix(a)))
+    let replay <- combine[Int, Real, Real, Real * Real, Replay, Point](replay_count, negated_count, levels, At(AtReplay(a)))
+    let step <- combine[Int, Real, Real, Real * Real, Prefix, Step](delta_count, negated_change, levels, Adjacent(AtPrefix(a), AtPrefix(b)))
+    let level = real(a)
+    let difference = real(b) - real(a)
+    return prefix[0] == level && prefix[1] == 0.0 - level && replay[0] == level && replay[1] == 0.0 - level && step[0] == difference && step[1] == 0.0 - difference
+
+property "pairing applies the left measure and then the right one to the same view" forall (a : Int, b : Int) =
+    expect pairing(a, b)
+
+define replay_through_slots(v : View[Slots, Replay](Point)) : Real !{} =
+    pullback[Slots, Int, Real, Replay, Point](occupied, replay_count, v)
+
+define replay_delta(v : View[Int, Replay](Step)) : Real !{} =
+    change[Int, Replay](replay_count, v)
+
+define natural(a : Slots, b : Slots) : Bool !{} =
+    let prefix = Adjacent(AtPrefix(a), AtPrefix(b))
+    let replay = Adjacent(AtReplay(a), AtReplay(b))
+    let projected_prefix <- pullback[Slots, Int, Real, Prefix, Step](occupied, delta_count, prefix)
+    let differenced_prefix <- change[Slots, Prefix](through_slots, prefix)
+    let projected_replay <- pullback[Slots, Int, Real, Replay, Step](occupied, replay_delta, replay)
+    let differenced_replay <- change[Slots, Replay](replay_through_slots, replay)
+    return projected_prefix == differenced_prefix && projected_replay == differenced_replay
+
+property "differencing commutes with pulling a measure back along an adapter" forall (a : Slots, b : Slots) =
+    expect natural(a, b)
 ```
 
 The other modules of the package build on these definitions.

@@ -59,6 +59,8 @@ The block below imports the Time Series packages that the module uses, instantia
 
 ```qvr
 import fmri.vascular as H
+import std.data as D
+import std.math as Math
 import fmri.vascular.coupling as Coupling
 import fmri.vascular.balloon as Balloon
 import fmri.vascular.readout as Readout
@@ -109,24 +111,31 @@ The `vascular_kernel` program, defined in the block below, takes the $n$ states,
 ```qvr
 object VascularKernel : Real 1
 
+export family KernelProblem : Type deriving (Eq)
+    constructor NonfiniteResponse : KernelProblem
+    constructor NoPositiveResponse : KernelProblem
+
 define vascular_samples[n : Nat](
     states : Real[Fin n, Fin 4], readout : Real[Fin 4],
-    widths : Real[Fin n], predecessors : Real[Fin n],
-) : Real[Fin 3, Fin n] !{} =
+    widths : Real[Fin n], predecessors : Int[Fin n],
+) : D.Result[KernelProblem, Real[Fin 3, Fin n]] !{} =
     let raw = matmul(states, readout)
+    let finite <- Math.finite(max(abs(raw)))
     let peak = max(raw)
-    if peak > 0.0 then
-        let response = raw / peak
-        let previous = response[int(predecessors)]
-        let integral = cumsum(widths * (previous + response) / 2.0)
-        return [raw, response, integral]
+    if not finite then
+        return D.Err(NonfiniteResponse)
     else
-        let zero = 0.0 * widths
-        return [raw, zero, zero]
+        if peak > 0.0 then
+            let response = raw / peak
+            let previous = response[predecessors]
+            let integral = cumsum(widths * (previous + response) / 2.0)
+            return D.Ok([raw, response, integral])
+        else
+            return D.Err(NoPositiveResponse)
 
 program vascular_kernel[n : Nat](
     states : Real[Fin n, Fin 4], readout : Real[Fin 4],
-    widths : Real[Fin n], predecessors : Real[Fin n],
+    widths : Real[Fin n], predecessors : Int[Fin n],
 ) : Input -> VascularKernel
     let kernel <- vascular_samples(states, readout, widths, predecessors)
     return kernel
@@ -172,9 +181,39 @@ define full_linearization_fixture() : Bool !{} =
 
 define vascular_fixture() : Bool !{} =
     let states = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [0.0, 0.0, -1.0, 0.0]]
-    let kernel <- vascular_samples[3](states, [0.0, 0.0, 1.0, 0.0], [0.0, 0.5, 1.5], [0.0, 0.0, 1.0])
+    let samples <- vascular_samples[3](states, [0.0, 0.0, 1.0, 0.0], [0.0, 0.5, 1.5], [0, 0, 1])
     let expected = [[0.0, 2.0, -1.0], [0.0, 1.0, -0.5], [0.0, 0.25, 0.625]]
-    return max(max(abs(kernel - expected))) < 1e-12
+    case samples
+        D.Ok(kernel) =>
+            return max(max(abs(kernel - expected))) < 1e-12
+        D.Err(_) =>
+            return false
+
+define negative_peak_fixture() : Bool !{} =
+    let states = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, -3.0, 0.0]]
+    let samples <- vascular_samples[3](states, [0.0, 0.0, 1.0, 0.0], [0.0, 0.5, 1.5], [0, 0, 1])
+    let expected = [[0.0, 1.0, -3.0], [0.0, 1.0, -3.0], [0.0, 0.25, -1.25]]
+    case samples
+        D.Ok(kernel) =>
+            return max(max(abs(kernel - expected))) < 1e-12
+        D.Err(_) =>
+            return false
+
+define refusal(states : Real[Fin 2, Fin 4], expected : KernelProblem) : Bool !{} =
+    let samples <- vascular_samples[2](states, [0.0, 0.0, 1.0, 0.0], [0.0, 1.0], [0, 0])
+    case samples
+        D.Err(problem) =>
+            return problem == expected
+        D.Ok(_) =>
+            return false
+
+define refusals() : Bool !{} =
+    let inf <- Math.inf()
+    let silent <- refusal([[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]], NoPositiveResponse)
+    let negative <- refusal([[0.0, 0.0, -1.0, 0.0], [0.0, 0.0, -2.0, 0.0]], NoPositiveResponse)
+    let unbounded <- refusal([[0.0, 0.0, 1.0, 0.0], [0.0, 0.0, inf, 0.0]], NonfiniteResponse)
+    let undefined <- refusal([[0.0, 0.0, 1.0, 0.0], [0.0, 0.0, -inf, 0.0]], NonfiniteResponse)
+    return silent && negative && unbounded && undefined
 
 test "the first-order vascular system has the stated coefficients" [numbers=float64] =
     expect linearization_fixture()
@@ -183,6 +222,12 @@ test "the first-order vascular system has the stated coefficients" [numbers=floa
 
 test "integrating the peak-scaled BOLD trace uses each interval width" [numbers=float64] =
     expect vascular_fixture()
+
+test "the kernel is scaled by its largest value, not its largest magnitude" [numbers=float64] =
+    expect negative_peak_fixture()
+
+test "a response with no positive or no finite value is refused" [numbers=float64] =
+    expect refusals()
 ```
 
 The [neural guide](../neural.qvr.md) describes the fits that use these models, and the [pilot likelihoods](../shared/recording_models.qvr.md) give the single-channel versions without a source or vascular model.

@@ -185,4 +185,34 @@ define refused() : Bool !{} =
 
 test "an arrival or a timer before the present or at no finite time is refused" [numbers=float64] =
     expect refused()
+
+define due_now() : Bool !{} =
+    let empty : D.List[Pending[Int, Real]] = D.Nil
+    let present <- arrival("present", 1.0)
+    let offered <- offer_all[Int, Real](1.0, empty, D.Cons(present, D.Nil))
+    let scheduled <- apply_commands[Int, Real](1.0, empty, D.Cons(Schedule("encoding", 1.0, 2.0), D.Nil))
+    case (offered, scheduled)
+        (D.Ok(D.Cons(Queued(input_at, Input(_)), D.Nil)), D.Ok(D.Cons(Queued(timer_at, Timer(key, _)), D.Nil))) =>
+            return input_at == 1.0 && timer_at == 1.0 && key == "encoding"
+        _ =>
+            return false
+
+test "an arrival and a timer due exactly at the present are admitted" [numbers=float64] =
+    expect due_now()
+
+define cancelled_live() : Bool !{} =
+    let empty : D.List[Pending[Int, Real]] = D.Nil
+    let a <- arrival("a", 1.0)
+    let offered <- offer_all[Int, Real](0.0, empty, D.Cons(a, D.Nil))
+    case offered
+        D.Err(_) =>
+            return false
+        D.Ok(queue) =>
+            let commands = D.Cons(Schedule("encoding", 2.0, 2.0), D.Cons(Schedule("integration", 3.0, 3.0), D.Cons(Cancel("encoding"), D.Nil)))
+            let result <- apply_commands[Int, Real](0.0, queue, commands)
+            let names <- labels(result)
+            D.List.eq[String](D.eq_string, names, D.Cons("a", D.Cons("integration", D.Nil)))
+
+test "cancelling a pending timer removes it and leaves the other events" [numbers=float64] =
+    expect cancelled_live()
 ```

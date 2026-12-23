@@ -1,23 +1,13 @@
 """Construct the spherical forward operators used in the neural example."""
 
+import mne
+from mne.channels import transform_to_head
+from mne.io.constants import FIFF
+from mne.transforms import Transform
 import numpy as np
-from scipy.linalg import helmert
-
-
-def average_reference(channels: int) -> np.ndarray:
-    return np.eye(channels) - np.full((channels, channels), 1.0 / channels)
-
-
-def average_reference_basis(channels: int) -> np.ndarray:
-    """Return orthonormal columns spanning the average-reference range."""
-    if channels < 2:
-        raise ValueError("The average-reference range needs at least two electrodes.")
-    return helmert(channels, full=False).T
 
 
 def source_grid():
-    import mne
-
     return mne.setup_volume_source_space(
         subject=None,
         pos=30.0,
@@ -29,9 +19,6 @@ def source_grid():
 
 
 def eeg_info(signal, rate):
-    import mne
-    from mne.channels import transform_to_head
-
     geometry = signal.geometry
     fiducials = geometry["head_fiducials_m"]
     montage = mne.channels.make_dig_montage(
@@ -49,10 +36,6 @@ def eeg_info(signal, rate):
 
 
 def meg_info(signal, rate):
-    import mne
-    from mne._fiff.constants import FIFF
-    from mne.transforms import Transform
-
     geometry = signal.geometry
     if geometry["device_to_head"] is None:
         raise ValueError(
@@ -70,8 +53,6 @@ def meg_info(signal, rate):
 
 
 def lead_field(signal, grid, modality, rate):
-    import mne
-
     eeg = modality == "eeg"
     info = eeg_info(signal, rate) if eeg else meg_info(signal, rate)
     sphere = mne.make_sphere_model(

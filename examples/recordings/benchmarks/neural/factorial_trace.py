@@ -74,11 +74,11 @@ def _window(events):
 
 def _persistence(state, previous, current, closures):
     open_lifetimes = tuple(
-        Lifetime(_lifetime_id(pred.path), _opened(pred)) for pred in state.queue
+        Lifetime(id=_lifetime_id(pred.path), opened=_opened(pred)) for pred in state.queue
     )
     open_word = evaluate(
         "persistence.open.max.word",
-        PersistenceEvidence(current, open_lifetimes, previous),
+        PersistenceEvidence(current=current, lifetimes=open_lifetimes, previous=previous),
     )
     word = []
     step = []
@@ -212,7 +212,7 @@ class TracedFeatureMG(FeatureMG):
         lifetime = None
         if op in {"scan", "epsilon"}:
             closed = ClockPoint(word=now.word + (op == "scan"), step=now.step)
-            lifetime = Lifetime(_lifetime_id(pred.path), _opened(pred), closed)
+            lifetime = Lifetime(id=_lifetime_id(pred.path), opened=_opened(pred), closed=closed)
         elif observer is None:
             yield from successors
             return

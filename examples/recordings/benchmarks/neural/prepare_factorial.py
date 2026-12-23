@@ -26,9 +26,15 @@ from examples.recordings.benchmarks.neural.factorial_subproofs import (
     SUBPROOF_DESIGN,
     observe_subproof_window,
 )
+from examples.recordings.benchmarks.neural.factorial_trace import (
+    TRACE_MEASURE_CELLS,
+    TRACE_MEASURE_DESIGN,
+    TracedFeatureMG,
+    trace_measure_values,
+)
 from examples.recordings.benchmarks.shared.factorial_state import MEASURE_CELLS
-from examples.recordings.benchmarks.shared.mg_backends import trf_readouts
-from examples.recordings.benchmarks.shared.parser_features import (
+from examples.recordings.benchmarks.shared.trf_backend import trf_readouts
+from examples.recordings.benchmarks.shared.parser_events import (
     file_hash,
     group_sentences,
     read_events,
@@ -100,13 +106,6 @@ def main():
         cli.error("Thread and batch counts must be positive.")
     if len({directory.name for directory in args.datasets}) != len(args.datasets):
         cli.error("Input directories must have distinct acquisition names.")
-    from examples.recordings.benchmarks.neural.factorial_trace import (
-        TRACE_MEASURE_CELLS,
-        TRACE_MEASURE_DESIGN,
-        TracedFeatureMG,
-        trace_measure_values,
-    )
-
     supported = set((*NATIVE_MEASURE_CELLS, *TRACE_MEASURE_CELLS, *RETRIEVAL_CELLS))
     if args.outstanding == "subproof":
         supported.update(SUBPROOF_CELLS)

@@ -63,12 +63,12 @@ def _posterior(
     for bundle, score in zip(features, log_mass, strict=True):
         masses.setdefault(bundle, []).append(exp(score - maximum))
     return Posterior(
-        boundary,
-        tuple(
+        boundary=boundary,
+        alternatives=tuple(
             Alternative(
-                json.dumps(bundle, separators=(",", ":")),
-                _category(bundle),
-                fsum(weights),
+                fine_id=json.dumps(bundle, separators=(",", ":")),
+                coarse_id=_category(bundle),
+                mass=fsum(weights),
             )
             for bundle, weights in masses.items()
         ),
@@ -135,8 +135,10 @@ def scan_measure_evidence(
         [features[parent] for parent in parents],
         [row["log_mass"] for row in current],
     )
-    costs = _costs(before, after) if with_transport_costs else (None, None)
-    return UncertaintyEvidence(after, before), RevisionEvidence(before, after, *costs)
+    coarse_costs, fine_costs = _costs(before, after) if with_transport_costs else (None, None)
+    return UncertaintyEvidence(current=after, previous=before), RevisionEvidence(
+        previous=before, current=after, coarse_costs=coarse_costs, fine_costs=fine_costs
+    )
 
 
 def _transport(evidence: RevisionEvidence, resolution: str) -> float:

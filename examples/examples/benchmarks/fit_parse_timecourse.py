@@ -4,9 +4,67 @@ from pathlib import Path
 
 import torch
 from quivers.continuous.tensor_backend import TensorBackend
+from quivers.qiec.evaluator import EvaluationError
 from quivers.qiec.program_runtime import ProgramRun, run_program, sample_program
 
 from examples.examples.benchmarks.qvr_modules import load_example
+
+
+def simplex_preference(preference: torch.Tensor) -> torch.Tensor:
+    """Refuse a preference that does not lie on the closed simplex.
+
+    The programs bind the preference to the productions of ``S``, and the
+    parser normalizes each bound group by its total, so a preference whose
+    entries do not sum to one would be scored as a different preference. Every
+    call from this driver passes its preference through this check. A
+    preference on the boundary of the simplex is accepted: there the parser
+    lists only the proof of positive weight, and the programs read the events
+    of the other bracketing from the proofs at the uniform preference.
+
+    Parameters
+    ----------
+    preference : torch.Tensor
+        The probabilities of the early and late bracketings.
+
+    Returns
+    -------
+    torch.Tensor
+        The same preference.
+
+    Raises
+    ------
+    ValueError
+        If an entry is not finite or is negative, or the entries do not sum to
+        one.
+    """
+    if not (torch.isfinite(preference).all() and (preference >= 0).all()):
+        raise ValueError("Each bracketing needs a finite, nonnegative probability.")
+    if not torch.isclose(preference.sum(), preference.new_tensor(1.0)):
+        raise ValueError("The bracketing probabilities must sum to one.")
+    return preference
+
+
+def drawn_recording(run: ProgramRun) -> torch.Tensor:
+    """Return the recording that a run of ``simulate_response`` drew.
+
+    Parameters
+    ----------
+    run : ProgramRun
+        A run of ``simulate_response``.
+
+    Returns
+    -------
+    torch.Tensor
+        The drawn recording, one row per trial.
+
+    Raises
+    ------
+    TypeError
+        If the run's value is not a tensor.
+    """
+    if not isinstance(run.value, torch.Tensor):
+        raise TypeError(f"simulate_response returned {type(run.value).__name__}, not a tensor.")
+    return run.value
 
 
 def main() -> None:
@@ -48,7 +106,7 @@ def main() -> None:
             module,
             "parse_response",
             data=data,
-            sites={"preference": probabilities(log_odds), "weights": weights},
+            sites={"preference": simplex_preference(probabilities(log_odds)), "weights": weights},
             distributions=distributions,
         )
 
@@ -94,20 +152,64 @@ def main() -> None:
         torch.manual_seed(12)
         estimate = probabilities(log_odds)
         torch.testing.assert_close(score(*parameters).value, estimate @ means(weights))
-        simulated = sample_program(
+        simulated = drawn_recording(sample_program(
             module,
             "simulate_response",
-            data={**covariates, "preference": estimate, "weights": weights},
+            data={**covariates, "preference": simplex_preference(estimate), "weights": weights},
             distributions=distributions,
-        )
-        assert simulated.value.shape == recording.shape
-        assert torch.isfinite(simulated.value).all()
+        ))
+        assert simulated.shape == recording.shape
+        assert torch.isfinite(simulated).all()
+
+    reversed_sentence = ("them", "saw", "we")
+    refusals = (
+        lambda: run_program(
+            module,
+            "parse_response",
+            data={**data, "sentence": reversed_sentence},
+            sites={"preference": probabilities(log_odds), "weights": weights},
+            distributions=distributions,
+        ),
+        lambda: sample_program(
+            module,
+            "simulate_response",
+            data={**covariates, "sentence": reversed_sentence, "preference": estimate, "weights": weights},
+            distributions=distributions,
+        ),
+    )
+    for attempt in refusals:
+        try:
+            attempt()
+        except EvaluationError as error:
+            if "without positive goal mass" not in str(error):
+                raise
+            continue
+        raise AssertionError("A sentence with no proof of the goal must be refused.")
+
+    # A log odds of 800 or -800 puts the float64 logistic preference on a vertex
+    # of the simplex, where the law is that of one bracketing.
+    for vertex_odds, vertex in ((800.0, [1.0, 0.0]), (-800.0, [0.0, 1.0])):
+        at_vertex = anchors.new_tensor(vertex_odds)
+        preference = probabilities(at_vertex)
+        assert torch.equal(preference, anchors.new_tensor(vertex))
+        with torch.no_grad():
+            torch.testing.assert_close(
+                score(at_vertex, weights).log_joint, reference(at_vertex, weights)
+            )
+            drawn = drawn_recording(sample_program(
+                module,
+                "simulate_response",
+                data={**covariates, "preference": simplex_preference(preference), "weights": weights},
+                distributions=distributions,
+            ))
+        assert drawn.shape == recording.shape
+        assert torch.isfinite(drawn).all()
 
     print(f"Fitted attachment and completion weights: {weights.detach().tolist()}")
     print(
         f"Fitted early and late parse probabilities: {probabilities(log_odds).detach().tolist()}"
     )
-    print(f"Predicted recording shape: {tuple(simulated.value.shape)}")
+    print(f"Predicted recording shape: {tuple(simulated.shape)}")
 
 
 if __name__ == "__main__":

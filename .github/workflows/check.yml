@@ -74,27 +74,30 @@ jobs:
               ;;
           esac
       - name: Check the member against its path-linked siblings
-        run: qvr ci source --member "${{ matrix.member }}"
+        run: |
+          qvr ci source --member "${{ matrix.member }}"
+          python .github/qvr-ci.py models --member "${{ matrix.member }}"
 
   extras:
-    name: Check the repository tests and example drivers (${{ matrix.os }})
+    name: Check the ${{ matrix.client }} repository checks (${{ matrix.os }})
     needs: layout
     strategy:
       fail-fast: false
       matrix:
+        client: [examples, recordings]
         os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     concurrency:
-      group: qvr-checks-${{ github.ref }}-${{ matrix.os }}
+      group: qvr-checks-${{ github.ref }}-${{ matrix.client }}-${{ matrix.os }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-qvr
-      - name: Run the unit tests and the example drivers against the staged packages
-        run: python .github/qvr-ci.py checks
+      - name: Run the repository checks that load the client
+        run: python .github/qvr-ci.py checks --client "${{ matrix.client }}"
 
   checks:
     name: All source checks

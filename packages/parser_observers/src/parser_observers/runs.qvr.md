@@ -103,8 +103,6 @@ export define report_payload[A : Type, h : M.Horizon](report : Report[A](h)) : P
             return payload
         ReplayReport(payload) =>
             return payload
-
-export family Candidate[A : Type] : Type = {id : String, log_weight : Real, value : A}
 ```
 
 ## Scanning an input
@@ -252,6 +250,39 @@ define counts_inputs() : Bool !{} =
 
 test "availability counts the inputs consumed" =
     expect counts_inputs()
+
+define as_input(item : String * Int) : Input[Int] !{} =
+    return {occurrence = item[0], value = item[1]}
+
+define fields(report : Report[Int](M.Prefix)) : String * Int * Int !{} =
+    let payload <- report_payload[Int, M.Prefix](report)
+    return (payload.occurrence, payload.available, payload.value)
+
+define same_fields(left : String * Int * Int, right : String * Int * Int) : Bool !{} =
+    return left[0] == right[0] && left[1] == right[1] && left[2] == right[2]
+
+define reports_of(scale : Int, items : D.List[String * Int]) : D.List[String * Int * Int] !{} =
+    let measure : W.Parameterized[Int, M.View[Int, M.Prefix](M.Step), Int] = E.Atom("change", scaled_change)
+    let inputs <- D.List.map[String * Int, Input[Int]](as_input, items)
+    let reports <- scan[Int, Int, Int, Int](0, D.add_int, measure, scale, inputs)
+    D.List.map[Report[Int](M.Prefix), String * Int * Int](fields, reports)
+
+define causal(scale : Int, prefix : D.List[String * Int], left : D.List[String * Int], right : D.List[String * Int]) : Bool !{} =
+    let cut <- D.length[String * Int](prefix)
+    let left_input <- D.append[String * Int](prefix, left)
+    let right_input <- D.append[String * Int](prefix, right)
+    let alone <- reports_of(scale, prefix)
+    let left_reports <- reports_of(scale, left_input)
+    let right_reports <- reports_of(scale, right_input)
+    let left_cut <- D.take[String * Int * Int](cut, left_reports)
+    let right_cut <- D.take[String * Int * Int](cut, right_reports)
+    let counted <- D.length[String * Int * Int](alone)
+    let same_left <- D.List.eq[String * Int * Int](same_fields, left_cut, alone)
+    let same_right <- D.List.eq[String * Int * Int](same_fields, right_cut, alone)
+    return counted == cut && same_left && same_right
+
+property "the reports up to a cut do not depend on the input after it" forall (scale : Int, prefix : D.List[String * Int], left : D.List[String * Int], right : D.List[String * Int]) =
+    expect causal(scale, prefix, left, right)
 ```
 
 The [prefix recognition example](https://github.com/aaronstevenwhite/parser-linking/blob/main/examples/proof_ports/src/proof_ports/mg.qvr.md)

@@ -36,6 +36,7 @@ The block opens with `canonical_double_gamma`, which fixes the parameters of the
 ```qvr
 import convolution as Convolution
 import fmri.response as Hemodynamic
+import std.weights as W
 
 define canonical_double_gamma(lag : Real) : Real !{} =
     let parameters : Hemodynamic.GammaDifference.Parameters = {peak_delay = 6.0, undershoot_delay = 16.0, peak_dispersion = 1.0, undershoot_dispersion = 1.0, ratio = 6.0, onset = 0.0}
@@ -172,6 +173,49 @@ test "adjacent triangular basis functions sum to one between their peaks" [numbe
 
 test "the double-gamma kernel matches its closed form at five seconds" [numbers=float64] =
     expect hrf_example()
+
+define duration_run() : Real[Fin 2] !{score} =
+    duration[2, 1]([[1.0], [2.0]], [1.0, 2.718281828459045], [0.5], 0.25, 2.0)
+
+define fixation_run() : Real[Fin 2] !{score} =
+    fixation[2, 1]([[1.0], [2.0]], [true, false], [0.5], 0.25)
+
+define amplitude_run() : Real[Fin 2] !{score} =
+    amplitude[2, 1]([[1.0], [2.0]], [0.0, 1.0], [0.5], 0.25, 1.5)
+
+define duration_weighed() : Real[Fin 2] * LogWeight !{} =
+    handle score with W.weigh in
+        duration_run()
+
+define fixation_weighed() : Real[Fin 2] * LogWeight !{} =
+    handle score with W.weigh in
+        fixation_run()
+
+define amplitude_weighed() : Real[Fin 2] * LogWeight !{} =
+    handle score with W.weigh in
+        amplitude_run()
+
+# The centers are 0.25 + 0.5 x, that is 0.75 and 1.25. The expected log
+# densities are those of (2), the Bernoulli log mass with these log odds, and
+# (3) without the change of units, summed over the two rows. The duration and
+# amplitude runs use the scales 2 and 1.5, so a program that ignored its scale
+# argument would score at least one of them wrongly.
+define scores_match() : Bool !{} =
+    let durations <- duration_weighed()
+    let fixations <- fixation_weighed()
+    let amplitudes <- amplitude_weighed()
+    let (duration_centers, duration_score) = durations
+    let (fixation_centers, fixation_score) = fixations
+    let (amplitude_centers, amplitude_score) = amplitudes
+    let centers = [0.75, 1.25]
+    let same_centers = max(abs(duration_centers - centers)) < 1e-12 && max(abs(fixation_centers - centers)) < 1e-12 && max(abs(amplitude_centers - centers)) < 1e-12
+    let duration_ok = abs(weight_value(duration_score) + 4.302296427529236) < 1e-12
+    let fixation_ok = abs(weight_value(fixation_score) + 1.8888000874602728) < 1e-12
+    let amplitude_ok = abs(weight_value(amplitude_score) + 2.787696171514563) < 1e-12
+    return same_centers && duration_ok && fixation_ok && amplitude_ok
+
+test "each program scores its rows by the closed-form log density" [numbers=float64] =
+    expect scores_match()
 ```
 
 The [recording checks](../../../../../checks/test_recording_models.py) fit each likelihood on synthetic data. In each fit, the fitter compares the centers returned by the program with its own predictions, and the check requires a finite held-out score. No check compares the log joint density of a program with the closed forms in (2) and (3). The checks also cover the anchoring in (7): for a word with onset at 0 seconds and offset at 0.3 seconds, the sample at 0.1 seconds receives only the onset impulse in the earliest lag column, and the sample at 0.4 seconds receives the parser measure there.

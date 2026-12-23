@@ -34,11 +34,22 @@ deduction Toy[S : SR.Semiring] : Position -> Position [start=S, depth=5]
         "end"    : End = end
 """
 
+# Each rule's feature counts and base weight; an input occurrence (an axiom)
+# counts no feature and has base weight one.
 RULE_FEATURES = {
     "prepare_a": (1.0, 0.0),
     "finish_a": (1.0, 0.0),
     "finish_b": (0.0, 1.0),
+    "finish_idle": (0.0, 0.0),
 }
+RULE_BASES = {
+    "prepare_a": 1.0,
+    "finish_a": 3.0,
+    "finish_b": 1.0,
+    "finish_idle": 1.0,
+}
+AXIOM_FEATURES = (0.0, 0.0)
+AXIOM_BASE = 1.0
 
 
 class StructuralMoments(Homomorphism[torch.Tensor]):
@@ -58,8 +69,32 @@ class StructuralMoments(Homomorphism[torch.Tensor]):
         return self.carrier.tensor_op(left, right)
 
     def image(self, generator: Generator, chart: FreeChart) -> torch.Tensor:
-        features = self.tilt.new_tensor(RULE_FEATURES.get(generator.rule, (0.0, 0.0)))
-        base = 3.0 if generator.rule == "finish_a" else 1.0
+        """Return a generator's mass and weighted features.
+
+        Parameters
+        ----------
+        generator : Generator
+            An input occurrence or a rule instance of the chart.
+        chart : FreeChart
+            The chart the generator belongs to.
+
+        Returns
+        -------
+        torch.Tensor
+            The packed pair of the mass and the mass times the features.
+
+        Raises
+        ------
+        ValueError
+            If the generator is a rule that the two tables do not list.
+        """
+        if generator.kind == "axiom":
+            counts, base = AXIOM_FEATURES, AXIOM_BASE
+        elif generator.rule in RULE_FEATURES and generator.rule in RULE_BASES:
+            counts, base = RULE_FEATURES[generator.rule], RULE_BASES[generator.rule]
+        else:
+            raise ValueError(f"The rule {generator.rule!r} has no features or base weight.")
+        features = self.tilt.new_tensor(counts)
         mass = base * torch.exp(self.tilt @ features)
         return self.carrier.pack(mass, mass * features)
 

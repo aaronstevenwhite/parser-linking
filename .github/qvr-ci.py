@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from hashlib import sha256
 import json
 import os
@@ -321,19 +322,10 @@ def source(cfg: dict) -> None:
         for directory in sources:
             run("qvr", "lock", cwd=directory)
             run("qvr", "build", "--offline", cwd=directory)
-        run(
-            sys.executable,
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "checks",
-            cwd=repo,
-            env={**os.environ, "PARSER_LINKING_RELEASE_ROOT": str(ROOT)},
-        )
+        roots = [str(source_root(directory)) for directory in packages.values()]
+        run_recording_checks(repo, roots)
         paths = [source_root(repo / path) for path, _ in member_manifests(repo).values()]
         paths.extend(source_root(directory) for directory in sources)
-        roots = [str(source_root(directory)) for directory in packages.values()]
         literate = {
             file
             for file in (repo / "examples").rglob("*.qvr.md")
@@ -348,68 +340,123 @@ def source(cfg: dict) -> None:
             raise ValueError(f"The source check does not run {', '.join(untested)}.")
         root_args = [arg for root in roots for arg in ("--root", root)]
         run("qvr", "test", "--no-cache", *root_args, *map(str, paths), cwd=repo)
-        run(
-            sys.executable,
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "checks",
-            "-p",
-            "test_mg_replay_memory.py",
-            cwd=repo,
-            env={
-                **os.environ,
-                "PARSER_LINKING_MG_REPLAY_ROOTS": json.dumps(roots),
-            },
-        )
-        for example in ("fit_parse_timecourse", "semiring_example"):
-            run(sys.executable, "-m", f"examples.examples.benchmarks.{example}", cwd=repo)
+        for directory in [repo / path for path, _ in member_manifests(repo).values()] + list(sources):
+            for page in model_pages(directory):
+                run("qvr", "check", "--no-cache", *root_args, str(page), cwd=repo)
+        for directory in member_check_directories(repo):
+            run(sys.executable, "-m", "pytest", "-q", "checks", cwd=directory)
+        run_driver_checks(repo)
 
 
-CHECKS_CLIENTS = ("examples/examples", "examples/recordings")
+DRIVER_CHECKS = ("checks/test_example_drivers.py",)
+"""The repository checks that run the example drivers, which load the
+``examples`` client; every other file under ``checks/`` loads ``recordings``."""
 
-
-def checks(cfg: dict) -> None:
-    """Run the repository-level checks, the unit tests and the example drivers.
-
-    This runs what ``source`` runs after it has locked and built every
-    package, except that only the clients the checks load through their
-    lockfiles are locked and built: ``examples/examples`` and
-    ``examples/recordings``. The two ``unittest`` invocations and the two
-    example drivers are the ones ``source`` runs, with the same
-    environment. The per-package lock, build and test steps belong to the
-    package matrix of ``qvr ci source --member``.
+def repository_checks(repo: Path) -> tuple[list[str], list[str]]:
+    """Split the repository's check files between the two clients.
 
     Parameters
     ----------
-    cfg : dict
-        The parsed ``.github/qvr-ci.toml``.
+    repo : Path
+        The repository root.
+
+    Returns
+    -------
+    tuple of list of str
+        The check files that load the ``recordings`` client and those that load
+        the ``examples`` client, relative to the root.
 
     Raises
     ------
     ValueError
-        If a client the checks need is not a ``[source].packages`` entry.
-    subprocess.CalledProcessError
-        If a command fails.
+        If a listed driver check is missing, so that a renamed file cannot
+        drop out of both lists.
     """
-    member_manifests(ROOT)
-    check_workspace_tool()
-    staged = cfg["source"]["packages"]
-    missing = [path for path in CHECKS_CLIENTS if path not in staged]
+    found = sorted(
+        str(file.relative_to(repo)) for file in (repo / "checks").glob("test_*.py")
+    )
+    missing = [name for name in DRIVER_CHECKS if name not in found]
     if missing:
-        raise ValueError(f"The checks load {', '.join(missing)}, which are not staged.")
-    with TemporaryDirectory(prefix="qvr-workspace-") as tmp:
-        stage = Path(tmp).resolve()
-        repo, _, packages = stage_workspace(cfg, stage)
-        for path in CHECKS_CLIENTS:
-            run("qvr", "lock", cwd=repo / path)
-            run("qvr", "build", "--offline", cwd=repo / path)
-        run_repository_checks(repo, packages)
+        raise ValueError(f"The driver checks {', '.join(missing)} do not exist.")
+    recordings = [name for name in found if name not in DRIVER_CHECKS]
+    return recordings, list(DRIVER_CHECKS)
 
 
-def run_repository_checks(repo: Path, packages: dict[str, Path]) -> None:
-    """Run the unit tests and example drivers against a staged repository.
+def member_check_directories(repo: Path) -> list[Path]:
+    """List the members whose own ``checks`` directory ``qvr ci source`` runs.
+
+    Parameters
+    ----------
+    repo : Path
+        The repository root.
+
+    Returns
+    -------
+    list of Path
+        The member directories that hold a ``checks`` directory.
+    """
+    return sorted(
+        repo / path
+        for path, _ in member_manifests(repo).values()
+        if (repo / path / "checks").is_dir()
+    )
+
+
+def run_recording_checks(repo: Path, roots: list[str]) -> None:
+    """Run every repository check that loads the ``recordings`` client.
+
+    pytest collects test functions and ``unittest`` test cases alike, so a
+    module-level test function runs as well as a test class. One run sets both
+    the release root and the staged package roots, so the replay check reads
+    the staged sources in the same run as every other check.
+
+    Parameters
+    ----------
+    repo : Path
+        The staged repository root.
+    roots : list of str
+        The source roots of every staged or pinned package.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If a check fails.
+    """
+    recordings, _ = repository_checks(repo)
+    run(
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        *recordings,
+        cwd=repo,
+        env={
+            **os.environ,
+            "PARSER_LINKING_RELEASE_ROOT": str(ROOT),
+            "PARSER_LINKING_MG_REPLAY_ROOTS": json.dumps(roots),
+        },
+    )
+
+
+def run_driver_checks(repo: Path) -> None:
+    """Run the repository checks that run the two example drivers.
+
+    Parameters
+    ----------
+    repo : Path
+        The staged repository root.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If a check fails.
+    """
+    _, drivers = repository_checks(repo)
+    run(sys.executable, "-m", "pytest", "-q", *drivers, cwd=repo)
+
+
+def run_unit_tests(repo: Path, packages: dict[str, Path]) -> None:
+    """Run the repository checks that load the ``recordings`` client.
 
     Parameters
     ----------
@@ -421,36 +468,140 @@ def run_repository_checks(repo: Path, packages: dict[str, Path]) -> None:
     Raises
     ------
     subprocess.CalledProcessError
+        If a check fails.
+    """
+    roots = [str(source_root(directory)) for directory in packages.values()]
+    run_recording_checks(repo, roots)
+
+
+def run_example_drivers(repo: Path, packages: dict[str, Path]) -> None:
+    """Run the repository checks that run the two example drivers.
+
+    Parameters
+    ----------
+    repo : Path
+        The staged repository root.
+    packages : dict[str, Path]
+        Every staged or pinned package's directory by name. The drivers load
+        their client through its lockfile and do not read it.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If a check fails.
+    """
+    run_driver_checks(repo)
+
+
+CHECKS_CLIENTS: dict[str, tuple[str, Callable[[Path, dict[str, Path]], None]]] = {
+    "examples": ("examples/examples", run_example_drivers),
+    "recordings": ("examples/recordings", run_unit_tests),
+}
+"""Each client the repository checks load, with its package path and the
+checks that need it built: the client name maps to the ``[source].packages``
+entry that is locked and built, and to the function that then runs against the
+staged repository and every staged package."""
+
+
+def checks(cfg: dict, client: str) -> None:
+    """Run the repository-level checks that need one client built.
+
+    The checks split by the client they load through its lockfile, as
+    ``CHECKS_CLIENTS`` records. The part for a client locks and builds its
+    package, then runs the checks that load it. Together the parts run what
+    ``source`` runs after it has locked and built every package, with the
+    same commands and environment, and each builds one client instead of two.
+
+    Parameters
+    ----------
+    cfg : dict
+        The parsed ``.github/qvr-ci.toml``.
+    client : str
+        A key of ``CHECKS_CLIENTS``.
+
+    Raises
+    ------
+    ValueError
+        If the client is unknown or its package is not a ``[source].packages``
+        entry.
+    subprocess.CalledProcessError
         If a command fails.
     """
-    run(
-        sys.executable,
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "checks",
-        cwd=repo,
-        env={**os.environ, "PARSER_LINKING_RELEASE_ROOT": str(ROOT)},
+    if client not in CHECKS_CLIENTS:
+        raise ValueError(
+            f"Unknown client {client!r}; choose one of {', '.join(CHECKS_CLIENTS)}."
+        )
+    path, runner = CHECKS_CLIENTS[client]
+    if path not in cfg["source"]["packages"]:
+        raise ValueError(f"The checks load {path}, which is not staged.")
+    member_manifests(ROOT)
+    check_workspace_tool()
+    with TemporaryDirectory(prefix="qvr-workspace-") as tmp:
+        stage = Path(tmp).resolve()
+        repo, _, packages = stage_workspace(cfg, stage)
+        run("qvr", "lock", cwd=repo / path)
+        run("qvr", "build", "--offline", cwd=repo / path)
+        runner(repo, packages)
+
+
+MODEL_DECLARATION = re.compile(r"^model [A-Za-z_][A-Za-z0-9_]*", re.MULTILINE)
+"""The start of a ``model`` declaration, which ``qvr test`` does not check."""
+
+
+def model_pages(directory: Path) -> list[Path]:
+    """List the literate pages of a package that declare a model.
+
+    Parameters
+    ----------
+    directory : Path
+        The package directory, which holds a ``qvr.toml``.
+
+    Returns
+    -------
+    list of Path
+        Every ``*.qvr.md`` page under the package's source directory with a
+        line that starts a ``model`` declaration, in path order.
+    """
+    return sorted(
+        page
+        for page in source_root(directory).rglob("*.qvr.md")
+        if MODEL_DECLARATION.search(page.read_text(encoding="utf-8"))
     )
-    roots = [str(source_root(directory)) for directory in packages.values()]
-    run(
-        sys.executable,
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "checks",
-        "-p",
-        "test_mg_replay_memory.py",
-        cwd=repo,
-        env={
-            **os.environ,
-            "PARSER_LINKING_MG_REPLAY_ROOTS": json.dumps(roots),
-        },
+
+
+def models(cfg: dict, member: str) -> None:
+    """Check every page of a member or client that declares a model.
+
+    ``qvr test`` runs tests, properties and laws but not the obligations of a
+    ``model`` declaration, which ``qvr check`` discharges.
+
+    Parameters
+    ----------
+    cfg : dict
+        The parsed ``.github/qvr-ci.toml``.
+    member : str
+        The name of a workspace member or of a ``[source].packages`` entry.
+
+    Raises
+    ------
+    ValueError
+        If no member or source package has that name.
+    subprocess.CalledProcessError
+        If a model's check fails.
+    """
+    directories = {name: ROOT / path for name, (path, _) in member_manifests(ROOT).items()}
+    directories.update(
+        (read(ROOT / path / "qvr.toml")["package"]["name"], ROOT / path)
+        for path in cfg["source"]["packages"]
     )
-    for example in ("fit_parse_timecourse", "semiring_example"):
-        run(sys.executable, "-m", f"examples.examples.benchmarks.{example}", cwd=repo)
+    if member not in directories:
+        raise ValueError(f"No member or source package is named {member!r}.")
+    directory = directories[member]
+    for page in model_pages(directory):
+        run(
+            "qvr", "check", "--no-cache", "--root", str(source_root(directory)), str(page),
+            cwd=directory,
+        )
 
 
 def github_api(path: str) -> dict:
@@ -520,8 +671,8 @@ LAYOUT_JOB = "Check the workspace layout"
 LAYOUT_STEP = "Check the members and list them"
 SOURCE_JOB = "Check {member} ({system})"
 SOURCE_STEP = "Check the member against its path-linked siblings"
-EXTRAS_JOB = "Check the repository tests and example drivers ({system})"
-EXTRAS_STEP = "Run the unit tests and the example drivers against the staged packages"
+EXTRAS_JOB = "Check the {client} repository checks ({system})"
+EXTRAS_STEP = "Run the repository checks that load the client"
 
 
 def required_checks(cfg: dict) -> dict[str, str]:
@@ -538,7 +689,7 @@ def required_checks(cfg: dict) -> dict[str, str]:
         The step that must succeed, by the name of the job that holds it:
         the layout check, one source check per member and per
         ``[source].packages`` entry on each runner, and the repository
-        tests on each runner.
+        checks of each client on each runner.
     """
     names = list(member_manifests(ROOT))
     names.extend(
@@ -547,7 +698,8 @@ def required_checks(cfg: dict) -> dict[str, str]:
     )
     required = {LAYOUT_JOB: LAYOUT_STEP}
     for system in SYSTEMS:
-        required[EXTRAS_JOB.format(system=system)] = EXTRAS_STEP
+        for client in CHECKS_CLIENTS:
+            required[EXTRAS_JOB.format(client=client, system=system)] = EXTRAS_STEP
         for name in names:
             required[SOURCE_JOB.format(member=name, system=system)] = SOURCE_STEP
     return required
@@ -828,8 +980,10 @@ def verify(cfg: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("source", "checks", "plan", "publish", "verify"))
+    parser.add_argument("mode", choices=("source", "checks", "models", "plan", "publish", "verify"))
     parser.add_argument("--plan", type=Path)
+    parser.add_argument("--client", choices=tuple(CHECKS_CLIENTS))
+    parser.add_argument("--member")
     args = parser.parse_args()
     cfg = read(CONFIG)
     if args.mode in {"plan", "publish"}:
@@ -837,7 +991,16 @@ def main() -> None:
             parser.error("--plan is required")
         {"plan": plan, "publish": publish}[args.mode](cfg, args.plan)
     else:
-        {"source": source, "checks": checks, "verify": verify}[args.mode](cfg)
+        if args.mode == "checks":
+            if args.client is None:
+                parser.error("--client is required")
+            checks(cfg, args.client)
+        elif args.mode == "models":
+            if args.member is None:
+                parser.error("--member is required")
+            models(cfg, args.member)
+        else:
+            {"source": source, "verify": verify}[args.mode](cfg)
 
 
 if __name__ == "__main__":

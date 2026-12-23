@@ -45,8 +45,10 @@ def retrieval_evidence(parser, prediction, head, direction, child, slot, clock):
         recency = -RETRIEVAL_DESIGN["recency_log_age_weight"] * log1p(age)
         match = ("cat", category) in parser.nodes[mover.cursor]
         grammar = recency + RETRIEVAL_DESIGN["matching_logit_bonus"] * int(match)
-        candidates.append(RetrievalTarget(str(index), recency, grammar))
-    return RetrievalEvidence(tuple(candidates), str(slot))
+        candidates.append(
+            RetrievalTarget(id=str(index), recency_logit=recency, grammar_logit=grammar)
+        )
+    return RetrievalEvidence(targets=tuple(candidates), realized=str(slot))
 
 
 class RetrievalReadouts:

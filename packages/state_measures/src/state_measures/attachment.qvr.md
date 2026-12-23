@@ -176,7 +176,7 @@ thus a model of the preference theory that restates no equation. The code
 below declares the two types, the three functions, and the two models.
 
 ```qvr
-family Queue : Type
+family Queue : Type deriving (Eq)
     constructor ACold : Queue
     constructor AWarm : Queue
     constructor BCold : Queue
@@ -186,37 +186,41 @@ family Ref : Type deriving (Eq)
     constructor SiteA : Ref
     constructor SiteB : Ref
 
-define rename_queue(q : Queue) : Queue !{} =
-    case q
-        ACold =>
-            return BCold
-        AWarm =>
-            return BWarm
-        BCold =>
-            return ACold
-        BWarm =>
-            return AWarm
+# The model and the folds of `PreferenceTerms` below name these operations
+# through the one module, so the operations the model check establishes are
+# the ones the folds evaluate.
+module Cache
+    export define rename_queue(q : Queue) : Queue !{} =
+        case q
+            ACold =>
+                return BCold
+            AWarm =>
+                return BWarm
+            BCold =>
+                return ACold
+            BWarm =>
+                return AWarm
 
-define rename_ref(r : Ref) : Ref !{} =
-    case r
-        SiteA =>
-            return SiteB
-        SiteB =>
-            return SiteA
+    export define rename_ref(r : Ref) : Ref !{} =
+        case r
+            SiteA =>
+                return SiteB
+            SiteB =>
+                return SiteA
 
-define first(q : Queue) : Ref !{} =
-    case q
-        ACold | AWarm =>
-            return SiteA
-        BCold | BWarm =>
-            return SiteB
+    export define first(q : Queue) : Ref !{} =
+        case q
+            ACold | AWarm =>
+                return SiteA
+            BCold | BWarm =>
+                return SiteB
 
 model CacheAgenda of Ranked
     Agenda = Queue
     Candidate = Ref
-    rename_agenda = rename_queue
-    rename_candidate = rename_ref
-    first_candidate = first
+    rename_agenda = Cache.rename_queue
+    rename_candidate = Cache.rename_ref
+    first_candidate = Cache.first
 
 model CachePreference = reduct CacheAgenda along ranking_preference
 ```
@@ -281,56 +285,36 @@ and (2) holds at $q$ just in case the two components of (11) are equal. The
 code below declares the sorts, the terms, their values, and `evaluate`.
 
 ```qvr
-index Sort = AState | ASite | Together(Sort, Sort)
+syntax PreferenceTerms
+    sorts
+        Analysis : object
+        Site : object
+    constructors
+        Given : -> Analysis
+        Relabel : Analysis -> Analysis
+        Exchange : Site -> Site
+        Prefer : Analysis -> Site
 
-family Arrow(src : Sort, dst : Sort) : Type
-    constructor Identity[k : Sort] : Arrow(k, k)
-    constructor ReadPreference : Arrow(AState, ASite)
-    constructor RenameState : Arrow(AState, AState)
-    constructor RenameSite : Arrow(ASite, ASite)
-    constructor Then[i : Sort, j : Sort, k : Sort] : Arrow(i, j) * Arrow(j, k) -> Arrow(i, k)
-    constructor Pair[i : Sort, j : Sort, k : Sort] : Arrow(i, j) * Arrow(i, k) -> Arrow(i, Together(j, k))
+deriving (Fold) for PreferenceTerms.Analysis
 
-family Val(s : Sort) : Type
-    constructor Q : Queue -> Val(AState)
-    constructor R : Ref -> Val(ASite)
-    constructor Both[j : Sort, k : Sort] : Val(j) * Val(k) -> Val(Together(j, k))
+deriving (Fold) for PreferenceTerms.Site
 
-family Hom[a : Sort, b : Sort] : Type = Val(a) -> Val(b) !{}
+define analysis(agenda : Queue, term : PreferenceTerms.Analysis) : Queue !{} =
+    PreferenceTerms.Analysis.fold[Queue](given, relabel, term)
+where
+    define given(nothing : Unit) : Queue !{} =
+        return agenda
+    define relabel(inner : Queue) : Queue !{} =
+        Cache.rename_queue(inner)
 
-define read_preference(input : Val(AState)) : Val(ASite) !{} =
-    let Q(q) = input
-    let r <- first(q)
-    return R(r)
-
-define change_state(input : Val(AState)) : Val(AState) !{} =
-    let Q(q) = input
-    let result <- rename_queue(q)
-    return Q(result)
-
-define change_site(input : Val(ASite)) : Val(ASite) !{} =
-    let R(r) = input
-    let result <- rename_ref(r)
-    return R(result)
-
-define evaluate[a : Sort, b : Sort](term : Arrow(a, b)) : Hom[a, b] !{} =
-    case term motive (i : Sort, j : Sort) => Hom[i, j]
-        Identity =>
-            return x -> x
-        ReadPreference =>
-            return read_preference
-        RenameState =>
-            return change_state
-        RenameSite =>
-            return change_site
-        Then[i, j, k](left, right) =>
-            let f <- evaluate[i, j](left)
-            let g <- evaluate[j, k](right)
-            return x -> g(f(x))
-        Pair[i, j, k](left, right) =>
-            let f <- evaluate[i, j](left)
-            let g <- evaluate[i, k](right)
-            return x -> Both(f(x), g(x))
+define site(agenda : Queue, term : PreferenceTerms.Site) : Ref !{} =
+    PreferenceTerms.Site.fold[Ref](exchange, prefer, term)
+where
+    define exchange(inner : Ref) : Ref !{} =
+        Cache.rename_ref(inner)
+    define prefer(read : PreferenceTerms.Analysis) : Ref !{} =
+        let reached <- analysis(agenda, read)
+        Cache.first(reached)
 ```
 
 ## Tests
@@ -346,15 +330,29 @@ the same three functions, but they do so for different objects. The model
 check concerns the functions as an interpretation of a theory, and the property concerns the composite that `evaluate` assembles from a term, including its treatment of `Then` and `Pair`. It supports (2) only for the one term it evaluates.
 
 ```qvr
-define compare(q : Queue) : Bool !{} =
-    let term = Pair(Then(RenameState, ReadPreference), Then(ReadPreference, RenameSite))
-    let f <- evaluate[AState, Together(ASite, ASite)](term)
-    let result <- f(Q(q))
-    let Both(R(x), R(y)) = result
-    Ref.eq(x, y)
+define equivariant(agenda : Queue, term : PreferenceTerms.Analysis) : Bool !{} =
+    let renamed_first <- site(agenda, Prefer(Relabel(term)))
+    let first_renamed <- site(agenda, Exchange(Prefer(term)))
+    Ref.eq(renamed_first, first_renamed)
 
-property "reading a renamed preference commutes for either cache state and either site" forall (q : Queue) =
-    expect compare(q)
+define restores_analysis(agenda : Queue, term : PreferenceTerms.Analysis) : Bool !{} =
+    let twice <- analysis(agenda, Relabel(Relabel(term)))
+    let once <- analysis(agenda, term)
+    Queue.eq(twice, once)
+
+define restores_site(agenda : Queue, term : PreferenceTerms.Site) : Bool !{} =
+    let twice <- site(agenda, Exchange(Exchange(term)))
+    let once <- site(agenda, term)
+    Ref.eq(twice, once)
+
+property "reading a renamed preference commutes for every term, cache state and site" forall (agenda : Queue, term : PreferenceTerms.Analysis) =
+    expect equivariant(agenda, term)
+
+property "renaming an analysis twice restores it" forall (agenda : Queue, term : PreferenceTerms.Analysis) =
+    expect restores_analysis(agenda, term)
+
+property "exchanging a site twice restores it" forall (agenda : Queue, term : PreferenceTerms.Site) =
+    expect restores_site(agenda, term)
 ```
 
 The general [expression language](expressions.qvr.md) of the package differs

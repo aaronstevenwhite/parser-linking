@@ -2,16 +2,20 @@
 
 from collections import Counter, defaultdict
 import csv
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import didactic.api as dx
+from lairs.records._generated.acquisition import Participant, Session
+from lairs.records._generated.expression import Expression
+from lairs.records._generated.media import Media
+from lairs.store import Repository
 import numpy as np
 
-from examples.recordings.benchmarks.shared.import_recordings import (
+from examples.recordings.benchmarks.shared.public_recordings import (
     _NATURAL,
     _PROVO_EYE,
     _PROVO_NORMS,
@@ -63,8 +67,7 @@ PREFIX = {"spr": "natural-stories", "eye": "provo"}
 EVENT_COLUMNS = ("run_id", "word_id", "word", "sentence_id", "position_in_sentence")
 
 
-@dataclass(frozen=True)
-class StimulusWord:
+class StimulusWord(dx.Model):
     run: str
     ordinal: int
     form: str
@@ -79,11 +82,11 @@ class StimulusWord:
 def read_words(path: Path) -> list[StimulusWord]:
     return [
         StimulusWord(
-            row["run_id"],
-            int(row["word_id"]),
-            row["word"],
-            row["sentence_id"],
-            int(row["position_in_sentence"]),
+            run=row["run_id"],
+            ordinal=int(row["word_id"]),
+            form=row["word"],
+            sentence=row["sentence_id"],
+            within=int(row["position_in_sentence"]),
         )
         for row in table(path)
     ]
@@ -100,7 +103,11 @@ def _natural_words(source: Path):
             ordered, coordinates, strict=True
         ):
             yield StimulusWord(
-                f"natural-stories-{item}", ordinal, form, sentence, within
+                run=f"natural-stories-{item}",
+                ordinal=ordinal,
+                form=form,
+                sentence=sentence,
+                within=within,
             )
 
 
@@ -129,7 +136,11 @@ def _provo_words(source: Path):
             sequence = sequence + 1 if current_sentence == previous_sentence else 1
             previous_sentence = current_sentence
             yield StimulusWord(
-                f"provo-{item}", anchor, form, current_sentence, sequence
+                run=f"provo-{item}",
+                ordinal=anchor,
+                form=form,
+                sentence=current_sentence,
+                within=sequence,
             )
 
 
@@ -267,11 +278,6 @@ def _run_ranges(words: list[StimulusWord], data: dict):
 
 
 def _record(corpus: str, stage: Path, words: list[StimulusWord], data: dict):
-    from lairs.records._generated.acquisition import Participant, Session
-    from lairs.records._generated.expression import Expression
-    from lairs.records._generated.media import Media
-    from lairs.store import Repository
-
     models = {
         "acquisition.participant": Participant,
         "acquisition.session": Session,
@@ -445,8 +451,6 @@ def prepare_benchmark(corpus: str, directory: Path, cache: Path) -> str:
 
 def read_benchmark(directory: Path):
     """Read the committed stimulus, response array, protocol, and trial ranges."""
-    from lairs.store import Repository
-
     index = json.loads((directory / "behavior.json").read_text(encoding="utf-8"))
     corpus = index["corpus"]
     if index["schema"] != 1 or corpus not in STORIES:

@@ -1,7 +1,7 @@
 [package]
 name = "recording_benchmark_data"
 version = "0.2.0"
-quivers = ">=0.95"
+quivers = ">=0.97"
 modules = ["recording_benchmark_data"]
 source = "src"
 

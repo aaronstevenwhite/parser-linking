@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import argparse
 import csv
-from dataclasses import dataclass
 from hashlib import file_digest
 from io import TextIOWrapper
 import json
 from pathlib import Path
 from zipfile import ZipFile
 
+import didactic.api as dx
 import numpy as np
 from scipy.linalg import solve
 from scipy.optimize import minimize
 from scipy.special import expit
+import torch
 
+from quivers.continuous.tensor_backend import TensorBackend
 from quivers.qiec.evaluator import RuntimeConstructor
+from quivers.qiec.program_runtime import run_program
 
 from examples.examples.benchmarks.qvr_modules import load_example
 from examples.recordings.benchmarks.behavioral.behavior_data import StimulusWord, prepare_benchmark, read_benchmark
@@ -161,27 +164,33 @@ def _reader_logits(x, y, reader, alpha):
     return result.x[:n], np.mean(result.x[n:][count > 0] ** 2)
 
 
-@dataclass(frozen=True)
-class Prediction:
-    target: np.ndarray
-    center: np.ndarray
+class Prediction(dx.Model):
+    """Held-out responses with the model's centers for them.
+
+    Parameters
+    ----------
+    target : np.ndarray
+        The held-out responses.
+    center : np.ndarray
+        The predicted log odds of a binary response or the predicted mean log
+        duration.
+    variance : float | None
+        The reader variance of a continuous response; ``None`` for a binary one.
+    """
+
+    target: np.ndarray = dx.field(opaque=True)
+    center: np.ndarray = dx.field(opaque=True)
     variance: float | None
 
 
 class BehaviorScores:
     def __init__(self):
-        import torch
-        from quivers.continuous.tensor_backend import TensorBackend
-
-        self.torch = torch
         torch.set_num_threads(1)
         source = Path(__file__).resolve().parents[2] / "src" / "recordings" / "behavioral" / "behavior_scores.qvr.md"
         self.module = load_example(source)
         self.backend = TensorBackend()
 
     def evaluate(self, program: str, data: dict) -> np.ndarray:
-        from quivers.qiec.program_runtime import run_program
-
         result = run_program(
             self.module, program, data=data, sites={}, distributions=self.backend
         )
@@ -221,19 +230,18 @@ class BehaviorScores:
         return tuple(self.evaluate(
             "spillover",
             {
-                "segment": self.torch.as_tensor(segment, dtype=self.torch.int64),
-                "values": self.torch.as_tensor(values, dtype=self.torch.float64),
+                "segment": torch.as_tensor(segment, dtype=torch.int64),
+                "values": torch.as_tensor(values, dtype=torch.float64),
             },
         ).T)
 
     def reader_probability(self, means: np.ndarray, deviation: float) -> np.ndarray:
         return self.evaluate(
             "new_reader",
-            {"means": self.torch.as_tensor(means, dtype=self.torch.float64), "deviation": deviation},
+            {"means": torch.as_tensor(means, dtype=torch.float64), "deviation": deviation},
         )
 
     def contributions(self, prediction: Prediction) -> np.ndarray:
-        torch = self.torch
         data = {"center": torch.as_tensor(prediction.center, dtype=torch.float64)}
         if prediction.variance is None:
             score = "fixation"
@@ -257,11 +265,11 @@ def _predict(design, data, y, train, test, alpha, binary, scores):
         )
         p = scores.reader_probability(x @ beta, np.sqrt(variance))
         p = p[stimuli[test]].clip(1e-10, 1 - 1e-10)
-        return Prediction(y[test], np.log(p) - np.log1p(-p), None)
+        return Prediction(target=y[test], center=np.log(p) - np.log1p(-p), variance=None)
     beta, variance = _reader_intercepts(
         x[stimuli[train]], np.log(y[train]), readers[train], alpha
     )
-    return Prediction(y[test], (x @ beta)[stimuli[test]], variance)
+    return Prediction(target=y[test], center=(x @ beta)[stimuli[test]], variance=variance)
 
 
 def _splits(words, data, protocol, response):

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from examples.recordings.benchmarks.neural.sensor_geometry import (
+from examples.recordings.benchmarks.neural.eeg_reference import (
     average_reference,
     average_reference_basis,
 )

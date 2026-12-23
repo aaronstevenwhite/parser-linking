@@ -25,6 +25,7 @@ The types in the block below represent the two descriptions. A `Trace[h](Counts)
 import std.data as D
 import std.math as Math
 import state_measures as M
+import std.weights as W
 
 index Detail = Counts | Identities
 
@@ -45,6 +46,7 @@ family Problem : Type deriving (Eq)
     constructor InvalidWeight : Problem
     constructor EmptyFiber : Problem
     constructor InvalidProbability : Problem
+    constructor UnexpectedHistory : Problem
 
 family Fiber[h : M.Horizon] : Type
     constructor Compatible : Trace[h](Counts) * D.List[WeightedTrace[h]] * Real -> Fiber[h]
@@ -137,31 +139,43 @@ family BinaryLaw[L : Type] : Type
     constructor SplitLaw : L * L * Real -> BinaryLaw[L]
 
 family Refinement[L : Type, h : M.Horizon] : Type
-    constructor Centered : Trace[h](Counts) * BinaryLaw[L] * Real * Real * (Trace[h](Identities) -> Bool !{}) -> Refinement[L, h]
+    constructor Centered : Trace[h](Counts) * BinaryLaw[L] * Real * Real * (Trace[h](Identities) -> D.Result[Problem, Bool] !{}) -> Refinement[L, h]
 
-define expectation[h : M.Horizon]( terms : D.List[WeightedTrace[h]], total : Real, indicator : Trace[h](Identities) -> Bool !{}) : Real !{} =
-    D.fold_left[WeightedTrace[h], Real](add, 0.0, terms)
+define expectation[h : M.Horizon]( terms : D.List[WeightedTrace[h]], total : Real, indicator : Trace[h](Identities) -> D.Result[Problem, Bool] !{}) : D.Result[Problem, Real] !{} =
+    D.fold_left[WeightedTrace[h], D.Result[Problem, Real]](add, D.Ok(0.0), terms)
 where
-    define add(acc : Real, term : WeightedTrace[h]) : Real !{} =
-        let Weighted(trace, weight) = term
-        let active <- indicator(trace)
-        let contribution = select(active, weight / total, 0.0)
-        return acc + contribution
+    define add(partial : D.Result[Problem, Real], term : WeightedTrace[h]) : D.Result[Problem, Real] !{} =
+        case partial
+            D.Err(problem) =>
+                return D.Err(problem)
+            D.Ok(acc) =>
+                let Weighted(trace, weight) = term
+                let read <- indicator(trace)
+                case read
+                    D.Err(problem) =>
+                        return D.Err(problem)
+                    D.Ok(active) =>
+                        let contribution = select(active, weight / total, 0.0)
+                        return D.Ok(acc + contribution)
 
 define probability(p : Real) : Bool !{} =
     return 0.0 <= p && p <= 1.0
 
-define centered[L : Type, h : M.Horizon]( reference : Fiber[h], generic : BinaryLaw[L], gamma : Real, indicator : Trace[h](Identities) -> Bool !{}) : D.Result[Problem, Refinement[L, h]] !{} =
+define centered[L : Type, h : M.Horizon]( reference : Fiber[h], generic : BinaryLaw[L], gamma : Real, indicator : Trace[h](Identities) -> D.Result[Problem, Bool] !{}) : D.Result[Problem, Refinement[L, h]] !{} =
     let Compatible(coarse, samples, total) = reference
-    let p <- expectation[h](samples, total, indicator)
-    let SplitLaw(_, _, base) = generic
-    let valid <- probability(base)
-    let low <- probability(base - gamma * p)
-    let high <- probability(base + gamma * (1.0 - p))
-    if valid && low && high then
-        return D.Ok(Centered(coarse, generic, p, gamma, indicator))
-    else
-        return D.Err(InvalidProbability)
+    let mean <- expectation[h](samples, total, indicator)
+    case mean
+        D.Err(problem) =>
+            return D.Err(problem)
+        D.Ok(p) =>
+            let SplitLaw(_, _, base) = generic
+            let valid <- probability(base)
+            let low <- probability(base - gamma * p)
+            let high <- probability(base + gamma * (1.0 - p))
+            if valid && low && high then
+                return D.Ok(Centered(coarse, generic, p, gamma, indicator))
+            else
+                return D.Err(InvalidProbability)
 
 define fine_law[L : Type, h : M.Horizon]( refined : Refinement[L, h], fine : Trace[h](Identities)) : D.Result[Problem, BinaryLaw[L]] !{} =
     let Centered(coarse, generic, p, gamma, indicator) = refined
@@ -169,9 +183,13 @@ define fine_law[L : Type, h : M.Horizon]( refined : Refinement[L, h], fine : Tra
     let projected <- counts[h](fine)
     let matches <- same_history[h](coarse, projected)
     if matches then
-        let active <- indicator(fine)
-        let weight = base + gamma * (select(active, 1.0, 0.0) - p)
-        return D.Ok(SplitLaw(early, late, weight))
+        let read <- indicator(fine)
+        case read
+            D.Err(problem) =>
+                return D.Err(problem)
+            D.Ok(active) =>
+                let weight = base + gamma * (select(active, 1.0, 0.0) - p)
+                return D.Ok(SplitLaw(early, late, weight))
     else
         return D.Err(DifferentHistory)
 
@@ -181,8 +199,12 @@ define marginal_law[L : Type, h : M.Horizon]( refined : Refinement[L, h], design
     let Compatible(coarse, samples, total) = design
     let matches <- same_history[h](reference, coarse)
     if matches then
-        let changed <- expectation[h](samples, total, indicator)
-        return D.Ok(SplitLaw(early, late, base + gamma * (changed - p)))
+        let mean <- expectation[h](samples, total, indicator)
+        case mean
+            D.Err(problem) =>
+                return D.Err(problem)
+            D.Ok(changed) =>
+                return D.Ok(SplitLaw(early, late, base + gamma * (changed - p)))
     else
         return D.Err(DifferentHistory)
 ```
@@ -219,23 +241,57 @@ define example_trace(survives : Bool) : Trace[M.Prefix](Identities) !{} =
     let remaining <- choose_pending(survives, a, b)
     return DependencyTrace(D.Cons(At(0.0, 1, a), D.Cons(At(1.0, 2, both), D.Cons(At(2.0, 3, remaining), D.Nil))))
 
-define older_survives(trace : Trace[M.Prefix](Identities)) : Bool !{} =
+# The indicator reads the one dependency open in the third and last frame, and
+# refuses a history of any other shape.
+define older_survives(trace : Trace[M.Prefix](Identities)) : D.Result[Problem, Bool] !{} =
     let DependencyTrace(frames) = trace
     case frames
         D.Cons(_, D.Cons(_, D.Cons(At(_, _, last), D.Nil))) =>
             case last
                 D.Cons(Opened(_, at), D.Nil) =>
-                    return at == 0.0
-                _ =>
-                    return false
-        _ =>
-            return false
+                    return D.Ok(at == 0.0)
+                D.Nil =>
+                    return D.Err(UnexpectedHistory)
+                D.Cons(_, D.Cons(_, _)) =>
+                    return D.Err(UnexpectedHistory)
+        D.Nil =>
+            return D.Err(UnexpectedHistory)
+        D.Cons(_, D.Nil) =>
+            return D.Err(UnexpectedHistory)
+        D.Cons(_, D.Cons(_, D.Nil)) =>
+            return D.Err(UnexpectedHistory)
+        D.Cons(_, D.Cons(_, D.Cons(_, D.Cons(_, _)))) =>
+            return D.Err(UnexpectedHistory)
+
+object Response : FinSet 2
+object Sample : FinSet 4
+object Mixing : Real 2
+
+# A single recorded window: log mass zero at the window, negative infinity at
+# every other one.
+distribution Recorded(window : Real[Fin 4]) : Real[Fin 4]
+    define log_density(y : Real[Fin 4]) : Real !{} =
+        return select(sum(abs(y - window)) == 0.0, 0.0, log(0.0))
+
+# The whole window comes from the early or the late response, and the response
+# is summed out, so a run's weight is the log probability of the window.
+program window_law(early : Real[Fin 4], late : Real[Fin 4], late_probability : Real, window : Real[Fin 4]) : Sample -> Mixing
+    let probabilities = [1.0 - late_probability, late_probability]
+    let responses = [early, late]
+    marginalize response : Response <- Categorical(probs=probabilities)
+        let center = responses[response]
+        observe window <- Recorded(window=center)
+    return probabilities
+
+define window_weight(law : BinaryLaw[EEGWindow], window : EEGWindow) : Real[Fin 2] * LogWeight !{} =
+    let SplitLaw(first, second, weight) = law
+    handle score with W.weigh in
+        window_law(first, second, weight, window)
 
 define mass(law : BinaryLaw[EEGWindow], window : EEGWindow) : Real !{} =
-    let SplitLaw(first, second, weight) = law
-    let early = select(sum(abs(first - window)) == 0.0, 1.0 - weight, 0.0)
-    let late = select(sum(abs(second - window)) == 0.0, weight, 0.0)
-    return early + late
+    let weighed <- window_weight(law, window)
+    let (_, log_mass) = weighed
+    return exp(weight_value(log_mass))
 
 define equal(x : Real, y : Real) : Bool !{} =
     return abs(x - y) < 1e-12
@@ -391,4 +447,159 @@ test "the detailed and marginal laws refuse a history with other counts" [number
 
 test "the first and last samples have one distribution under both models" [numbers=float64] =
     expect endpoint_masses()
+
+define short_trace() : Trace[M.Prefix](Identities) !{} =
+    let older : Dependency = Opened("older", 0.0)
+    let a : D.List[Dependency] = D.Cons(older, D.Nil)
+    return DependencyTrace(D.Cons(At(0.0, 1, a), D.Cons(At(1.0, 2, a), D.Nil)))
+
+define crowded_trace() : Trace[M.Prefix](Identities) !{} =
+    let older : Dependency = Opened("older", 0.0)
+    let younger : Dependency = Opened("younger", 1.0)
+    let a : D.List[Dependency] = D.Cons(older, D.Nil)
+    let both = D.Cons(older, D.Cons(younger, D.Nil))
+    return DependencyTrace(D.Cons(At(0.0, 1, a), D.Cons(At(1.0, 2, both), D.Cons(At(2.0, 3, both), D.Nil))))
+
+# Each history below reaches one refusing branch of `older_survives`: no
+# frames, one frame, four frames, and a third frame with no open dependency.
+define other_lengths() : Bool !{} =
+    let older : Dependency = Opened("older", 0.0)
+    let a : D.List[Dependency] = D.Cons(older, D.Nil)
+    let none : D.List[Dependency] = D.Nil
+    let first = At(0.0, 1, a)
+    let empty : D.List[Frame[D.List[Dependency]]] = D.Nil
+    let nothing : Trace[M.Prefix](Identities) = DependencyTrace(empty)
+    let one : Trace[M.Prefix](Identities) = DependencyTrace(D.Cons(first, D.Nil))
+    let four : Trace[M.Prefix](Identities) = DependencyTrace(D.Cons(first, D.Cons(At(1.0, 2, a), D.Cons(At(2.0, 3, a), D.Cons(At(3.0, 4, a), D.Nil)))))
+    let closed : Trace[M.Prefix](Identities) = DependencyTrace(D.Cons(first, D.Cons(At(1.0, 2, a), D.Cons(At(2.0, 3, none), D.Nil))))
+    let zero <- older_survives(nothing)
+    let single <- older_survives(one)
+    let long <- older_survives(four)
+    let vacant <- older_survives(closed)
+    case (zero, single, long, vacant)
+        (D.Err(UnexpectedHistory), D.Err(UnexpectedHistory), D.Err(UnexpectedHistory), D.Err(UnexpectedHistory)) =>
+            return true
+        _ =>
+            return false
+
+define unexpected_shapes() : Bool !{} =
+    let short <- short_trace()
+    let crowded <- crowded_trace()
+    let few <- older_survives(short)
+    let many <- older_survives(crowded)
+    let refinement <- reference_refinement()
+    case (few, many, refinement)
+        (D.Err(UnexpectedHistory), D.Err(UnexpectedHistory), D.Ok(fine)) =>
+            let detailed <- fine_law[EEGWindow, M.Prefix](fine, crowded)
+            case detailed
+                D.Err(problem) =>
+                    return problem == DifferentHistory
+                D.Ok(_) =>
+                    return false
+        _ =>
+            return false
+
+test "the indicator refuses a history of another shape" [numbers=float64] =
+    expect unexpected_shapes()
+
+test "the indicator refuses a history of any other length or an empty last frame" [numbers=float64] =
+    expect other_lengths()
+
+define nonfinite_weight() : Bool !{} =
+    let inf <- Math.inf()
+    let older <- example_trace(true)
+    fiber_problem(D.Cons(Weighted(older, inf), D.Nil), InvalidWeight)
+
+define upper_bound() : Bool !{} =
+    let older <- example_trace(true)
+    let younger <- example_trace(false)
+    let shared <- counts[M.Prefix](older)
+    let reference <- fiber[M.Prefix](shared, D.Cons(Weighted(older, 1.0), D.Cons(Weighted(younger, 1.0), D.Nil)))
+    let high : BinaryLaw[EEGWindow] = SplitLaw([0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], 0.8)
+    let beyond : BinaryLaw[EEGWindow] = SplitLaw([0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], 1.25)
+    case reference
+        D.Ok(ref) =>
+            let steep <- centered[EEGWindow, M.Prefix](ref, high, 0.8, older_survives)
+            let improper <- centered[EEGWindow, M.Prefix](ref, beyond, 0.0, older_survives)
+            case (steep, improper)
+                (D.Err(InvalidProbability), D.Err(InvalidProbability)) =>
+                    return true
+                _ =>
+                    return false
+        D.Err(_) =>
+            return false
+
+define fewer_words_trace() : Trace[M.Prefix](Identities) !{} =
+    let older : Dependency = Opened("older", 0.0)
+    let younger : Dependency = Opened("younger", 1.0)
+    let a : D.List[Dependency] = D.Cons(older, D.Nil)
+    let both = D.Cons(older, D.Cons(younger, D.Nil))
+    return DependencyTrace(D.Cons(At(0.0, 1, a), D.Cons(At(1.0, 2, both), D.Cons(At(2.0, 2, a), D.Nil))))
+
+define other_available_words() : Bool !{} =
+    let fewer <- fewer_words_trace()
+    let older <- example_trace(true)
+    fiber_problem(D.Cons(Weighted(older, 1.0), D.Cons(Weighted(fewer, 1.0), D.Nil)), DifferentHistory)
+
+# Each member's weight is checked as it is added, so a nonfinite weight is
+# refused before a later member of another history is read.
+define nonfinite_before_foreign() : Bool !{} =
+    let inf <- Math.inf()
+    let older <- example_trace(true)
+    let moved <- shifted_trace()
+    fiber_problem(D.Cons(Weighted(older, inf), D.Cons(Weighted(moved, 1.0), D.Nil)), InvalidWeight)
+
+test "a fiber refuses a weight that is not finite" [numbers=float64] =
+    expect nonfinite_weight()
+    expect nonfinite_before_foreign()
+
+test "the refined probabilities must not exceed one" [numbers=float64] =
+    expect upper_bound()
+
+test "histories that differ only in the words available have different counts" [numbers=float64] =
+    expect other_available_words()
+
+# Every draw gives an admissible model: the base probability lies in (0, 1]
+# and the coefficient in (-b(1 - b), b(1 - b)), within which b - gamma p and
+# b + gamma (1 - p) are probabilities whatever p is.
+define refines(first : Real, second : Real, base_draw : Real, gamma_draw : Real, shifted_first : Real, shifted_second : Real) : Bool !{} =
+    let older <- example_trace(true)
+    let younger <- example_trace(false)
+    let shared <- counts[M.Prefix](older)
+    let a = abs(first)
+    let b = abs(second)
+    let c = abs(shifted_first)
+    let d = abs(shifted_second)
+    let base = 1.0 / (1.0 + abs(base_draw))
+    let gamma = base * (1.0 - base) * gamma_draw / (1.0 + abs(gamma_draw))
+    let reference <- fiber[M.Prefix](shared, D.Cons(Weighted(older, a), D.Cons(Weighted(younger, b), D.Nil)))
+    let design <- fiber[M.Prefix](shared, D.Cons(Weighted(older, c), D.Cons(Weighted(younger, d), D.Nil)))
+    let generic : BinaryLaw[EEGWindow] = SplitLaw([0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], base)
+    case (reference, design)
+        (D.Ok(ref), D.Ok(changed)) =>
+            let p = a / (a + b)
+            let q = c / (c + d)
+            let refined <- centered[EEGWindow, M.Prefix](ref, generic, gamma, older_survives)
+            case refined
+                D.Err(_) =>
+                    return false
+                D.Ok(fine) =>
+                    let calibration <- marginal_law[EEGWindow, M.Prefix](fine, ref)
+                    let comparison <- marginal_law[EEGWindow, M.Prefix](fine, changed)
+                    let one <- fine_law[EEGWindow, M.Prefix](fine, older)
+                    let two <- fine_law[EEGWindow, M.Prefix](fine, younger)
+                    case (calibration, comparison, one, two)
+                        (D.Ok(SplitLaw(_, _, kept)), D.Ok(SplitLaw(_, _, moved)), D.Ok(SplitLaw(_, _, high)), D.Ok(SplitLaw(_, _, low))) =>
+                            return kept == base && moved == base + gamma * (q - p) && high == base + gamma * (1.0 - p) && low == base - gamma * p
+                        _ =>
+                            return false
+        (D.Err(EmptyFiber), _) =>
+            return a + b == 0.0
+        (_, D.Err(EmptyFiber)) =>
+            return c + d == 0.0
+        _ =>
+            return false
+
+property "the detailed model averages to the base probability and shifts with the design" forall (first : Real, second : Real, base_draw : Real, gamma_draw : Real, shifted_first : Real, shifted_second : Real) =
+    expect refines(first, second, base_draw, gamma_draw, shifted_first, shifted_second)
 ```

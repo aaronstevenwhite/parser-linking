@@ -12,13 +12,19 @@ from os import link
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+import torch
+from trf_tenure.feature_mg import Clock, FeatureMG, Hypothesis, Prediction, feature
+from trf_tenure.feature_stimuli import LexicalProposals
+from trf_tenure.io import read_json
+from trf_tenure.train import load_checkpoint
+
 from examples.recordings.benchmarks.shared.candidate_projections import PROJECTIONS, compact_groups
-from examples.recordings.benchmarks.shared.candidate_words import (
+from examples.recordings.benchmarks.shared.candidate_sets import (
     contexts,
     prefix_shard,
     read_candidates,
 )
-from examples.recordings.benchmarks.shared.parser_features import (
+from examples.recordings.benchmarks.shared.parser_events import (
     file_hash,
     group_sentences,
     read_events,
@@ -32,8 +38,6 @@ def encode(value):
 
 def projection_keys(state):
     """Retain only nonlexical identities from a candidate scan."""
-    from trf_tenure.feature_mg import feature
-
     features = tuple(state.events[-1]["features"])
     (category,) = (name for label, name in map(feature, features) if label == "cat")
     operations = []
@@ -182,8 +186,6 @@ def append_forecasts(
     compact,
     done,
 ):
-    from trf_tenure.feature_mg import Clock, Hypothesis, Prediction
-
     initial = Clock(0, 0, 0, 0.0)
     frontiers = [[Hypothesis((Prediction(parser.start, (), (), initial),))]]
     previous = ()
@@ -233,8 +235,6 @@ def write_probabilities(
     compact=False,
     resume_inputs=None,
 ):
-    from trf_tenure.feature_mg import feature
-
     signatures = {}
     candidate_groups = {}
     for candidate in candidates:
@@ -379,12 +379,6 @@ def main():
         cli.error("Make one proposal file from the full corpus.")
     if args.resume and args.proposals is None:
         cli.error("--resume requires a verified --proposals file.")
-
-    import torch
-    from trf_tenure.feature_mg import FeatureMG
-    from trf_tenure.feature_stimuli import LexicalProposals
-    from trf_tenure.io import read_json
-    from trf_tenure.train import load_checkpoint
 
     torch.set_num_threads(args.threads)
     observed = contexts(args.datasets)

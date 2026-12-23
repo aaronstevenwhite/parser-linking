@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 
 NATIVE_HELD = ("parser_held_pending_age", "parser_held_mover_age")
 NATIVE_OFFSET = (
@@ -81,8 +83,6 @@ def history_readouts(words, rows, columns):
     an initial scan. Sentence boundaries, gaps in the word sequence, and failed
     scans end accumulation. Each call describes one recording in word order.
     """
-    import numpy as np
-
     rows = np.asarray(rows, dtype=np.float64)
     if rows.shape != (len(words), len(columns)) or len(set(columns)) != len(columns):
         raise ValueError("Readout rows and distinct column names must match the word table.")
