@@ -33,6 +33,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-qvr
+      - name: Fetch the predictor archives
+        shell: bash
+        run: |
+          base=https://github.com/aaronstevenwhite/parser-linking/releases/download/predictors-2026-12-16
+          get() {
+            mkdir -p "$(dirname "$2")"
+            curl -fsSL --retry 3 -o "$2" "$base/$1"
+            printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -
+          }
+          get parser-linking-anchor-predictors.zip \
+            examples/neural_anchor_data/data/parser-linking-anchor-predictors.zip \
+            0a3309cfb7c245475089186f2f0be31d58560cc8f0e7f13c84c2760f3053200b
+          get parser-linking-predictors.zip \
+            examples/recording_benchmark_data/data/parser-linking-predictors.zip \
+            f0af3db380c332db40c36a2ad8f5dd7adfedf80724e8a9c387490295a65fcfd9
       - run: python .github/qvr-ci.py source
 
   registry:
