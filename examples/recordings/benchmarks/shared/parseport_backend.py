@@ -36,7 +36,10 @@ def _parseport_model(checkpoint, cache, device):
             member = archive.getmember("weights.th")
             if not member.isfile():
                 raise ValueError("expected the ParsePort model state dict")
-            with archive.extractfile(member) as source, weights.open("wb") as target:
+            source = archive.extractfile(member)
+            if source is None:
+                raise ValueError("the ParsePort state dict cannot be read from the archive")
+            with source, weights.open("wb") as target:
                 shutil.copyfileobj(source, target)
         state = torch.load(weights, map_location="cpu", weights_only=True, mmap=True)
         if not all(key.startswith("bart.") for key in state):
@@ -52,9 +55,10 @@ def parseport_readouts(sentences, *, checkpoint, cache, device, threads, batch_s
     torch.set_num_threads(threads)
     model, tokenizer = _parseport_model(checkpoint, cache, device)
     trained_width = model.config.max_position_embeddings
-    prefixes = dict.fromkeys(
+    prefixes = list(dict.fromkeys(
         sentence[:i] for sentence in sentences for i in range(1, len(sentence) + 1)
-    )
+    ))
+    readouts: dict[tuple[str, ...], Readout] = {}
     with torch.inference_mode():
         for batch in batched(prefixes, batch_size):
             encoded = tokenizer(
@@ -78,13 +82,13 @@ def parseport_readouts(sentences, *, checkpoint, cache, device, threads, batch_s
                 strict=True,
             ):
                 truncated = model.config.eos_token_id not in sequence[1:]
-                prefixes[prefix] = (
+                readouts[prefix] = (
                     Readout.unavailable(truncated=True)
                     if truncated
                     else parseport_tree(tree, prefix)
                 )
     return {
-        sentence: [prefixes[sentence[:i]] for i in range(1, len(sentence) + 1)]
+        sentence: [readouts[sentence[:i]] for i in range(1, len(sentence) + 1)]
         for sentence in sentences
     }, {
         "formalism": "minimalist algebra",

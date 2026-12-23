@@ -9,7 +9,7 @@ The [panel manifest](../../../data/model-sample.json) fixes such a sample by rec
 
 ## Composition
 
-This section lists the checkpoints of the panel in the [panel manifest](../../../data/model-sample.json) and describes how each is scored. The panel starts from a checkpoint inventory compiled for another study, whose repository is not public, and the manifest records its source commit and file digests. It retains 91 checkpoints from that inventory and adds nine, and the manifest gives the reason for each omission.
+The panel starts from a checkpoint inventory compiled for another study, whose repository is not public, and the manifest records its source commit and file digests. It retains 91 checkpoints from that inventory and adds nine, and the manifest gives the reason for each omission.
 
 We verified the immutable repository revisions against Hugging Face, though the parameter counts and training budgets taken from the inventory are approximate. A checkpoint belongs to the realized panel only if the scorer and tokenizer checks succeed for its revision.
 
@@ -22,13 +22,13 @@ The table below counts the 100 checkpoints by training objective and architectur
 
 The two anchors are GPT-2 Small and OLMo 2 1B ([OLMo Team et al., 2024](https://doi.org/10.48550/arXiv.2501.00656)). Both must have complete measure, projection, and recording comparisons before the next checkpoints are scored. The first eight checkpoints after the anchors exercise the scoring path for dense, state-space, mixture-of-experts, hybrid, and masked models.
 
-Two scoring conventions keep the conditioning text comparable across the panel. For instruction-tuned models, the primary analysis scores the same plain transcript given to the base checkpoint, since a chat template would change the conditioning text and thus constitutes a separate analysis. For a masked model, each query places a mask after the observed prefix and any preceding candidate subtokens. The resulting word weights are normalized over the same candidate vocabulary as for causal models, as the [run guide](factorial_runs.qvr.md#common-candidate-scores) describes.
+Two scoring conventions keep the conditioning text comparable across the panel. For instruction-tuned models, the primary analysis scores the same plain transcript given to the base checkpoint, since a chat template would change the conditioning text and thus constitutes a separate analysis. For a masked model, each query places a mask after the observed prefix and any preceding candidate subtokens. The resulting word weights are normalized over the same candidate vocabulary as for causal models, as the [factorial run guide](factorial_runs.qvr.md#common-candidate-scores) describes.
 
 The public Hub metadata reports access gates for 14 entries, and the manifest records the gates. Each run receipt must record whether the loader and tokenizer passed the common scoring protocol, so that failed comparisons and any subsequent changes to the panel remain on record.
 
 ## Three matched comparisons
 
-The panel of 100 checkpoints in the [panel manifest](../../../data/model-sample.json) varies one property of a language model while the others overlap in three settings.
+The panel varies one property of a language model while the others overlap in three settings.
 
 First, the Pythia 410M and 1.4B checkpoints ([Biderman et al., 2023](https://doi.org/10.48550/arXiv.2304.01373)) at 16,000, 64,000, and 143,000 steps test how the same measure comparisons change with training budget. Each size uses its own training trajectory and sees the same data in the same order as the other size ([Pythia 1.4B model card](https://huggingface.co/EleutherAI/pythia-1.4b#training-procedure)).
 
@@ -48,11 +48,13 @@ When $\operatorname{rank}X<p$, the null space is nontrivial, and the contrasts t
 
 The causal design with an intercept, log total parameter count, and the main effects and size interactions for architecture, post-training, position, attention, and openness has rank 22 of 26. In the masked panel, the corresponding design with position, attention, and openness has rank 9 of 12. Four and three directions, respectively, are thus not identified.
 
+Each factor is coded by an indicator column for every level after its first and by the product of each indicator with the log parameter count. The [panel check](../../../../../checks/test_model_sample.py) builds both designs from the manifest with this coding and requires the two ranks, which do not depend on the choice of reference level.
+
 The composition of the panel accounts for the deficiencies. The masked panel has one architecture and one training stage, and its five rotary position checkpoints are also its five fully open checkpoints. In the causal panel, only dense models provide reasoning checkpoints, and all six pure state-space checkpoints have neither attention nor positional embeddings. Mamba contributes five sizes, Falcon-Mamba one, and each hybrid lineage two.
 
 The analyses thus use within-lineage contrasts and reduced between-lineage models. Successive checkpoints on one Pythia trajectory vary training exposure at a fixed size, whereas comparing Pythia sizes at the same step holds training exposure and data order fixed, with any size-dependent training choices still in place.
 
-The [factorial design](factorial_crossing.qvr.md#the-100-model-crossing) states the comparisons fitted within each checkpoint, and the [run guide](factorial_runs.qvr.md#additional-checkpoints) gives the stages that score a batch of checkpoints from this panel.
+The [factorial design](factorial_crossing.qvr.md#the-100-model-crossing) states the comparisons fitted within each checkpoint, and the [factorial run guide](factorial_runs.qvr.md#additional-checkpoints) gives the stages that score a batch of checkpoints from this panel.
 
 ## References
 

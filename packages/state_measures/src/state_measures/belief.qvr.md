@@ -29,7 +29,9 @@ The weights before and after the word are given as natural logarithms and need n
 
 Position $i$ must refer to the same analysis before and after the word. The functions cannot check this, and so an adapter has to ensure it if the parser renumbers its analyses.
 
-Both functions return a `Result`, and four conditions produce a `Problem`. A weight that is $+\infty$ or not a number gives `InvalidWeights`. Weights that are all $-\infty$, before or after the word, give `EmptyBelief`. An analysis with positive probability after the word must have had positive probability before it and must be in $A$. Otherwise, the divergence is infinite or the decomposition does not apply, and `shift` returns `UnsupportedPosterior`. `InvalidOrder` is returned only by `renyi`, below.
+Both functions return a `Result`, and four conditions produce a `Problem`. A weight that is $+\infty$ or not a number gives `InvalidWeights`. Weights that are all $-\infty$, before or after the word, give `EmptyBelief`.
+
+An analysis with positive probability after the word must have had positive probability before it and must be in $A$. Otherwise, the divergence is infinite or the decomposition does not apply, and `shift` returns `UnsupportedPosterior`. `InvalidOrder` is returned only by `renyi`, below.
 
 `exclusion` does not fail when $A$ contains no analysis with positive prior probability. In that case $p(A) = 0$ and it returns $+\infty$, the surprisal of an event of prior probability zero. `shift` rejects the same input, since any posterior with positive mass is then unsupported.
 
@@ -98,11 +100,13 @@ The [Rényi divergence](https://en.wikipedia.org/wiki/R%C3%A9nyi_entropy#R%C3%A9
 
 $$D_\alpha(q \,\|\, p) = \frac{1}{\alpha - 1} \log \sum_{i:\, q_i > 0} q_i^{\alpha}\, p_i^{1 - \alpha},$$
 
-with $D_1 = D$ as the limit (van Erven & Harremoës, 2014, Theorem 5). It does not decrease as $\alpha$ increases (Theorem 3), and larger orders give more weight to analyses whose probability has risen sharply.
+with $D_1 = D$ as the limit ([van Erven & Harremoës, 2014, Theorem 5](https://doi.org/10.1109/TIT.2014.2320500)). It does not decrease as $\alpha$ increases ([Theorem 3](https://doi.org/10.1109/TIT.2014.2320500)), and larger orders give more weight to analyses whose probability has risen by a larger factor.
 
-`renyi` computes $D_\alpha$ in nats from unnormalized log weights. It returns `InvalidOrder` unless the order is finite and positive, and at order 1 it returns the total of `shift`. At the other orders it checks the weights as `shift` does and returns `UnsupportedPosterior` exactly when $D_\alpha$ is infinite by Definition 2. For $\alpha > 1$ this is the case whenever an analysis with positive posterior probability has prior probability zero. For $\alpha < 1$ it is the case only when no analysis has positive probability both before and after, and the sum otherwise runs over the analyses that are positive under both.
+`renyi` computes $D_\alpha$ in nats from unnormalized log weights. It returns `InvalidOrder` unless the order is finite and positive, and at order 1 it returns the total of `shift`.
 
-## Examples
+At the other orders it checks the weights as `shift` does and returns `UnsupportedPosterior` exactly when $D_\alpha$ is infinite by Definition 2. For $\alpha > 1$ this is the case whenever an analysis with positive posterior probability has prior probability zero. For $\alpha < 1$ it is the case only when no analysis has positive probability both before and after, and the sum otherwise runs over the analyses that are positive under both.
+
+## Tests
 
 Let three analyses have probabilities $0.5$, $0.3$, and $0.2$, and let a word rule out the third. If the other two keep their relative probabilities, the change is $-\log 0.8$, all of it exclusion. If the first analysis receives all of the probability, reweighting adds $\log(0.8/0.5) = \log 1.6$, for a total of $\log 2$.
 
@@ -110,7 +114,19 @@ The divergence of order 2 of $(1/2, 1/2)$ from $(1/4, 3/4)$ is $\log(1 + 1/3) = 
 
 The first two tests check these values to within $10^{-12}$ in 64-bit arithmetic. The third checks two of the failures: a posterior with mass on an analysis of prior probability zero gives `UnsupportedPosterior`, and a posterior with no mass gives `EmptyBelief`.
 
-The remaining six tests check the failures and the other orders. The fourth requires `exclusion` to return $+\infty$ for an admitted set without prior mass and `shift` to refuse the same input. The fifth requires `InvalidWeights` for a weight of $+\infty$ or NaN before or after, and the sixth requires `InvalidOrder` for the orders $0$, $-1$, $+\infty$ and NaN. The seventh checks orders below one: $\log 2$ at order $1/2$ on partially overlapping supports, $-\tfrac{4}{3} \log(2^{-1.25} + 2^{-1.75})$ at order $1/4$, and `UnsupportedPosterior` for disjoint supports at order $1/2$ and for an unsupported posterior at order 2. The eighth checks $\tfrac{1}{2} \log(44/9)$ at order 3 and the Kullback–Leibler divergence at order 1 on unnormalized weights, and the ninth checks that the weights are validated below order one as they are in `shift`. The code below defines `renyi` and the tests.
+The remaining seven tests check the failures and the other orders. The fourth requires `exclusion` to return $+\infty$ for an admitted set without prior mass and `shift` to refuse the same input. The fifth requires `InvalidWeights` for a weight of $+\infty$ or NaN before or after, and the sixth requires `InvalidOrder` for the orders $0$, $-1$, $+\infty$ and NaN.
+
+The seventh checks orders below one: $\log 2$ at order $1/2$ on partially overlapping supports, $-\tfrac{4}{3} \log(2^{-1.25} + 2^{-1.75})$ at order $1/4$, and `UnsupportedPosterior` for disjoint supports at order $1/2$ and for an unsupported posterior at order 2. The eighth checks $\tfrac{1}{2} \log(44/9)$ at order 3 and the Kullback–Leibler divergence at order 1 on unnormalized weights. The ninth checks a large finite order: at order $200$ the divergence of $(1/2, 1/2)$ from $(1/4, 3/4)$ is $\tfrac{198}{199} \log 2$ to within the tolerance of the test. The tenth checks that the weights are validated below order one as they are in `shift`.
+
+The expected values of the second, seventh, and eighth tests are closed forms. The host check `checks/test_renyi_reference.py` compares each with a direct computation of Definition 2 to within $10^{-15}$, and it requires the same computation to be infinite in the two cases for which `renyi` returns `UnsupportedPosterior`.
+
+Two properties then check Theorem 3 and nonnegativity in 64-bit arithmetic on generated inputs. Each draws three prior log weights, three posterior log weights, and a Boolean mask that sets the second and third posterior weights to $-\infty$ where it is false, so that the first analysis always keeps its mass. An order is $10^{-6} + |r|$ for a generated rational $r$, and so the orders are drawn from the positive line and fall below, at, and above one.
+
+The first property draws a second order as the first plus $|s|$ for a further generated rational $s$ and requires that the divergence at the lower order not exceed the divergence at the higher one. The second requires the divergence at one drawn order to be nonnegative.
+
+Both properties allow a tolerance, `rounding`, that bounds the rounding error of one divergence. The bound is a multiple of the unit roundoff that grows with the magnitude of the log weights and with the larger of the order and one, and that is divided by $|\alpha - 1|$ away from order 1. The properties thus support the two claims, up to that bound, for the weights and orders that the generator draws.
+
+The code below defines `renyi`, the tests, and the properties.
 
 ```qvr
 export define renyi[n : Nat](order : Real, before_weights : Real[Fin n], posterior : Real[Fin n]) : D.Result[Problem, Real] !{} =

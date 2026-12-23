@@ -6,9 +6,8 @@ description: "Typed expressions that compute a predictor and also list, in calli
 A study may need to know which observations a predictor was built from. A [measure](../state_measures.qvr.md#measures) is a function, and a function
 can only be applied. Once two measures have been composed, nothing in the
 result records that one of them read the candidate antecedents of a pronoun
-and the other tested that list for a subject. A study that reports which
-observations a predictor was built from thus needs a second representation of
-the predictor, and that representation should be derived from the same object
+and the other tested that list for a subject. Such a study thus needs a
+second representation of the predictor, and that representation should be derived from the same object
 as the function that was run.
 
 This module provides one syntax with two interpretations. A *typed expression*
@@ -83,7 +82,7 @@ of its parts in diagrammatic order, with the first argument applied first. A
 combination evaluates its left expression before its right one and gives both
 the same input $x$.
 
-Two derived forms complete the vocabulary. `identity` is the atom named
+The module also defines two derived forms. `identity` is the atom named
 `"identity"` whose function returns its argument, and `pair` is the
 combination named `"pair"` whose function forms a tuple. Their denotations are
 the identity function and the
@@ -94,8 +93,13 @@ $$
 ⟦\mathrm{identity}⟧(x) = x, \qquad ⟦\mathrm{pair}(s, t)⟧(x) = \bigl(⟦s⟧(x),\ ⟦t⟧(x)\bigr). \tag{3}
 $$
 
-`run` is total and pure, and it is defined by recursion on the term because
-each branch must be evaluated at the types that its constructor binds.
+`run` is total and pure. It is defined by recursion on the term, as
+`operations` is below, since `Expr` cannot have a derived fold. The compiler
+refuses `deriving (Fold)` for a family in which a field of a constructor has
+a type that depends on the type parameters that the constructor itself binds,
+on the ground that an algebra cannot receive such a field, and the joining
+function of `Combine` is a field of this kind. Each branch of the `case` is
+thus evaluated at the types that its constructor binds.
 
 ```qvr
 export define run[A : Type, B : Type](term : Expr[A, B], x : A) : B !{} =
@@ -133,7 +137,7 @@ before the function that joins them. The length of the record is the number of
 `Atom` and `Combine` constructors in the term, and so it is the number of named
 functions that one evaluation calls.
 
-Two consequences of (4) bear on how the record should be read. First, the
+Two consequences of (4) concern the record. First, the
 record counts occurrences: an expression that uses the same atom in two places
 lists its name twice, and `run` evaluates it twice, since a term has no way to
 share a subterm's value. Second, the record is finer than the denotation.
@@ -196,14 +200,26 @@ for each of the two occurrences of `eligible`. The values here are a list and
 a Boolean, and so the test also exercises expressions at result types that are
 not numeric.
 
-The second test checks (5) on one input, together with the remark that follows
-it. Composing `contains_subject` with the identity leaves its value on the
+The second test checks (5) on one input, and it checks that the two records
+differ. Composing `contains_subject` with the identity leaves its value on the
 list containing *subject* unchanged, while the record grows from one name to
 two.
 
-Neither test checks the correspondence between the order of the record and the
-order of evaluation, which rests on reading (2) against (4). The fixtures and
-the two tests are as follows.
+Two properties then check the correspondence between the order of the record
+and the order of evaluation on generated terms. `build` reads a term off a
+generated `Shape`, which is a lone atom, two shapes in series, or a fork of
+two shapes, and it numbers the atoms and the joins in the order of the term.
+Each atom appends its own name to the list it is given, and each join merges
+the lists of its two parts and appends its own name. Running such a term on
+an input list thus returns the input followed by the names in the order in
+which their functions were called.
+
+The first property requires that list to equal the input followed by the
+record that `operations` returns. The second checks (5) on the same terms: composing with the identity leaves the value
+unchanged and puts `"identity"` at the head of the record. Both properties
+support their claims for the terms that `build` produces, in which every name
+occurs once. The fixtures, the two tests, and the two properties are as
+follows.
 
 ```qvr
 record Binding {candidates : D.List[String]}
@@ -359,5 +375,5 @@ property "composing with the identity keeps the value and prefixes the record" f
 An expression whose input is a product of parameters and a parser view is a
 [parameterized observation](weighted.qvr.md), which an inference program can
 evaluate at different parameter values. The [attachment
-module](attachment.qvr.md) defines a second, smaller expression language whose
-types are indexed by sorts, and uses it to compare two orders of operation.
+module](attachment.qvr.md) defines a second, smaller language of terms with
+two sorts, and uses it to compare two orders of operation.

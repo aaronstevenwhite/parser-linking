@@ -1,5 +1,6 @@
 """Check the parser readout adapters without loading model weights."""
 
+import ast
 import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,6 +27,47 @@ from examples.recordings.benchmarks.shared.parser_events import (
     write_dataset,
 )
 from examples.recordings.benchmarks.shared.word_scores import score_batch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SHARED = "examples.recordings.benchmarks.shared"
+
+
+def imported_closure(module: str) -> set[str]:
+    """Return every module that a repository module imports, transitively.
+
+    The walk reads the source of each repository module (a name under
+    ``examples``) and follows its imports; a module outside the repository
+    is recorded and not followed.
+
+    Parameters
+    ----------
+    module : str
+        The dotted name of a repository module.
+
+    Returns
+    -------
+    set of str
+        The dotted names of the imported modules.
+    """
+    seen: set[str] = set()
+    pending = [module]
+    while pending:
+        name = pending.pop()
+        tree = ast.parse((ROOT / (name.replace(".", "/") + ".py")).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                found = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                found = [node.module]
+            else:
+                found = []
+            for target in found:
+                if target not in seen:
+                    seen.add(target)
+                    if target.split(".")[0] == "examples":
+                        pending.append(target)
+    return seen
 
 
 class ParserFeaturesTest(unittest.TestCase):
@@ -134,6 +176,66 @@ class ParserFeaturesTest(unittest.TestCase):
         self.assertEqual(actual.measures["parser_prefix_entropy"], 0.75)
         self.assertEqual(actual.measures["parser_pending_predictions"], 2.5)
         self.assertEqual(actual.measures["parser_update_nll"], 0.0)
+
+    def test_the_parseport_entry_imports_nothing_of_featuremg(self):
+        parseport = imported_closure(f"{SHARED}.parseport_features")
+        featuremg = imported_closure(f"{SHARED}.trf_features")
+        self.assertIn("trf_tenure.feature_mg", featuremg)
+        self.assertIn(f"{SHARED}.trf_backend", featuremg)
+        self.assertIn(f"{SHARED}.parseport_backend", parseport)
+        self.assertNotIn(f"{SHARED}.trf_backend", parseport)
+        self.assertFalse({name for name in parseport if name.split(".")[0] == "trf_tenure"})
+
+
+    def test_trf_refuses_a_missing_measure_after_a_successful_scan(self):
+        row = {
+            "parse_failure": 0,
+            "search_truncated": 0,
+            "merge_count": 1.5,
+            "move_count": 0.25,
+            "update_nll": None,
+            "prefix_entropy": 0.75,
+            "tag_entropy": 1.1,
+            "queue": 2.5,
+            "parse_depth": 5.5,
+        }
+        with self.assertRaisesRegex(
+            ValueError, r"no parser_update_nll \(update_nll\) after a successful scan"
+        ):
+            trf_readout(row)
+
+    def test_trf_refuses_a_missing_previous_beam_on_a_failed_scan(self):
+        row = {
+            "parse_failure": 1,
+            "search_truncated": 0,
+            "merge_count": None,
+            "move_count": None,
+            "update_nll": None,
+            "prefix_entropy": 0.75,
+            "tag_entropy": 1.1,
+            "queue": None,
+            "parse_depth": None,
+        }
+        with self.assertRaisesRegex(
+            ValueError,
+            r"no parser_pending_predictions \(queue\) although the beam before the failed scan",
+        ):
+            trf_readout(row)
+
+    def test_trf_refuses_a_missing_count_after_a_successful_scan(self):
+        row = {
+            "parse_failure": 0,
+            "search_truncated": 0,
+            "merge_count": 1.5,
+            "move_count": None,
+            "update_nll": -0.5,
+            "prefix_entropy": 0.75,
+            "tag_entropy": 1.1,
+            "queue": 2.5,
+            "parse_depth": 5.5,
+        }
+        with self.assertRaisesRegex(ValueError, "no move_count after a successful scan"):
+            trf_readout(row)
 
     def test_trf_keeps_signed_changes_in_beam_mass(self):
         row = {

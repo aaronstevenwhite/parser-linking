@@ -3,13 +3,13 @@ title: "The parser distinctions that a recording can resolve"
 description: "Conditions under which an experiment can distinguish two hypotheses about a parser, for reading times, EEG, fMRI, gaze-contingent displays and comprehension questions."
 ---
 
-Two hypotheses about parsing can differ in what they say about the parser's states and nonetheless make the same predictions for an experiment. An experiment can distinguish them only under certain conditions.
+Two hypotheses about parsing can differ in what they say about the parser's states and nonetheless make the same predictions for an experiment. An experiment can distinguish them only if its recordings have different distributions under the two.
 
 Let $x$ be a hypothesis about the parser, possibly a probability distribution over its histories, and let $K_e(x)$ be the distribution of everything recorded under experimental design $e$. Two hypotheses are *observationally equivalent* for a set of designs $\mathcal E$ if
 
 $$K_e(x) = K_e(x') \quad \text{for every } e \in \mathcal E.$$
 
-This page considers five cases: (i) averaging a predictor before relating it to reading times; (ii) EEG designs that change how often each of several histories occurs; (iii) the loss of information in fMRI; (iv) eye movements that determine what is read next; and (v) comprehension questions asked after reading. The arguments below are stated in prose and are not checked by the type checker. The two modules listed under [Run the examples](#run-the-examples) test one numerical instance each of cases (i), (ii), (iii), and (v).
+This page considers five cases: (i) averaging a predictor before relating it to reading times; (ii) EEG designs that change how often each of several histories occurs; (iii) the loss of information in fMRI; (iv) eye movements that determine what is read next; and (v) comprehension questions asked after reading. The arguments below are stated in prose and are not checked by the type checker. The two modules listed under [Run the examples](#run-the-examples) test numerical instances of cases (i), (ii), (iii), and (v), and the module for case (ii) also checks its two identities on generated weights and coefficients.
 
 ## More and less detailed models
 
@@ -33,7 +33,7 @@ whenever $p$ is positive and not constant and the expectation exists. If mean re
 
 [Maina-Kilaas and Levy (2026)](https://doi.org/10.48550/arXiv.2603.11412) give a case of this in a parser that represents its beliefs by a finite sample of analyses. Resampling leaves the expected probability of the next word unchanged but increases expected surprisal if the probability varies across samples.
 
-A more detailed model need not make different predictions. [Levy (2008, §2.3)](https://doi.org/10.1016/j.cognition.2007.05.006) notes that dividing the noun phrases of a grammar into animate and inanimate ones leaves the probabilities of strings, and thus surprisal, unchanged.
+A more detailed model need not make different predictions. [Levy (2008, §2.3, fn. 7)](https://doi.org/10.1016/j.cognition.2007.05.006) notes that dividing the noun phrases of a grammar into animate and inanimate ones leaves the probabilities of strings, and thus surprisal, unchanged if animate and inanimate noun phrases occur in verb phrases at their corpus rate.
 
 ## Changing the frequency of histories in EEG
 
@@ -47,15 +47,15 @@ while a model based on the number of open dependencies predicts no change. For $
 
 The [EEG example](../refinement_example.qvr.md) gives two detailed predictions whose average is the less detailed one. In that example, a recording that samples only the first and last points cannot distinguish the two histories, however often each occurs.
 
-## What fMRI loses
+## Loss of information in fMRI
 
 Let two hypotheses predict neural activity $a$ and $b$. The scanner measures $Aa + N$ and $Ab + N$, where the linear operator $A$ combines convolution with the hemodynamic response and sampling at the times of the volumes, and $N$ is noise with finite mean and the same distribution under both hypotheses. The two measurements have the same distribution if and only if
 
 $$A(a - b) = 0.$$
 
-If the difference is zero, the two measurements are the same shift of $N$, and conversely, equal distributions have equal means. The result is specific to $A$, so a different set of sampling times might reveal the difference.
+If the difference is zero, the two measurements are the same shift of $N$, and conversely, equal distributions have equal means. The result is specific to $A$, so a different set of sampling times might reveal the difference. If $A(a - b)$ is small but not zero, the hypotheses make different predictions, and whether a study can detect the difference is a question of statistical power.
 
-If $A(a - b)$ is small but not zero, the hypotheses make different predictions, and whether a study can detect the difference is a question of statistical power. [Stanojević et al. (2023, §2.3)](https://doi.org/10.1111/cogs.13312) give an example from naturalistic listening. After convolution, resampling, and adjustment for word rate and the intercept, their predictors for top-down and left-corner parsing had a correlation above $.95$, and they kept only the first. If the amplitudes of the predictors are to be estimated, the comparison is between the spaces of signals that each set of predictors can produce, which [`patterns.design`](https://github.com/quivers-dev/timeseries/blob/main/packages/patterns/src/patterns/design.qvr.md) computes.
+[Stanojević et al. (2023, §2.3)](https://doi.org/10.1111/cogs.13312) give an example from naturalistic listening. After convolution, resampling, and adjustment for word rate and the intercept, their predictors for top-down and left-corner parsing had a correlation above $.95$, and they kept only the first. If the amplitudes of the predictors are to be estimated, the comparison is between the spaces of signals that each set of predictors can produce, which [`patterns.design`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/patterns/src/patterns/design.qvr.md) computes.
 
 ## When the reader controls the display
 
@@ -73,11 +73,13 @@ $$\mu(dr)\, C(da \mid r).$$
 
 For discrete records, two models with the same $\mu$ predict the same joint distribution if and only if their distributions of answers $C(\cdot \mid r)$ agree for every record with $\mu(r) > 0$.
 
-[Paape, Linzen, and Vasishth (2026)](https://doi.org/10.48550/arXiv.2602.04489) model reading times, regressions, and answers jointly, with a latent process of reanalysis that affects all three. Their comparisons for garden-path sentences favor a model that combines reanalysis with surprisal. Because the answer is given after the sentence, a model of reading must not use it to predict earlier reading times.
+[Paape et al. (2026)](https://doi.org/10.48550/arXiv.2602.04489) model reading times, regressions, and answers jointly, with a latent process of reanalysis that affects all three. Their comparisons for garden-path sentences favor a model that combines reanalysis with surprisal. Because the answer is given after the sentence, a model of reading must not use it to predict earlier reading times.
 
-## An example with both directions
+## An example in which a view is sufficient and necessary
 
-Consider a reader with a list $\ell$ of operations still to be completed, each with a label that is not observed. Let $t$ be the time elapsed and $a$ the number of words shown. An experiment can show a word, which adds an operation to $\ell$; complete the oldest operation; or do neither. Each step advances the time. The recording contains $t$, $a$, and whether the reader asks for the next word, which the reader does exactly when $\ell$ is empty.
+Consider a reader with a list $\ell$ of operations still to be completed, each with a label that is not observed. Let $t$ be the time elapsed and $a$ the number of words shown. An experiment can show a word, which adds an operation to $\ell$; complete the oldest operation; or do neither.
+
+Each step advances the time. The recording contains $t$, $a$, and whether the reader asks for the next word, which the reader does exactly when $\ell$ is empty.
 
 The view $(t, a, |\ell|)$ is sufficient for every experiment of this kind. Each step changes $|\ell|$ in a way that does not depend on the labels, and the recording is determined by the view, so the condition stated under [When the reader controls the display](#when-the-reader-controls-the-display) holds.
 

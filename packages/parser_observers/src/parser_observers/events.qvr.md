@@ -3,11 +3,15 @@ title: "Pending events of a timed run"
 description: "Inputs and timers, the commands that set and cancel timers, and the queue that orders pending events by time and then by entry."
 ---
 
-A parser that runs in elapsed time must decide which pending event comes next: a word that arrives, or a timer that the parser itself has set. This module defines the events, the commands that set and cancel timers, and the queue that holds what is pending. [`parser_observers.timed`](timed.qvr.md) uses the queue to run a model and exports the names declared here.
+A parser that runs in elapsed time must decide which pending event comes next: a word that arrives, or a timer that the parser itself has set. This module defines the events, the commands that set and cancel timers, and the queue that holds what is pending. [`parser_observers.timed`](timed.qvr.md) uses the queue to run a model, and it exports the event, command, arrival, and problem types declared here under its own name.
 
-Times are in seconds from a common origin. Events due at the same time are processed in the order in which they entered the queue. A timer has a name, and setting a timer whose name is already in use replaces the earlier one, while cancelling a name that is not in use does nothing. Each input has the identifier of its occurrence, as in the scan.
+Times are in seconds from a common origin. Events due at the same time are processed in the order in which they entered the queue. A timer has a name, and setting a timer whose name is already in use replaces the earlier one, while cancelling a name that is not in use does nothing. Each input has the identifier of its occurrence, as in the [scan](runs.qvr.md).
 
-Three functions maintain the queue. `valid_time(from, until)` holds just in case the second time is no earlier than the first and their difference is finite. `offer_all` adds arrivals to a queue at the present time and `apply_commands` applies timer commands to it, and each returns `InvalidTime` in place of a queue if any time it is given is not valid from the present. Insertion keeps the queue sorted by time and is stable, so entries due at the same time stay in the order in which they entered.
+A queue is a list of `Pending` entries, each a time paired with an event, and three exported functions maintain it. `valid_time(from, until)` holds just in case the second time is no earlier than the first and their difference is finite, so a time equal to the present is valid and an infinite or undefined time is not.
+
+`offer_all(now, queue, arrivals)` adds each arrival to the queue as an input event, and `apply_commands(now, queue, commands)` applies timer commands in the order given: `Schedule` removes any timer of the same name and inserts the new one, and `Cancel` removes the timer of that name if there is one. Each function is a left fold over its list that returns `D.Err(InvalidTime)` in place of a queue once any time it is given is not valid from `now`, and the entries after the first invalid one are then not examined. All three functions have the empty effect row.
+
+Insertion appends the entry and sorts the queue by time with `std.data.sort`. The order of entries due at the same time thus depends on that sort being stable, which the first test below checks for one queue. The following block declares the types and defines the queue functions.
 
 ```qvr
 import std.data as D
@@ -97,7 +101,11 @@ where
 
 ## Tests
 
-The first test offers several events due at one time and requires them to leave the queue in the order in which they entered. The second sets a timer under a name already in use and requires the earlier timer to be replaced, and it cancels an unused name and requires the queue to be unchanged. The third requires an arrival or a timer to be refused when its time lies before the present or is not finite.
+Five tests check the queue on integer inputs and real-valued timers. The first offers three events due at 1 second, two of them in both orders, and a fourth due at 0.5 seconds in a later call, and requires the queue to hold the early event first and the other three in the order in which they entered. The second sets a timer under a name already in use and requires the earlier timer to be replaced, and it cancels an unused name and requires the queue to be unchanged.
+
+The third requires an arrival to be refused with `InvalidTime` when its time lies before the present or is infinite, and a timer to be refused when its time lies before the present. The fourth offers an arrival and sets a timer due exactly at the present and requires both to be admitted. The fifth sets two timers, cancels the first, and requires the queue to hold the earlier input and the second timer only.
+
+Each test supports its statement for the one queue it builds. No test in this module draws queues at random. The following block states the five tests.
 
 ```qvr
 define arrival(occurrence : String, at : Real) : Arrival[Int] !{} =

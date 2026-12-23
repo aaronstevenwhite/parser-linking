@@ -10,17 +10,11 @@ runs:
         no-project: true
         activate-environment: true
         enable-cache: false
-    - name: Install the Quivers release candidate
+    - name: Install Quivers and its atproto client
       shell: bash
       env:
         UV_TORCH_BACKEND: ${{ runner.os == 'Linux' && 'cpu' || 'auto' }}
       run: |
-        candidate="$RUNNER_TEMP/quivers-candidate"
-        git init --quiet "$candidate"
-        git -C "$candidate" fetch --quiet --depth=1 --no-tags https://github.com/quivers-dev/quivers 7c717d08ba420027f5931f520824b67104886251
-        git -C "$candidate" checkout --quiet FETCH_HEAD
-        uv build --wheel --out-dir "$RUNNER_TEMP/quivers-wheel" "$candidate"
-        wheel=$(ls "$RUNNER_TEMP"/quivers-wheel/quivers-*.whl)
-        uv pip install "quivers[layers] @ file://$wheel" 'pytest==9.2.0' 'scipy==1.18.1'
+        uv pip install 'quivers[layers]==0.97.0' 'pytest==9.2.0' 'scipy==1.18.1'
         uv pip check
         qvr --version

@@ -3,7 +3,7 @@ title: "Likelihoods for the worked recordings"
 description: "One linear predictor with log-normal, Bernoulli and Gaussian likelihoods, plus triangular and double-gamma lag kernels, for the single-recording pilot fits."
 ---
 
-The single-recording pilots compare, for every recording, the density that a model with parser measures assigns to held-out observations with the density that a model without them assigns. The recordings differ in kind: a reading duration refers to one word, whereas a sample of an EEG, MEG, or fMRI signal can reflect the delayed contributions of several words. This module gives the pilots a common form for the comparison. It defines one linear predictor, three likelihoods over it (for durations, first-pass fixations, and sampled amplitudes), and the lag kernels that turn word-level measures into predictors of a sampled signal.
+The single-recording pilots compare, for every recording, the density that a model with parser measures assigns to held-out observations with the density that a model without them assigns. The recordings differ in kind: a reading duration refers to one word, whereas a sample of an EEG, MEG, or fMRI signal can reflect the delayed contributions of several words. This module defines the form of the comparison that the pilots share. It defines one linear predictor, three likelihoods over it (for durations, first-pass fixations, and sampled amplitudes), and the lag kernels that turn word-level measures into predictors of a sampled signal.
 
 The [pilot fitter](../../../benchmarks/shared/fit_recording.py) estimates the coefficients and calls the exported programs to score the held-out observations. The sections below define the likelihoods, then the estimation and the held-out comparison that the fitter carries out, then the lag kernels, and then the tests.
 
@@ -27,11 +27,15 @@ $$
 \log p(y_i)=-\tfrac12\log2\pi-\log\sigma-\frac{(\tilde y_i-\eta_i)^2}{2\sigma^2}-\log u. \tag{3}
 $$
 
-The following block defines the linear predictor in (1) as `location` and exports the three programs `duration`, `fixation`, and `amplitude`. Each program takes a design matrix `x` of $n$ rows and $p$ columns, $n$ observations `y`, $p$ weights, and an intercept, and `duration` and `amplitude` also take the scale $\sigma$. Each conditions on `y` under its likelihood, so that the log joint density of a run of the program is the sum of $\log p(y_i)$ over its rows, and each returns the centers $\eta$. The type checker establishes that the row count of `x` equals the length of `y` and that its column count equals the length of `weights`, and that `fixation` receives Boolean outcomes. It does not establish that a duration or a scale is positive. The fitter rejects a nonpositive duration and a nonpositive or nonfinite residual scale before it calls a program.
+The module defines the linear predictor in (1) as `location` and exports the three programs `duration`, `fixation`, and `amplitude`. Each program takes a design matrix `x` of $n$ rows and $p$ columns, $n$ observations `y`, $p$ weights, and an intercept, and `duration` and `amplitude` also take the scale $\sigma$.
+
+Each conditions on `y` under its likelihood, so that the log joint density of a run of the program is the sum of $\log p(y_i)$ over its rows, and each returns the centers $\eta$. The type checker establishes that the row count of `x` equals the length of `y` and that its column count equals the length of `weights`, and that `fixation` receives Boolean outcomes. It does not establish that a duration or a scale is positive.
+
+The fitter rejects a nonpositive duration and a nonpositive or nonfinite residual scale before it calls a program.
 
 The `amplitude` program evaluates the normal density of $\tilde y_i$, so its log joint density omits the term $-\log u$ of (3). The fitter subtracts $\log u$ per held-out sample afterward, which is the change of variables that makes (3) a density over the recorded units. The fitter also compares the centers that each program returns with its own linear predictions, to an absolute and a relative tolerance of $10^{-8}$, before it accepts a score.
 
-The block opens with `canonical_double_gamma`, which fixes the parameters of the hemodynamic kernel defined [below](#lag-kernels).
+The following block defines `location` and the three programs. It opens with `canonical_double_gamma`, which fixes the parameters of the hemodynamic kernel defined [below](#lag-kernels).
 
 ```qvr
 import convolution as Convolution
@@ -81,7 +85,9 @@ export amplitude
 
 ## Estimation and the held-out comparison
 
-The estimation described in this section is carried out by the fitter in Python, and the programs above enter only when the held-out observations are scored. The fitter orders the $n$ observations of a run by word position or by sample time and reserves the last $h=\max(1,\operatorname{round}(0.2\,n))$ of them, where the fraction is the `--holdout` option. The remaining observations form the training portion $T$. Every column of $X$ is centered and scaled by its mean and standard deviation over $T$, and a column that is constant on $T$ is set to zero.
+The fitter in Python carries out the estimation, and the programs enter only when the held-out observations are scored.
+
+The fitter orders the $n$ observations of a run by word position or by sample time and reserves the last $h=\max(1,\operatorname{round}(0.2\,n))$ of them, where the fraction is the `--holdout` option. The remaining observations form the training portion $T$. Every column of $X$ is centered and scaled by its mean and standard deviation over $T$, and a column that is constant on $T$ is set to zero.
 
 For durations and amplitudes, the coefficients minimize a [ridge](https://en.wikipedia.org/wiki/Ridge_regression) criterion ([Hoerl & Kennard, 1970](https://doi.org/10.1080/00401706.1970.10488634)) with response $r_i=\log y_i$ or $r_i=\tilde y_i$ and an unpenalized intercept:
 
@@ -97,7 +103,9 @@ $$
 \bar\ell=\frac{1}{|H|}\sum_{i\in H}\log p(y_i\mid\hat\alpha,\hat w,\hat\sigma), \tag{5}
 $$
 
-in nats per observation. The fitter computes (5) once for the baseline columns and once for the baseline plus the Merge and Move counts, and it reports $\Delta=\bar\ell_{\mathrm{parser}}-\bar\ell_{\mathrm{base}}$. A positive $\Delta$ favors the parser model on the held-out portion of that run. Both models share the split, the standardization rule, and $\lambda$, so $\Delta$ reflects the two added predictors and the coefficients re-estimated alongside them.
+in nats per observation. The fitter computes (5) once for the baseline columns and once for the baseline plus the Merge and Move counts, and it reports $\Delta=\bar\ell_{\mathrm{parser}}-\bar\ell_{\mathrm{base}}$. A positive $\Delta$ favors the parser model on the held-out portion of that run.
+
+Both models share the split, the standardization rule, and $\lambda$, so $\Delta$ reflects the two added predictors and the coefficients re-estimated alongside them.
 
 ## Lag kernels
 
@@ -117,7 +125,7 @@ $$
 
 The anchor depends on the predictor. A unit impulse marks each word onset, whereas the word-length predictor $\log(1+\text{length in characters})$, spoken duration, the parser failure and truncation indicators, and the Merge and Move counts are anchored at the word offset, because the parser has received the whole word only then. With seven predictors, (7) gives 49 columns for EEG and MEG.
 
-For fMRI, each predictor has one column and the kernel is the double-gamma [hemodynamic response](https://en.wikipedia.org/wiki/Haemodynamic_response) function of [`fmri.response`](https://github.com/quivers-dev/timeseries/blob/main/packages/fmri/src/fmri/response.qvr.md),
+For fMRI, each predictor has one column and the kernel is the double-gamma [hemodynamic response](https://en.wikipedia.org/wiki/Haemodynamic_response) function of [`fmri.response`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/fmri/src/fmri/response.qvr.md),
 
 $$
 h(u)=\frac{u^{5}e^{-u}}{5!}-\frac16\,\frac{u^{15}e^{-u}}{15!},\qquad u>0, \tag{8}
@@ -125,7 +133,9 @@ $$
 
 a difference of gamma densities with shapes 6 and 16 whose integral is $1-\tfrac16$. The sum in (7) then runs over the anchors with $0\le t-\tau_{vj}\le 32$, which gives seven columns. The fitter tabulates (6) on $[0,0.8]$ and (8) on $[0,32]$ seconds in steps of 0.01 and reads each lag from the nearest table entry.
 
-The following block exports the two programs that produce those tables. `triangle` takes $n$ lags, a peak, and an end, and returns the value at each lag of the triangle that rises linearly from zero at lag zero to one at `peak` and falls to zero at `end`. The fitter obtains $b_k$ by passing the shifted lags $u-d_k$ with `peak` 0.1 and `end` 0.2. `triangle` does not validate its parameters, and its value is defined only for $0<\texttt{peak}<\texttt{end}$. `hemodynamic` takes $n$ lags and returns $h$ at each. Both programs are deterministic and condition on no observations.
+The following block exports the two programs that produce those tables. `triangle` takes $n$ lags, a peak, and an end, and returns the value at each lag of the triangle that rises linearly from zero at lag zero to one at `peak` and falls to zero at `end`. The fitter obtains $b_k$ by passing the shifted lags $u-d_k$ with `peak` 0.1 and `end` 0.2.
+
+`triangle` does not validate its parameters, and its value is defined only for $0<\texttt{peak}<\texttt{end}$. `hemodynamic` takes $n$ lags and returns $h$ at each. Both programs are deterministic and condition on no observations.
 
 ```qvr
 define triangle_grid[n : Nat](lags : Real[Fin n], peak : Real, end : Real) : Real[Fin n] !{} =
@@ -148,7 +158,11 @@ export hemodynamic
 
 ## Tests
 
-The module has three tests, each to a tolerance of $10^{-12}$ in double precision. The first compares `location` with (1) evaluated by hand for two rows. The second compares the triangle with $\Lambda$ at six lags and checks that two adjacent basis functions sum to one at the lag midway between their peaks. The third checks that $h(0)=0$ and that (8) holds at the mode of its first gamma density, $u=5$, where $h(5)\approx0.175441$. These tests cover the tabulated points only. The identity $\sum_k b_k(u)=1$ on the whole range and the integral of $h$ follow from (6) and (8) and are not tested.
+The module has four tests, each to a tolerance of $10^{-12}$ in double precision. The first compares `location` with (1) evaluated by hand for two rows. The second compares the triangle with $\Lambda$ at six lags and checks that two adjacent basis functions sum to one at the lag midway between their peaks. The third checks that $h(0)=0$ and that (8) holds at the mode of its first gamma density, $u=5$, where $h(5)\approx0.175441$.
+
+These three tests cover the tabulated points only. The identity $\sum_k b_k(u)=1$ on the whole range and the integral of $h$ follow from (6) and (8) and are not tested.
+
+The fourth test compares the log joint density of each program with its closed form. It runs `duration`, `fixation`, and `amplitude` on two rows under the handler `weigh` of `std.weights`, which returns the score that a program accumulates, and it requires the centers 0.75 and 1.25 from all three. The scores must equal the sum over the two rows of (2), of the Bernoulli log mass at those log odds, and of (3) without the term $-\log u$. The duration and amplitude runs use the scales 2 and 1.5, so a program that ignored its scale would fail the comparison. The following block states the four tests.
 
 ```qvr
 define location_example() : Bool !{} =
@@ -218,7 +232,9 @@ test "each program scores its rows by the closed-form log density" [numbers=floa
     expect scores_match()
 ```
 
-The [recording checks](../../../../../checks/test_recording_models.py) fit each likelihood on synthetic data. In each fit, the fitter compares the centers returned by the program with its own predictions, and the check requires a finite held-out score. No check compares the log joint density of a program with the closed forms in (2) and (3). The checks also cover the anchoring in (7): for a word with onset at 0 seconds and offset at 0.3 seconds, the sample at 0.1 seconds receives only the onset impulse in the earliest lag column, and the sample at 0.4 seconds receives the parser measure there.
+The [recording checks](../../../../../checks/test_recording_models.py) fit each likelihood on synthetic data. In each fit, the fitter compares the centers returned by the program with its own predictions, and the check requires a finite held-out score. The check also evaluates (2) for durations, the Bernoulli log mass for fixations, and (3) for amplitudes in NumPy, from the reported intercept, the reported coefficients, and the root mean squared training residual, and it requires the fitter's mean held-out log density to agree with that value to a relative tolerance of $10^{-10}$.
+
+The checks also cover the anchoring in (7): for a word with onset at 0 seconds and offset at 0.3 seconds, the sample at 0.1 seconds receives only the onset impulse in the earliest lag column, and the sample at 0.4 seconds receives the parser measure there.
 
 The pooled analyses replace these single-channel likelihoods with reader intercepts ([behavioral scores](../behavioral/behavior_scores.qvr.md)) and with source and vascular models ([neural models](../neural/neural_models.qvr.md)). The [recording guide](../../recordings.qvr.md#inspect-a-pilot-fit) describes the files that a pilot fit writes.
 

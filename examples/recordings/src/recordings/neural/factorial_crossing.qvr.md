@@ -5,7 +5,9 @@ description: "The sample of 100 language-model checkpoints that is frozen before
 
 ## The 100-model crossing
 
-A sample of 100 checkpoints is frozen before the factorial assessment is inspected. The sample starts with documented families and uses matched comparisons to distinguish model size, architecture, and training regime where coverage permits. Base and instruction-tuned versions of a checkpoint test a within-lineage change when both exist, and a sequence of checkpoints from the same pretraining run gives a training-budget contrast. Differences between dense Transformers, state-space models, and hybrids are estimable where parameter counts and training conditions overlap. Checkpoints from one recipe are related observations.
+A sample of 100 checkpoints is frozen before the factorial assessment is inspected. The sample starts with documented families and uses matched comparisons to distinguish model size, architecture, and training regime where coverage permits. Base and instruction-tuned versions of a checkpoint test a within-lineage change when both exist, and a sequence of checkpoints from the same pretraining run gives a training-budget contrast.
+
+Differences between dense Transformers, state-space models, and hybrids are estimable where parameter counts and training conditions overlap. Checkpoints from one recipe are related observations.
 
 The manifest records repository and revision, nominal context length, vocabulary size, architecture, attention and position scheme where documented, training regime, and total and active parameter counts. The scoring receipt must identify the tokenizer and the effective left context actually used. Documented training budgets are recorded, and missing values are marked.
 
@@ -24,7 +26,9 @@ Before the panel is frozen, each planned contrast is checked for membership in t
 | Category and feature split | $B+F_{M,2}+L_{M,2}$ | $B+F_{M,2}+L_{M,2}+C_j$ |
 | Finest split | $B+F_{M,3}+L_{M,3}$ | $B+F_{M,3}+L_{M,3}+C_j$ |
 
-Each baseline is fitted once per analysis regime and matched observation set. The intact row has a single surprisal link, whereas the split rows learn separate links for $F$ and $L$. When those links are linear, share their anchors and lag basis, and have equal coefficients, $F+L=S$ recovers the intact link. The comparison thus concerns the estimable difference between links as well as the additional fit from including $C_j$. The operators, parameter budget, and fitting rule for $C_j$ are the same in the intact and split comparisons.
+Each baseline is fitted once per analysis regime and matched observation set. The intact row has a single surprisal link, whereas the split rows learn separate links for $F$ and $L$. When those links are linear, share their anchors and lag basis, and have equal coefficients, $F+L=S$ recovers the intact link.
+
+The comparison thus concerns the estimable difference between links as well as the additional fit from including $C_j$. The operators, parameter budget, and fitting rule for $C_j$ are the same in the intact and split comparisons.
 
 The four rows yield at most $4+4\cdot44=180$ distinct fits per checkpoint in one modality and scoring regime. Across 100 eligible checkpoints, that is at most 18,000 fits and 17,600 matched gains per modality and scoring regime. These counts assume complete cell availability and one common observation set in each row.
 
@@ -37,7 +41,9 @@ $$
  \sum_{k\in J}\big(D_{a,k}-D_{a',k}\big),
 $$
 
-where $J$ contains the matched settings of the remaining factors. The model, parser, rows, folds, and scoring regime are the same for both cells in each difference. A difference of two such contrasts specifies an interaction. For instance, the difference between trace and endpoint measurements may be larger for withdrawals than for introductions.
+where $J$ contains the matched settings of the remaining factors. The model, parser, rows, folds, and scoring regime are the same for both cells in each difference.
+
+A difference of two such contrasts specifies an interaction. For instance, the difference between trace and endpoint measurements may be larger for withdrawals than for introductions.
 
 For confirmatory interpretation, the contrasts, their grouping, and the multiplicity procedure are frozen before independent recordings are scored. Uncertainty is estimated from paired listener or recording blocks, and model-lineage-level variation is reported alongside checkpoint-level variation. A gain common to several checkpoints from one family can thus be distinguished from a gain that recurs across independent families.
 
@@ -76,10 +82,16 @@ D_{r,M,\ell,j}
 = \frac{\log p_{\mathrm{aug}}(y_r)-\log p_{\mathrm{base}}(y_r)}{N_r}.
 $$
 
-Both densities use the same observed response, including the same conditional history for autoregressive terms. One scored sample is a retained reference-coordinate sample in EEG and a sensor sample in MEG. Differences are reported in nats per scored sample, and the paired block differences are aggregated under a declared listener weighting. In MEG, blocks are combined within listener before listeners are resampled, and differences can also be reported by held-out task or story. Sensor sample counts are reported as coverage, and the listener or declared recording block is the unit of paired inference.
+Both densities use the same observed response, including the same conditional history for autoregressive terms. One scored sample is a retained reference-coordinate sample in EEG and a sensor sample in MEG.
+
+Differences are reported in nats per scored sample, and the paired block differences are aggregated under a declared listener weighting. In MEG, blocks are combined within listener before listeners are resampled, and differences can also be reported by held-out task or story. Sensor sample counts are reported as coverage, and the listener or declared recording block is the unit of paired inference.
 
 The [summary script](../../../benchmarks/neural/factorial_results.py) computes the interval for each gain and contrast by a paired listener [bootstrap](https://en.wikipedia.org/wiki/Bootstrapping_(statistics)). It resamples listeners with replacement 2,000 times, keeps each sampled listener's blocks under both fits, and reports the 2.5th and 97.5th percentiles of the resampled mean difference. The intervals are pointwise, with no adjustment for the number of cells.
 
-The locked assemblies have already been used for model development and assessment. Against the matched audio and GPT-2 baseline, the [follow-up assessment](follow_up.qvr.md#follow-up-assessment) reports a lower EEG score with Gaussian AR(2) innovations and listener intervals that include zero in both modalities with Student AR(2) innovations whose scale does not depend on the predictors. The factorial runs on those assemblies extend that development evidence.
+The locked assemblies have already been used for model development and assessment. Against the matched audio and GPT-2 baseline, the [follow-up assessment](follow_up.qvr.md#follow-up-assessment) reports a lower EEG score with Gaussian AR(2) innovations and listener intervals that include zero in both modalities with Student AR(2) innovations whose scale does not depend on the predictors. The factorial runs on those assemblies are thus further development fits.
 
 An independent evaluation requires recording cohorts whose responses were never used to select the parser features, formal projections, model sample, or encoding rules. Generalization to new listeners and generalization to new stories are separate claims, and the choice of an independent cohort needs to keep those splits apart.
+
+## References
+
+- Slaats, S., Meyer, A. S., & Martin, A. E. (2024). Lexical surprisal shapes the time course of syntactic structure building. *Neurobiology of Language*, 5(4), 942–980. [doi:10.1162/nol_a_00155](https://doi.org/10.1162/nol_a_00155)

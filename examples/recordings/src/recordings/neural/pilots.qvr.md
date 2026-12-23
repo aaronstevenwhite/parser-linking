@@ -5,13 +5,15 @@ description: "Pilot fits that check that the recording, the parser table and the
 
 ## Single-recording pilots
 
-A pilot checks that the recording, the parser table, and the fitter work together on one channel of one recording. It fits that channel and holds out the end of the same recording, which makes it a check of the pipeline and not a comparison across listeners or stories.
+A pilot checks that the recording, the parser table, and the fitter work together on one channel of one recording. It fits that channel and holds out the end of the same recording, so it checks that these three parts work together and supports no comparison across listeners or stories.
 
 The commands in this section use the [shared pilot setup](../../recordings.qvr.md#obtain-parser-measures-for-the-pilots), including the `parse_words` shell function. [Inspect a pilot fit](../../recordings.qvr.md#inspect-a-pilot-fit) describes the fields in the output, and the [pilot likelihoods](../shared/recording_models.qvr.md#lag-kernels) state the lag kernels.
 
 ### EEG
 
-The Alice in Wonderland EEG recording contains word annotations on the acquisition clock. The pilot uses a 90-second window of subject 001 and resamples channel `27` to 20 Hz. The temporal response function (TRF) uses triangular basis functions whose peaks range from 0.1 to 0.7 seconds after the predictor's anchor. The response is expressed in microvolts. The commands below import the recording, parse its words, and fit the pilot.
+The Alice in Wonderland EEG recording contains word annotations on the acquisition clock. The pilot uses a 90-second window of subject 001 and resamples channel `27` to 20 Hz. The temporal response function (TRF) uses triangular basis functions whose peaks range from 0.1 to 0.7 seconds after the predictor's anchor. The response is expressed in microvolts.
+
+The commands below import the recording, parse its words, and fit the pilot.
 
 ```sh
 python -m examples.recordings.benchmarks.shared.import_recordings eeg work/recordings/eeg --cache work/recordings/cache
@@ -24,7 +26,9 @@ The [EEG repository](https://github.com/nemarDatasets/nm000180) gives the source
 
 ### MEG
 
-MEG-MASC provides word onsets aligned to the listening recording. The pilot uses subject 01, session 0, and task 0, and fits the TRF to one axial gradiometer (`MEG 001`). It retains up to 90 seconds from the first continuous story stretch, resampled to 20 Hz and expressed in femtotesla. When a gap in the word annotations interrupts the parser input, parsing resumes from the first word with evidence after that gap. The commands below follow the same three steps as the EEG pilot.
+MEG-MASC provides word onsets aligned to the listening recording. The pilot uses subject 01, session 0, and task 0, and fits the TRF to one axial gradiometer (`MEG 001`). It retains up to 90 seconds from the first continuous story stretch, resampled to 20 Hz and expressed in femtotesla. When a gap in the word annotations interrupts the parser input, parsing resumes from the first word with evidence after that gap.
+
+The commands below follow the same three steps as the EEG pilot.
 
 ```sh
 python -m examples.recordings.benchmarks.shared.import_recordings meg work/recordings/meg --cache work/recordings/cache

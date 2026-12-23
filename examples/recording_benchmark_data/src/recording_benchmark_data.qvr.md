@@ -7,10 +7,10 @@ A fit of the recording benchmarks is reproducible only if the predictors it read
 
 ## The archive
 
-The entry names `data/parser-linking-predictors.zip`, an asset of the `v0.2.0` release of this repository on GitHub. The archive is not tracked in the repository. The `fetch` subcommand of the [replay driver](../../recordings/benchmarks/reproduce.py) downloads it into `data/` and checks it against its SHA-256 digest, which the [replay guide](../../recordings/src/recordings/reproduce.qvr.md#fetch-the-predictor-archives) lists.
+The entry points to `data/parser-linking-predictors.zip`, an asset of the `predictors-2026-12-16` pre-release of this repository on GitHub, which holds the predictor archives separately from the tagged versions of the workspace. The archive is not tracked in the repository. The `fetch` subcommand of the [replay driver](../../recordings/benchmarks/reproduce.py) downloads it into `data/` and checks it against its SHA-256 digest, which the [replication guide](../../recordings/src/recordings/reproduce.qvr.md#fetch-the-predictor-archives) lists.
 
-The archive holds the FeatureMG readouts and GPT-2 predictors keyed by run and word, in two profiles (`ordinary/` and `native/`), and the reference reports for the EEG and MEG fits under `reference/`. It excludes word strings, recording arrays, source corpora, and model weights. The raw recordings are redistributed in no form, and the replay guide imports them from their original repositories.
+The archive holds the FeatureMG readouts and GPT-2 predictors keyed by run and word, in two profiles (`ordinary/` and `native/`), and the reference reports for the EEG and MEG fits under `reference/`. It excludes word strings, recording arrays, source corpora, and model weights. The raw recordings are not redistributed, and the replication guide gives the commands that import them from their original repositories.
 
 ## Use
 
-The package declares no QVR definitions. The replay driver opens it as a Quivers workspace and reads the entry by name, and the [replay guide](../../recordings/src/recordings/reproduce.qvr.md) gives the commands.
+The package declares no QVR definitions. The replay driver opens it as a Quivers workspace and reads the entry by name, and the [replication guide](../../recordings/src/recordings/reproduce.qvr.md) gives the commands.

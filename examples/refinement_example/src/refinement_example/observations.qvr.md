@@ -3,7 +3,7 @@ title: "Three comparisons of models"
 description: "Hand-checkable instances of averaging, lost information under acquisition, and joint observation, each showing when an experiment separates two parser hypotheses."
 ---
 
-An experiment can separate two hypotheses about a parser only under certain conditions. The [page on observational equivalence](equivalence.qvr.md) states conditions for five kinds of comparison, and this module gives a numerical instance of three of them, each small enough to check by hand. Each instance has one test, which checks the stated numbers and no more general claim.
+An experiment can separate two hypotheses about a parser only if its recordings have different distributions under the two. The [page on observational equivalence](equivalence.qvr.md) states conditions for five kinds of comparison, and this module gives a numerical instance of three of them, each small enough to check by hand. Each instance has one test, which checks the stated numbers and no more general claim.
 
 ## Averaging
 
@@ -21,7 +21,7 @@ Unit activity at the first or the second of two times, convolved with the kernel
 
 Let both reading and comprehension have two outcomes. If the two always agree, the joint probabilities are $1/2$ on the diagonal and zero elsewhere, and if they are independent, every combination has probability $1/4$. In both cases, each outcome of reading and each outcome of comprehension has probability $1/2$.
 
-`paired_responses` writes each joint distribution as a matrix with one axis for each response. It checks that the sums over the last axis agree between the two matrices, that the sums over the first axis agree, and that the probability of the second outcome of both responses differs. A sum that names no axis reduces the last one ([Quivers, *Axes, order statistics, and compaction*, “Axis arguments”](https://github.com/quivers-dev/quivers/blob/5779580e843978c196310c2edd26d91f0152b86e/docs/reference/qvr/axes-and-order-statistics.md#axis-arguments)).
+`paired_responses` writes each joint distribution as a matrix with one axis for each response. It checks that the sums over the last axis agree between the two matrices, that the sums over the first axis agree, and that the probability of the second outcome of both responses differs. A sum that names no axis reduces the last one ([Quivers, *Axes, order statistics, and compaction*, "Axis arguments"](https://github.com/quivers-dev/quivers/blob/5779580e843978c196310c2edd26d91f0152b86e/docs/reference/qvr/axes-and-order-statistics.md#axis-arguments)). The following block states the three tests.
 
 ```qvr
 define surprisal(probability : Real) : Real !{} =

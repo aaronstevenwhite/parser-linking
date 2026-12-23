@@ -3,15 +3,19 @@ title: "Recording data in Layers"
 description: "How recordings are represented in Layers so that a response model knows, for every observation, which stimulus words could have affected it and when."
 ---
 
-A response model needs to know, for every observation, which stimulus words could have affected it and when. The five public recordings give this information in different coordinates. A self-paced reading duration is tied to a word and has no time of its own, and an eye-tracking report is tied to an interest area within a passage that is visible all at once. An EEG or MEG sample and an fMRI volume are instead tied to a time on an acquisition clock, on which the words also have onsets and offsets. Each recording is stored in [Layers](https://quivers.dev/api/layers/) with both coordinates (word identity and acquisition time), so that the parser reads the stimulus as it was presented and the response model reads each observation where the source recorded it.
+A response model needs to know, for every observation, which stimulus words could have affected it and when. The five public recordings give this information in different coordinates. A self-paced reading duration is tied to a word and has no time of its own, and an eye-tracking report is tied to an interest area within a passage that is visible all at once. An EEG or MEG sample and an fMRI volume are tied to a time on an acquisition clock, on which the words also have onsets and offsets.
 
-The [recording importer](../../benchmarks/shared/import_recordings.py) builds these stores. Its first argument selects one of five sources (`spr`, `eye`, `eeg`, `meg`, `fmri`), and its second names an output directory, which must not exist. The following command imports the self-paced reading source.
+Each recording is stored in [Layers](https://quivers.dev/api/layers/) with both coordinates (word identity and acquisition time), so that the parser reads the stimulus as it was presented and the response model reads each observation where the source recorded it.
+
+The [recording importer](../../benchmarks/shared/import_recordings.py) builds these stores. Its first argument selects one of five sources (`spr`, `eye`, `eeg`, `meg`, `fmri`), and its second gives an output directory, which must not exist. The following command imports the self-paced reading source.
 
 ```sh
 python -m examples.recordings.benchmarks.shared.import_recordings spr work/recordings/spr --cache work/recordings/cache
 ```
 
-The importer downloads each source file from its original repository into `--cache` and verifies it against the digest of the pinned release. It reads BrainVision EEG and KIT MEG files with MNE and resamples the selected channels with SciPy. The sections below give the coordinates of each source, then the stored records, and then the preparation of recording pools with their signal arrays and geometry.
+The importer downloads each source file from its original repository into `--cache` and verifies it against the digest of the pinned release. It reads BrainVision EEG and KIT MEG files with MNE and resamples the selected channels with SciPy. The readers that need no MNE and the NEMAR fetchers are in its [library module](../../benchmarks/shared/public_recordings.py).
+
+The sections below give the coordinates of each source, then the stored records, and then the preparation of recording pools with their signal arrays and geometry.
 
 ## Coordinates and responses
 
@@ -63,9 +67,9 @@ The word table leaves contraction fragments untimed, and the importer joins thes
 
 ## Local repository
 
-The importer writes one acquisition session per run. The session names its clock, links the stimulus and response streams, and identifies readers by local pseudonyms. The source recording is an external media reference. Scalar exports store response values in local annotation layers, and the pooled analyses use the packed arrays described [below](#signal-arrays-and-geometry).
+The importer writes one acquisition session per run. The session records its clock, links the stimulus and response streams, and identifies readers by local pseudonyms. The source recording is an external media reference. Scalar exports store response values in local annotation layers, and the pooled analyses use the packed arrays described [below](#signal-arrays-and-geometry).
 
-The expression holds the displayed or spoken words, and its segmentation records hold UTF-8 byte spans and acquisition-clock time spans. Word-identity annotations give the source word ID and sentence position, whereas response annotations use a time anchor when the acquisition reports one and a token anchor when an observation is tied only to a word. Each time anchor names the session and the media stream, and nanosecond fields retain the source timing precision alongside the millisecond fields.
+The expression holds the displayed or spoken words, and its segmentation records hold UTF-8 byte spans and acquisition-clock time spans. Word-identity annotations give the source word ID and sentence position, whereas response annotations use a time anchor when the acquisition reports one and a token anchor when an observation is tied only to a word. Each time anchor identifies the session and the media stream, and nanosecond fields retain the source timing precision alongside the millisecond fields.
 
 Three files outside the store index it.
 
@@ -84,7 +88,9 @@ python -m examples.recordings.benchmarks.neural.prepare_neural_pool work/recordi
   --cache work/recordings/cache --stimuli
 ```
 
-The pinned releases contain 39 EEG recordings with published word annotations and the required BrainVision files, and 196 MEG runs with word annotations, KIT data, and channel tables. The common channel lists contain 60 EEG electrodes and 208 MEG axial gradiometers. The inventory assigns subject 1 to development and marks every fifth eligible subject, counting from the second eligible ID, for evaluation. The EEG fit uses its participant labels and assigns additional development listeners by subject ID, whereas the MEG fit uses the task split and holds out task 3. The [neural guide](neural.qvr.md#held-out-units) states the resulting partitions.
+The pinned releases contain 39 EEG recordings with published word annotations and the required BrainVision files, and 196 MEG runs with word annotations, KIT data, and channel tables. The common channel lists contain 60 EEG electrodes and 208 MEG axial gradiometers.
+
+The inventory assigns subject 1 to development and marks every fifth eligible subject, counting from the second eligible ID, for evaluation. The EEG fit uses its participant labels and assigns additional development listeners by subject ID, whereas the MEG fit uses the task split and holds out task 3. The [neural guide](neural.qvr.md#held-out-units) states the resulting partitions.
 
 Use the listed subject, session, and task numbers to prepare an individual run. The data cache and output paths can be anywhere writable. The three commands below prepare one EEG recording, one MEG run, and the fMRI pool.
 
@@ -101,13 +107,17 @@ python -m examples.recordings.benchmarks.shared.import_recordings fmri work/reco
   --cache work/recordings/cache --subject all --all-rois
 ```
 
-The EEG importer resamples each eligible chapter recording on its acquisition clock and retains its published timed-word annotations. The MEG importer creates a separate response stream for each continuous story stretch between word lists, with acquisition times preserved across stretches. Alice fMRI provides six region time courses at each of two sphere radii from 28 archive subjects, all of whom heard the same chapter. The fMRI command above selects 10 mm by default. To prepare the 6 mm pool, add `--roi-radius 6` and use a separate output directory. The importer marks constant region series directly from the source, including the all-zero series at both radii for subject 33.
+The EEG importer resamples each eligible chapter recording on its acquisition clock and retains its published timed-word annotations. The MEG importer creates a separate response stream for each continuous story stretch between word lists, with acquisition times preserved across stretches. Alice fMRI provides six region time courses at each of two sphere radii from 28 archive subjects, all of whom heard the same chapter.
+
+The fMRI command above selects 10 mm by default. To prepare the 6 mm pool, add `--roi-radius 6` and use a separate output directory. The importer marks constant region series directly from the source, including the all-zero series at both radii for subject 33.
 
 The [replay driver](../../benchmarks/reproduce.py) issues these commands for every run of every pool, as the [replication guide](reproduce.qvr.md#prepare-the-public-recordings) describes.
 
 ### Signal arrays and geometry
 
-The full EEG and MEG importers commit the response media record to Lairs along with the digest of the signal and a relative path to an array under `signals/`. The array has one row per sample and one column per channel, and the coordinates in `times_s` are the times in (2). `read_signal(directory, run_id)` checks both that array and its geometry against the SHA-256 digests in the commit. The importer uses the same representation for the optional multiregion fMRI response. When all response values are stored as arrays, the TSV response export has only a header.
+The full EEG and MEG importers commit the response media record to Lairs along with the digest of the signal and a relative path to an array under `signals/`. The array has one row per sample and one column per channel, and the coordinates in `times_s` are the times in (2). `read_signal(directory, run_id)` checks both that array and its geometry against the SHA-256 digests in the commit.
+
+The importer uses the same representation for the optional multiregion fMRI response. When all response values are stored as arrays, the TSV response export has only a header.
 
 The [source model](neural/meeg_models.qvr.md#the-source-model-for-eeg-and-meg) needs the position of each sensor in head coordinates. Alice EEG records a CapTrak coordinate system in meters and the offline average reference, and the geometry file retains the published electrode positions, fiducials, and cap placement scheme ([Alice EEG geometry and references](https://github.com/nemarDatasets/nm000180)). The MEG geometry file gives the coil position and basis read by MNE from the KIT header. It also records the static device-to-head transform computed from the recorded marker coils and the digitized landmarks, when those files are present ([MEG-MASC geometry](https://github.com/nemarDatasets/nm000229)).
 

@@ -5,7 +5,7 @@ description: "Carry one accepted prefix report through alignment and convolution
 
 One report of a parser becomes a prediction about a recording in three steps: the report is placed at a time on the recording's clock, its value is spread over the samples that follow according to a lag kernel, and the resulting mean enters a likelihood suited to the kind of response. The recording examples take these steps at the scale of a corpus, where it is hard to see what any one of them contributes. This module takes them for a single report from a two-word input, so that every intermediate value can be checked by hand.
 
-The report is the one that [`proof_ports.mg`](mg.qvr.md) produces at *Jo* in *sees Jo*, where the recognizer first accepts the prefix. The module gives it a weight, places it at the onset of *Jo* with [`timecourse.alignment`](https://github.com/quivers-dev/timeseries/blob/main/packages/timecourse/src/timecourse/alignment.qvr.md), and convolves the resulting event train with a fast kernel and with the hemodynamic kernel of [`fmri.response`](https://github.com/quivers-dev/timeseries/blob/main/packages/fmri/src/fmri/response.qvr.md). It then scores a reading time, a fixation, and an electrode sample. The weight, the kernels and the observed values are chosen for ease of calculation, and the resulting numbers illustrate the computation only.
+The report is the one that [`proof_ports.mg`](mg.qvr.md) produces at *Jo* in *sees Jo*, where the recognizer first accepts the prefix. The module gives it a weight, places it at the onset of *Jo* with [`timecourse.alignment`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/timecourse/src/timecourse/alignment.qvr.md), and convolves the resulting event train with a fast kernel and with the hemodynamic kernel of [`fmri.response`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/fmri/src/fmri/response.qvr.md). It then scores a reading time, a fixation, and an electrode sample. The weight, the kernels and the observed values are chosen for ease of calculation, and the resulting numbers illustrate the computation only.
 
 ## From an accepted prefix to an event
 
@@ -15,7 +15,7 @@ $$
 K = \lbrace (o_t, t, \beta) : v_t = \mathrm{Parsed}(d) \text{ for some } d \rbrace. \tag{1}
 $$
 
-An *anchor* $(o, \tau, q)$ assigns an occurrence $o$ a time $\tau$ on the recording clock and a share $q \in [0, 1]$. [`place`](https://github.com/quivers-dev/timeseries/blob/main/packages/timecourse/src/timecourse/alignment.qvr.md) emits one event for each anchor of each mark and requires the shares of a mark's anchors to sum to one, and `amplitudes` multiplies the value by the share. The mark $(o, t, \beta)$ with anchors $(o, \tau_1, q_1), \ldots, (o, \tau_n, q_n)$ thus contributes the events
+An *anchor* $(o, \tau, q)$ assigns an occurrence $o$ a time $\tau$ on the recording clock and a share $q \in [0, 1]$. [`place`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/timecourse/src/timecourse/alignment.qvr.md) emits one event for each anchor of each mark and requires the shares of a mark's anchors to sum to one, and `amplitudes` multiplies the value by the share. The mark $(o, t, \beta)$ with anchors $(o, \tau_1, q_1), \ldots, (o, \tau_n, q_n)$ thus contributes the events
 
 $$
 (\tau_i, t, q_i \beta), \qquad i = 1, \ldots, n, \qquad \sum_{i=1}^{n} q_i = 1, \tag{2}
@@ -55,11 +55,14 @@ family TrialClock : Type
 family Evidence : Type
     constructor Evidence : Evidence
 
-# A report has three outcomes. A parsed prefix becomes a mark, a rejected
-# prefix gives none, and a prefix the recognizer does not support refuses the
-# whole list, since its verdict is neither an acceptance nor a rejection.
+# A parsed prefix becomes a mark and a rejected prefix gives none. A prefix
+# the recognizer does not support, a search stopped by its bounds, and an
+# invalid certificate each refuse the whole list by the prefix's occurrence,
+# since none of them is an acceptance or a rejection.
 family Problem : Type
     constructor UnsupportedPrefix : String -> Problem
+    constructor UndecidedPrefix : String * String -> Problem
+    constructor InvalidPrefix : String * String -> Problem
     constructor Unplaced : TC.Problem -> Problem
 
 define accepted(
@@ -90,6 +93,10 @@ where
                         return D.Ok(marks)
                     MG.Unsupported =>
                         return D.Err(UnsupportedPrefix(report.occurrence))
+                    MG.Incomplete(reason) =>
+                        return D.Err(UndecidedPrefix(report.occurrence, reason))
+                    MG.Invalid(reason) =>
+                        return D.Err(InvalidPrefix(report.occurrence, reason))
 
 define drivers(weight : Real, clock : Clock.Clock[TrialClock](Clock.Metric)) : D.Result[Problem, TC.Stream[TC.Mark[A.Allocated[Real], Evidence], TrialClock, TC.Point]] !{} =
     let rules : G.Rules = {order = G.Structural, locality = G.UniqueAtMove, specifiers = G.Transparent, heads = false, covert = false, rightward = false}
@@ -114,7 +121,7 @@ define drivers(weight : Real, clock : Clock.Clock[TrialClock](Clock.Metric)) : D
 
 ## Predicted responses and their likelihoods
 
-Before any kernel is applied, [`through`](https://github.com/quivers-dev/timeseries/blob/main/packages/timecourse/src/timecourse.qvr.md) restricts the stream to the events whose availability index is at most a stated cut, here 2. For events $(\tau_e, t_e, a_e)$ and a kernel $k$, [`sample_points`](https://github.com/quivers-dev/timeseries/blob/main/packages/convolution/src/convolution/encode.qvr.md) then evaluates the [convolution](https://en.wikipedia.org/wiki/Convolution) of the event train with $k$ at each acquisition time $u_j$:
+Before any kernel is applied, [`through`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/timecourse/src/timecourse.qvr.md) restricts the stream to the events whose availability index is at most a stated cut, here 2. For events $(\tau_e, t_e, a_e)$ and a kernel $k$, [`sample_points`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/convolution/src/convolution/encode.qvr.md) then evaluates the [convolution](https://en.wikipedia.org/wiki/Convolution) of the event train with $k$ at each acquisition time $u_j$:
 
 $$
 \nu_j = \sum_{e : t_e \leq 2} a_e k(u_j - \tau_e). \tag{3}
@@ -150,7 +157,7 @@ $$
 
 Third, an electrode sample $y = 2.1$ is scored as one independent Gaussian observation with mean $\nu$ and standard deviation $0.3$, that is, $\log \varphi(2.1; \nu, 0.3)$.
 
-The test also maps two source amplitudes to two sensors with the linear observation operator [`raw_project`](https://github.com/quivers-dev/timeseries/blob/main/packages/electrophysiology/src/electrophysiology/forward.qvr.md), $y = W x$. `raw_project` takes the field with one row per source, and so the argument in the test is the transpose of $W$. With $W$ having rows $(1, 0.5)$ and $(0, 1)$ and $x = (\nu, \nu / 2)$, the first sensor reads $1.25 \nu$, which exceeds the first source alone because the second source also projects to it.
+The test also maps two source amplitudes to two sensors with the linear observation operator [`raw_project`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/electrophysiology/src/electrophysiology/forward.qvr.md), $y = W x$. `raw_project` takes the field with one row per source, and so the argument in the test is the transpose of $W$. With $W$ having rows $(1, 0.5)$ and $(0, 1)$ and $x = (\nu, \nu / 2)$, the first sensor reads $1.25 \nu$, which exceeds the first source alone because the second source also projects to it.
 
 ## Tests
 
@@ -224,7 +231,7 @@ define refuses_unsupported_prefix() : Bool !{} =
     case unsupported
         D.Err(UnsupportedPrefix(occurrence)) =>
             return occurrence == "object"
-        D.Err(Unplaced(_)) =>
+        D.Err(UndecidedPrefix(_, _)) | D.Err(InvalidPrefix(_, _)) | D.Err(Unplaced(_)) =>
             return false
         D.Ok(_) =>
             return false
@@ -234,6 +241,24 @@ test "only an accepted prefix becomes a mark" =
 
 test "a prefix the recognizer does not support is refused" =
     expect refuses_unsupported_prefix()
+
+# A search stopped by its bounds and an invalid certificate are refused by the
+# prefix's occurrence and the recognizer's reason; neither leaves a mark.
+define refusal_of(value : MG.Recognition) : D.Result[Problem, D.List[TC.Mark[Real, Evidence]]] !{} =
+    let report : P.Report[MG.Recognition](S.Prefix) = P.PrefixReport({occurrence = "object", available = 2, value = value})
+    accepted(D.Cons(report, D.Nil), 2.0)
+
+define refuses_undecided_and_invalid() : Bool !{} =
+    let stopped <- refusal_of(MG.Incomplete("item bound"))
+    let invalid <- refusal_of(MG.Invalid("no proof tree"))
+    case (stopped, invalid)
+        (D.Err(UndecidedPrefix(first, why)), D.Err(InvalidPrefix(second, because))) =>
+            return first == "object" && why == "item bound" && second == "object" && because == "no proof tree"
+        _ =>
+            return false
+
+test "a stopped search and an invalid certificate are refused by occurrence" =
+    expect refuses_undecided_and_invalid()
 
 define closed_forms() : Bool !{} =
     let duration_score <- L.lognormal(C.Time(2.0), 0.2, 0.4)
@@ -256,4 +281,4 @@ test "the three likelihoods equal their closed forms" [numbers=float64] =
 
 One report thus yields predictions for a duration, a discrete choice, a fast sampled signal, and a slow one. All four share the marks, the anchors, and the availability cut. The duration, the choice, and the fast signal share the triangular kernel and differ in their likelihoods, and the slow prediction evaluates the double-gamma kernel at its own acquisition times.
 
-The [recording examples](../../../recordings/src/recordings.qvr.md) apply this chain to reading times, eye movements, EEG, MEG, and fMRI. In place of the projection and kernel used here, they use the sensor models of [`electrophysiology.forward`](https://github.com/quivers-dev/timeseries/blob/main/packages/electrophysiology/src/electrophysiology/forward.qvr.md) and the vascular models of [`fmri.vascular`](https://github.com/quivers-dev/timeseries/blob/main/packages/fmri/src/fmri/vascular.qvr.md).
+The [recording examples](../../../recordings/src/recordings.qvr.md) apply this chain to reading times, eye movements, EEG, MEG, and fMRI. In place of the projection and kernel used here, they use the sensor models of [`electrophysiology.forward`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/electrophysiology/src/electrophysiology/forward.qvr.md) and the vascular models of [`fmri.vascular`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/fmri/src/fmri/vascular.qvr.md).

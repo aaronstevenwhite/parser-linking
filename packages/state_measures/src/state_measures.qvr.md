@@ -14,7 +14,7 @@ probability mass that the word removes from the analyses under consideration
 ([Hale, 2001, §4](https://doi.org/10.3115/1073336.1073357);
 [Levy, 2008, §2.1](https://doi.org/10.1016/j.cognition.2007.05.006)). Comparing
 such proposals against the same recordings requires a statement of what each
-one reads, and every proposal must settle two things. First, it reads either one state, as a count of unresolved dependencies does, or the two states on either side of a word, as an increase in that count does. Second, the state is either computed from the words read so far or reconstructed from an analysis of the whole sentence.
+one reads, and every proposal must settle two questions. First, it reads either one state, as a count of unresolved dependencies does, or the two states on either side of a word, as an increase in that count does. Second, the state is either computed from the words read so far or reconstructed from an analysis of the whole sentence.
 
 This module records the answer to both questions in the type of a measure. A
 state has a *horizon*, which says whether the state was obtained from a prefix
@@ -60,7 +60,9 @@ one run.
 
 Suppose that a parser has read *the horse raced past the barn* and that the
 quantity of interest is the number of unresolved dependencies at *barn*. There
-are two ways to obtain it. An incremental parser can report its state after
+are two ways to obtain it.
+
+An incremental parser can report its state after
 *barn*, having seen nothing further. Alternatively, one can parse a whole
 sentence, such as the
 [garden-path sentence](https://en.wikipedia.org/wiki/Garden-path_sentence) *the
@@ -79,9 +81,8 @@ $$
 \sigma_i^{\mathrm{Prefix}} = \phi(w_1 \cdots w_i), \qquad \sigma_i^{\mathrm{Replay}} = \psi(d, i). \tag{3}
 $$
 
-The consequence of (3) for a measure $m$ is a statement about what its value
-may depend on. On the prefix horizon, two sentences $w$ and $w'$ that share
-their first $i$ words yield the same value at position $i$:
+By (3), a measure $m$ on the prefix horizon assigns the same value at position
+$i$ to two sentences $w$ and $w'$ that share their first $i$ words:
 
 $$
 w_1 \cdots w_i = w'_1 \cdots w'_i \quad \Longrightarrow \quad m\bigl(\phi(w_1 \cdots w_i)\bigr) = m\bigl(\phi(w'_1 \cdots w'_i)\bigr). \tag{4}
@@ -92,7 +93,9 @@ may vary with $w_{i+1} \cdots w_n$ through $d$.
 
 In the code, a state of type $S$ at horizon $h$ is a value of $S$ under a tag,
 $\mathrm{State}_h(S) \cong S$, with the constructor `AtPrefix` for the prefix
-horizon and `AtReplay` for the replay horizon. Since the horizon is an index
+horizon and `AtReplay` for the replay horizon.
+
+Since the horizon is an index
 of the type, the type checker establishes three properties. First, both states
 of a step view share one horizon, since the two arguments of `Adjacent` are
 states at the same `h`. Second, a measure declared for one horizon cannot be
@@ -107,10 +110,10 @@ The replay horizon admits measures that no incremental comprehender could
 compute, which might seem to disqualify it from a model of processing
 difficulty. But a number of predictors in the literature are of this kind,
 including node counts taken from a tree for the whole sentence, and excluding
-them would prevent the comparison that motivates the module. What the index
-guarantees is that a replayed measure is labeled as one wherever it is used.
-Whether such a measure is a plausible predictor is a question for the study
-that uses it.
+them would prevent the comparison that motivates the module. The index
+guarantees that a replayed measure is labeled as one wherever it is used, and
+it leaves the question of whether such a measure is a plausible predictor to
+the study that uses it.
 
 The following declarations define the two indices and the families of states
 and views.
@@ -232,8 +235,10 @@ $$
 \mathrm{project}(\mathrm{id}_S) = \mathrm{id}, \qquad \mathrm{project}(b \circ a) = \mathrm{project}(b) \circ \mathrm{project}(a). \tag{10}
 $$
 
-The identities in (10) follow from (9) by cases on the view. No test in this
-module checks them.
+The identities in (10) follow from (9) by cases on the view. A property in
+the tests below checks them on generated integer states, at both horizons and
+both domains, for the identity function and for the composite of a doubling
+and a shift by three.
 
 `pullback` then transports a measure on $T$ to a measure on $S$ by
 [precomposition](https://en.wikipedia.org/wiki/Function_composition),
@@ -254,7 +259,8 @@ $$
 
 That is, projecting a transition and then taking the difference gives the same
 value as projecting each state inside the point measure and differencing
-afterwards. The first test below checks (12) on one transition.
+afterwards. The first test below checks (12) on one transition, and a
+property checks it on generated pairs of states.
 
 The adapter passed to `project` and `pullback` has the empty effect row, and
 both operations preserve the horizon and the domain of the view they are
@@ -301,17 +307,29 @@ recovers the number by subtracting the second from the first.
 
 The first test checks (12) on a transition that takes a store of capacity
 five from three free slots to one, that is, from two occupied slots to four.
-It computes the increase in two ways: by projecting the transition to counts
-and then taking the difference, and by projecting each state inside the point
-measure and differencing afterwards. Both give $4 - 2 = 2$.
+Both sides of (12) give $4 - 2 = 2$.
 
 The second test checks (6) on a replayed state with four occupied slots:
-pairing two reads of the count yields $(4, 4)$. Since both components read the same count, this test would not detect an implementation of `combine` that exchanged its two measures. A further test thus pairs the count with its negation and requires $(4, -4)$. The third test checks the telescoping identity (8)
+pairing two reads of the count yields $(4, 4)$. Since both components read the same count, this test would not detect an implementation of `combine` that exchanged its two measures. The third test thus pairs the count with its negation and requires $(4, -4)$.
+
+The fourth test checks the telescoping identity (8)
 on the run $2 \to 4 \to 1$, whose two changes, $2$ and $-3$, sum to the change
 $-1$ between its endpoints.
 
-Each test supports its equation for the one case it evaluates. The fixtures
-and the three tests are as follows.
+Each of these four tests supports its equation for the one case it evaluates.
+Four properties then check the equations on generated inputs. The first
+checks (8) on a run given by a generated integer and a generated list of
+integers, summing the changes of its adjacent steps with `run_changes`.
+
+The second checks (10) as described above. The third checks (6) on two generated
+integer states by pairing a measure with its negation, on a point view at
+both horizons and on a step view at the prefix horizon. The fourth checks (12) on two generated values of `Slots` at
+both horizons.
+
+Each property supports its equation for the states of its generator and for
+the measures and adapters that the fixtures fix: `count`, its negation,
+`occupied`, the doubling, and the shift. The fixtures, the four tests, and the
+four properties are as follows.
 
 ```qvr
 record Slots {capacity : Int, free : Int}
@@ -500,7 +518,7 @@ property "differencing commutes with pulling a measure back along an adapter" fo
     expect natural(a, b)
 ```
 
-The other modules of the package build on these definitions.
+The other modules of the package use these definitions.
 [Expressions](state_measures/expressions.qvr.md) give a measure a syntax that
 can be inspected as well as run, and the [attachment
 module](state_measures/attachment.qvr.md) uses such a syntax to state that a
@@ -523,8 +541,8 @@ the probabilities of analyses between exclusion and reweighting.
 
 ## Package references
 
-The works cited in the `state_measures` package, each followed by the modules
-that cite it.
+The following works are cited in the `state_measures` package. Each entry is
+followed by the modules that cite it.
 
 - Brennan, J. R., Stabler, E. P., Van Wagenen, S. E., Luh, W.-M., & Hale, J. T. (2016). Abstract linguistic structure correlates with temporal activity during naturalistic comprehension. *Brain and Language*, 157–158, 81–94. [doi:10.1016/j.bandl.2016.04.008](https://doi.org/10.1016/j.bandl.2016.04.008)
   Cited in [`state_measures`](state_measures.qvr.md).

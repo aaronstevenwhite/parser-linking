@@ -5,7 +5,7 @@ description: "Check MG, CCG and TLG proofs with each formalism's own checker and
 
 A measure defined on derivations, such as the number of premises of an inference or the depth at which a constituent is embedded, is comparable across formalisms only under conditions on the derivations. A derivation in a [Minimalist Grammar](https://en.wikipedia.org/wiki/Minimalist_grammar) (MG; [Stabler, 1997](https://doi.org/10.1007/BFb0052152)), a derivation in Combinatory Categorial Grammar (CCG; [Steedman, 2000](https://doi.org/10.7551/mitpress/6591.001.0001)), and a proof in a type-logical grammar (TLG; [Moortgat, 1997](https://doi.org/10.1016/B978-044481714-3/50005-9)) are values of three different types, and each is well formed by a different criterion. An MG derivation must converge at the start category under the feature calculus, a CCG derivation must use licensed combinators on its lexical signs, and a TLG proof must instantiate the rules of its sequent calculus. A measure written against one of these types is thus undefined on the other two.
 
-This module provides one *adapter* for each formalism. An adapter passes a proof to the checker of the package for that formalism in the Grammars workspace ([`mg`](https://github.com/quivers-dev/grammars/tree/main/packages/mg), [`ccg`](https://github.com/quivers-dev/grammars/tree/main/packages/ccg), or [`tlg`](https://github.com/quivers-dev/grammars/tree/main/packages/tlg)) and, when the checker accepts, returns the proof as an ordered tree under the replay horizon of [`state_measures`](../../../packages/state_measures/src/state_measures.qvr.md). The tree type is the one that all three packages share, [`grammar.derivation`](https://github.com/quivers-dev/grammars/blob/main/packages/grammar/src/grammar/derivation.qvr.md), with the labels of the originating formalism. A measure that reads only this tree, and that is defined for every label type, is called a *shared readout* below, as shorthand. The module tests one such measure, [`parser_observers.shape`](../../../packages/parser_observers/src/parser_observers.qvr.md), on a binary step of each grammar.
+This module provides one *adapter* for each formalism. An adapter passes a proof to the checker of the package for that formalism in the Grammars workspace ([`mg`](https://github.com/quivers-dev/grammars/tree/v0.1.0/packages/mg), [`ccg`](https://github.com/quivers-dev/grammars/tree/v0.1.0/packages/ccg), or [`tlg`](https://github.com/quivers-dev/grammars/tree/v0.1.0/packages/tlg)) and, when the checker accepts, returns the proof as an ordered tree under the replay horizon of [`state_measures`](../../../packages/state_measures/src/state_measures.qvr.md). The tree type is the one that all three packages share, [`grammar.derivation`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/grammar/src/grammar/derivation.qvr.md), with the labels of the originating formalism. A measure that reads only this tree, and that is defined for every label type, is called a *shared readout* below, as shorthand. The module tests one such measure, [`parser_observers.shape`](../../../packages/parser_observers/src/parser_observers.qvr.md), on a binary step of each grammar.
 
 ## The shared readout
 
@@ -19,9 +19,9 @@ where $\Theta_F$ collects what the checker needs besides the proof and $\mathrm{
 
 | Formalism | Checker | $\Theta_F$ | Labels $L_F$ | Failure |
 |---|---|---|---|---|
-| MG | [`realize`](https://github.com/quivers-dev/grammars/blob/main/packages/mg/src/mg/derivations.qvr.md), then `project` | rules, lexicon, start category | `ProofStep`: a lexical entry, a Merge step, or a Move step | `D.None` |
-| CCG | [`inspect`](https://github.com/quivers-dev/grammars/blob/main/packages/ccg/src/ccg/proof.qvr.md) | spine, normal-form policy, crossing permissions, lexical signs | `Judgment`: a derivation history and the sign derived | `D.Err` with a `Problem` |
-| TLG | [`inspect`](https://github.com/quivers-dev/grammars/blob/main/packages/tlg/src/tlg/proof.qvr.md) | calculus, root sequent | `ProofNode`: a sequent and the inference that justifies it | `D.Err` with an `Issue` |
+| MG | [`realize`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/mg/src/mg/derivations.qvr.md), then `project` | rules, lexicon, start category | `ProofStep`: a lexical entry, a Merge step, or a Move step | `D.None` |
+| CCG | [`inspect`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/ccg/src/ccg/proof.qvr.md) | spine, normal-form policy, crossing permissions, lexical signs | `Judgment`: a derivation history and the sign derived | `D.Err` with a `Problem` |
+| TLG | [`inspect`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/tlg/src/tlg/proof.qvr.md) | calculus, root sequent | `ProofNode`: a sequent and the inference that justifies it | `D.Err` with an `Issue` |
 
 An adapter composes the checker with the embedding of a tree as a point view under the replay horizon,
 
@@ -50,6 +50,7 @@ import mg.derivations as MG
 import categorial as C
 import ccg.normal_form as N
 import ccg.proof as CC
+import ccg.inspection as CI
 import ccg.rules as CR
 import tlg.structure as T
 import tlg.rules as TR
@@ -70,13 +71,13 @@ export define minimalist_view(rules : M.Rules, lexicon : D.List[MG.Entry], start
 export define combinatory_view(
     spine : CR.Spine, policy : N.Policy, permit : N.History * C.Category * C.Category -> D.Option[CR.Crossing] !{},
     proof : CC.Proof, lexicon : D.List[G.Sign[C.Category]],
-) : D.Result[CC.Problem, P.ReplayView[CC.Judgment]] !{} =
-    let checked <- CC.inspect(spine, policy, permit, proof, lexicon)
+) : D.Result[CC.Problem, P.ReplayView[CI.Judgment]] !{} =
+    let checked <- CI.inspect(spine, policy, permit, proof, lexicon)
     case checked
-        CC.Accepted(_, tree) =>
-            let view <- P.replay[CC.Judgment](tree)
+        CI.Accepted(_, tree) =>
+            let view <- P.replay[CI.Judgment](tree)
             return D.Ok(view)
-        CC.Rejected(problem) =>
+        CI.Rejected(problem) =>
             return D.Err(problem)
 
 export define type_logical_view(
@@ -131,20 +132,20 @@ define permit(step : N.History, head : C.Category, arg : C.Category) : D.Option[
 define combinatory() : Bool !{} =
     let a = C.Atom("A")
     let b = C.Atom("B")
-    let head = G.Paired(C.Over(a, b), L.Const("f", L.Unknown("p")))
+    let head = G.Paired(C.Forward(C.Plain, a, b), L.Const("f", L.Unknown("p")))
     let arg = G.Paired(b, L.Const("x", L.Base("e")))
     let proof = CC.Join(N.B(C.Right, 0), CC.Word, CC.Word)
     let checked <- combinatory_view(CR.Innermost, N.All, permit, proof, D.Cons(head, D.Cons(arg, D.Nil)))
     case checked
         D.Ok(view) =>
-            binary_proof[CC.Judgment](view)
+            binary_proof[CI.Judgment](view)
         D.Err(_) =>
             return false
 
 define type_logical() : Bool !{} =
     let a = C.Atom("A")
     let b = C.Atom("B")
-    let root = T.Entails(T.Combine(C.Plain, T.Hyp(C.Over(a, b)), T.Hyp(b)), a)
+    let root = T.Entails(T.Combine(C.Plain, T.Hyp(C.Forward(C.Plain, a, b)), T.Hyp(b)), a)
     let arg = T.Entails(T.Hyp(b), b)
     let body = T.Entails(T.Hyp(a), a)
     let rule = TR.Premises(TR.DivisionL(C.Right, T.Here), arg, body)
@@ -183,7 +184,7 @@ test "an MG proof that fails to converge has no view" =
 define combinatory_rejected() : Bool !{} =
     let a = C.Atom("A")
     let b = C.Atom("B")
-    let head = G.Paired(C.Over(a, b), L.Const("f", L.Unknown("p")))
+    let head = G.Paired(C.Forward(C.Plain, a, b), L.Const("f", L.Unknown("p")))
     let arg = G.Paired(b, L.Const("x", L.Base("e")))
     let proof = CC.Join(N.B(C.Right, 0), CC.Word, CC.Word)
     let checked <- combinatory_view(CR.Innermost, N.All, permit, proof, D.Cons(arg, D.Cons(head, D.Nil)))
@@ -196,7 +197,7 @@ define combinatory_rejected() : Bool !{} =
 define type_logical_rejected() : Bool !{} =
     let a = C.Atom("A")
     let b = C.Atom("B")
-    let root = T.Entails(T.Combine(C.Plain, T.Hyp(C.Over(a, b)), T.Hyp(b)), b)
+    let root = T.Entails(T.Combine(C.Plain, T.Hyp(C.Forward(C.Plain, a, b)), T.Hyp(b)), b)
     let arg = T.Entails(T.Hyp(b), b)
     let body = T.Entails(T.Hyp(a), a)
     let rule = TR.Premises(TR.DivisionL(C.Right, T.Here), arg, body)

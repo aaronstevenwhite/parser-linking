@@ -1,11 +1,13 @@
 ---
-title: "Scores for Natural Stories"
-description: "Scores of the selected parser model and the baseline on self-paced reading times from new readers and new stories."
+title: "Scores for Natural Stories and Provo"
+description: "Scores of the selected parser model and the baseline on self-paced reading times from new readers and new stories, and on eye movements from new readers and new passages."
 ---
+
+The fits of the [behavioral guide](../behavioral.qvr.md) score each pool on readers and texts reserved from fitting, with the following output.
 
 ## Scores for Natural Stories
 
-This section reports the scores of the selected parser model and the baseline on self-paced reading times from new readers and new stories. The score is the mean held-out log-normal log density of a duration in seconds, and the reported difference $\Delta$ in (5) of [Held-out readers and texts](../behavioral.qvr.md#held-out-readers-and-texts) subtracts the baseline's score from the parser model's, in nats per observation.
+The scores below are the output of the example for the selected parser model and the baseline on self-paced reading times from new readers and new stories, and they illustrate the form of a report. The score is the mean held-out log-normal log density of a duration in seconds, and the reported difference $\Delta$ in (5) of [Held-out readers and texts](../behavioral.qvr.md#held-out-readers-and-texts) subtracts the baseline's score from the parser model's, in nats per observation.
 
 The refit fold contains 561,359 observations. The joint assessment contains 27,655 durations from 25 readers across two stories. The additional reader holdout requested by `--reader-holdout` contains 130,300 durations from 32 readers on the eight other stories.
 
@@ -29,9 +31,9 @@ The difference also varies in sign across the two stories. With only two assessm
 
 ## Scores for Provo
 
-This section reports the scores of the two models on first-pass fixations and gaze durations from new readers and new passages. A fixation is scored by its Bernoulli log mass and a gaze duration by its log-normal log density, as [Fixations](../behavioral.qvr.md#fixations) and [Durations](../behavioral.qvr.md#durations) define them, and the difference subtracts the baseline's score from the parser model's.
+The scores below are the output of the example for the two models on first-pass fixations and gaze durations from new readers and new passages, and they illustrate the form of a report. A fixation is scored by its Bernoulli log mass and a gaze duration by its log-normal log density, as [Fixations](../behavioral.qvr.md#fixations) and [Durations](../behavioral.qvr.md#durations) define them, and the difference subtracts the baseline's score from the parser model's.
 
-The assessment contains 4,500 fixation observations and 2,380 positive gaze durations from 15 readers across six passages. After validation, the baseline and parser models were refitted to 164,565 fixation observations or 91,825 positive gaze durations. The table below gives the scores for the reader and passage holdout, by comparator and outcome.
+The assessment contains 4,500 fixation observations and 2,380 positive gaze durations from 15 readers across six passages. After validation, the baseline and parser models are refitted to 164,565 fixation observations or 91,825 positive gaze durations. The table below gives the scores for the reader and passage holdout, by comparator and outcome.
 
 | Comparator | Outcome | Baseline | With parser features | Difference |
 | --- | --- | ---: | ---: | ---: |
@@ -42,4 +44,4 @@ The assessment contains 4,500 fixation observations and 2,380 positive gaze dura
 
 The fixation rows score a Bernoulli outcome and the gaze rows a log-normal density, so a score for one outcome is comparable only with the baseline for that outcome. The report also lists the difference by passage, and for fixation its sign varies across passages under both comparators.
 
-The [replay driver](../reproduce.qvr.md#replays-of-the-reported-fits) reruns these fits from the published predictors. The archive holds no reference reports for the behavioral fits, so its comparison step does not cover them.
+The replay driver reruns these fits from the published predictors, as the [replication guide](../reproduce.qvr.md#replays-of-the-reported-fits) describes. The archive holds no reference reports for the behavioral fits, so its comparison step does not cover them.

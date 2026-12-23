@@ -4,16 +4,18 @@ description: "Parameterized observations, and sum-product terms over weighted an
 ---
 
 A measure defined on one analysis must become a predictor even when a prefix has several. A [measure](../state_measures.qvr.md#measures) reads one parser
-state, but two things about a linking hypothesis tend to remain open after the
-measure has been chosen. First, the measure may have free parameters: a count
+state, but two questions about a linking hypothesis tend to remain open after the
+measure has been chosen.
+
+First, the measure may have free parameters: a count
 of unresolved dependencies, for instance, may charge a cost for each
 dependency, and an inference program should be able to vary that cost while
 the parser state stays fixed. Second, a prefix rarely has one analysis. Most
-parsers entertain several, each with a weight, and a measure defined on one
-analysis must be aggregated over the alternatives before it can predict
+parsers entertain several, each with a weight, and the value of the measure
+on each must be aggregated over the alternatives before it can predict
 anything.
 
-This module addresses both. It defines a *parameterized observation*, which is
+The module defines a *parameterized observation*, which is
 an expression that takes its parameters as part of its input, and a
 *sum-product expression*, which represents a set of weighted alternative
 analyses. It then evaluates such an expression in a
@@ -34,12 +36,15 @@ $$
 $$
 
 Here $⟦t⟧$ is the [denotation](expressions.qvr.md#denotation) of $t$. For a
-fixed input $x$, the function $\theta \mapsto ⟦t⟧(\theta, x)$ is what an
-inference program explores. Since a parameterized observation is an expression
+fixed input $x$, an inference program explores the function
+$\theta \mapsto ⟦t⟧(\theta, x)$. Since a parameterized observation is an expression
 like any other, its [record of
 operations](expressions.qvr.md#the-record-of-operations) remains available
-whatever value the parameters take. `evaluate` is `run` applied to the pair of
-parameters and input, and so it is total and pure.
+whatever value the parameters take.
+
+`evaluate` is `run` applied to the pair of
+parameters and input, and so it is total and pure. The following block
+declares the family `Parameterized` and defines `evaluate`.
 
 ```qvr
 import std.data as D
@@ -68,10 +73,12 @@ together. Each term $t$ thus stands for a finite collection
 $\mathcal{D}(t)$ of analyses, where an analysis is a sequence of generators:
 an atom has the single analysis consisting of its generator; the analyses of
 a choice are those of its alternatives, taken together; and an analysis of a
-sequence concatenates one analysis of each part. Since choices may occur
+sequence concatenates one analysis of each part.
+
+Since choices may occur
 inside sequences, a term of size linear in $n$ can stand for a number of
-analyses exponential in $n$. This is the reason to evaluate the term directly
-and not to enumerate its analyses.
+analyses exponential in $n$. The module thus evaluates the term directly and
+never enumerates its analyses.
 
 A semiring is a set $K$ with two operations and two constants,
 $(K, \oplus, \otimes, \bar{0}, \bar{1})$, such that for all $a, b, c \in K$
@@ -118,26 +125,56 @@ Distributivity moves a choice out of a sequence, and the annihilation law
 $\bar{0} \otimes a = \bar{0}$ ensures that a sequence with a part that has no
 analyses has none itself.
 
-The type `Algebra` is a record of the four components, and the type checker
-establishes only that the components have the right types. The caller is
-responsible for ensuring that an `Algebra` satisfies (3), and the identity (5)
-may fail for a record that violates these laws.
+The signature `WeightAlgebra` declares the carrier `K` with the four
+components and states the laws as eight `equations`: associativity and
+commutativity of each operation, the two left identity laws, left
+distributivity, and left annihilation. Since the signature requires $\otimes$
+to be commutative, the right-hand laws in (3) follow from these eight, and
+every module ascribed to `WeightAlgebra` is a commutative semiring.
 
-Two semirings in Goodman's (1999, Figure 5) inventory give the aggregates most
-often used as predictors. In the *inside* semiring $(+, \times, 0, 1)$ on the
-nonnegative reals, which `real_weights` provides, (5) is the total weight of
-the analyses. When the weights are probabilities, this is the prefix
+The type checker establishes that a module ascribed to the signature has
+components of the declared types. Quivers in addition tests the eight
+equations at every such module and refuses a module at which one of them
+fails. A client thus cannot apply `Evaluation` to an algebra at which a
+tested equation fails, though a test of an equation supports it only for the
+values tried.
+
+Two semirings in the inventory of
+[Goodman (1999, Figure 5)](https://aclanthology.org/J99-4004/) give aggregates
+that are commonly used as predictors. In the *inside* semiring
+$(+, \times, 0, 1)$, which Goodman states on the nonnegative reals with
+infinity and whose operations the module `RealWeights` provides, (5) is the
+total weight of the analyses. When the weights are probabilities, this is the prefix
 probability from which surprisal is computed
-([Hale, 2001, §4](https://doi.org/10.3115/1073336.1073357)). In the *Viterbi*
+([Hale, 2001, §4](https://doi.org/10.3115/1073336.1073357)).
+
+In the *Viterbi*
 semiring $(\max, \times, 0, 1)$, (5) is the weight of the single best
 analysis, which is the quantity that a parser pursuing one analysis at a time
-would report. Goodman states the Viterbi semiring on $[0, 1]$, while the
-tests below apply $\max$ and $\times$ to any real weights. The module does not
-export the second semiring, but the tests construct it and evaluate the same
-term in both.
+would report. Goodman states the Viterbi semiring on $[0, 1]$, and $\max$
+with $\times$ is not a semiring on all of the reals: $\max(0, x) = x$ fails
+at $x = -1$, and the test of the equations refuses such a module.
 
-The code below declares the two record types and the family of terms, and
-defines `specialize`, which folds the alternatives of a sum and the parts of a product with the operations of the semiring.
+The module
+does not export a Viterbi semiring. The tests below construct one in log
+space, where a positive weight is represented by its logarithm, the weight
+$0$ by a separate element `Impossible`, $\oplus$ takes the larger score, and
+$\otimes$ adds two scores.
+
+The code below declares the signature `WeightAlgebra`, the module
+`RealWeights`, and the family `SumProduct` of terms. The algebra in which a
+term is evaluated is the parameter of the functor `Evaluation`, whose member
+`specialize[G](image, term)` folds the alternatives of a choice with `A.plus`
+from `A.zero` and the parts of a sequence with `A.times` from `A.one`. The
+module `Inside` is `Evaluation` applied to `RealWeights`.
+
+The algebra is a parameter of the functor and not of `specialize` because the
+compiler does not accept a definition that takes a module of a signature with
+equations as a parameter and passes that module on to another definition: it
+stops with the error "has no run-time declarations; generic code is walked at
+its instances". A client who needs `specialize` in another algebra thus
+applies `Evaluation` to a module ascribed to `WeightAlgebra`. The following
+block gives these declarations.
 
 ```qvr
 export signature WeightAlgebra
@@ -224,13 +261,18 @@ $$
 \tag{7}
 $$
 
-`expectation` builds the `Algebra` in (7) from an `Algebra` of weights and a
-`Semimodule` of features, and `real_weights` with `scalar_features` gives the
+The functor `Expectation` builds the semiring in (7) from a module ascribed
+to the signature `Semimodule`, which holds the weights as a nested module
+`Scalars : WeightAlgebra` beside the features `V`. Its result is itself
+ascribed to `WeightAlgebra`. The module `ScalarFeatures` gives the
 case $K = V = \mathbb{R}$ in which the scalar multiplication is the ordinary
-product. The second component of $\otimes$ has the form of the product rule
+product, and `RealExpectation` is `Expectation` applied to it.
+
+The second component of $\otimes$ has the form of the product rule
 for derivatives: each factor's feature total is scaled by the other factor's
 weight. Commutativity of $K$ is required here, since $\otimes$ in (7) is
-associative only if $p' \cdot (p'' \cdot r) = p'' \cdot (p' \cdot r)$.
+associative only if $p' \cdot (p'' \cdot r) = p'' \cdot (p' \cdot r)$. The
+equation `times_comm` of `WeightAlgebra` states that requirement for `Scalars`.
 
 When each generator is sent to the pair of its weight and its weighted
 feature, $\iota(g) = (w_g, w_g \cdot x_g)$, (5) and (7) give
@@ -255,10 +297,17 @@ and $\otimes$. [Li and Eisner (2009)](https://doi.org/10.3115/1699510.1699517)
 extend the construction to second moments, which this module does not
 implement.
 
-As with `Algebra`, the type checker does not establish the semimodule laws or
-the commutativity of the weights, which the comment in the code states as a
-requirement on the caller. The code below defines `expectation` and the two
-real-valued instances.
+The semimodule laws are the eight equations of `Semimodule`: the three laws
+of the commutative monoid, the two distributive laws, compatibility with
+$\otimes$ and $\bar{1}$, and the law that the zero scalar gives the zero
+vector. As with `WeightAlgebra`, the type checker establishes the types of the
+components, and Quivers tests the equations at each ascribed module: those of
+`Semimodule` at `ScalarFeatures`, and the eight semiring laws at
+`RealExpectation`, the result of the functor.
+
+The code below declares `Semimodule`, defines `Expectation` and the two
+real-valued modules, and applies `Evaluation` to `RealExpectation` to give
+`Moments`, whose `specialize` returns the pair in (8).
 
 ```qvr
 export signature Semimodule
@@ -327,11 +376,17 @@ over the reals. By (8), the total weight is $0.25 + 0.75 = 1$ and the
 unnormalized first moment is $0.25 \cdot 3 + 0.75 \cdot 4 = 3.75$. Since the
 total weight is one, $3.75$ is also the expected feature value in (9).
 
-The second test evaluates the same term on its weights alone in two semirings.
-The inside semiring gives the total weight $1$, and the Viterbi semiring gives
-the weight $0.75$ of the better analysis.
+The second test evaluates two terms of this form, each on its weights alone.
+In the inside semiring, the term above has the total weight $1$. The Viterbi
+semiring is the unexported module `BestScores`, whose carrier `Score` is
+`Impossible` or `Finite` of a real log weight, with the larger score as the
+sum, addition as the product, `Impossible` as $\bar{0}$, and `Finite(0)` as
+$\bar{1}$. The term evaluated in it has log weights $-1$ and $-1$ for the
+two steps of the first analysis and $-0.5$ for the second, so the first
+analysis scores $-2$ and the test expects the score `Finite(-0.5)` of the
+second.
 
-The third test checks one instance of the distributive law on which (5) rests.
+The third test checks one instance of the distributive law that (5) uses.
 With steps $a$, $b$, and $c$ of weights $0.5$, $0.25$, and $0.5$ and feature
 values $1$, $2$, and $4$, the factored term
 $\mathrm{Sequence}(\mathrm{Choice}(a, b), c)$ and the expanded term
@@ -342,6 +397,20 @@ semiring.
 
 The weights in all three tests are dyadic, so the floating-point results are
 exact and the tests compare them with `exactly`.
+
+A property then checks (5) itself on generated terms. `grow` reads a term
+from a generated list of codes, each a triple of an integer, a weight, and a
+feature value: the integer chooses an atom, a choice, or a sequence and the
+number of its children, and an exhausted list reads as an atom, so that every
+list yields a term. `analyses` enumerates $\mathcal{D}(t)$, and `summed`, a
+member of the functor `Expansion`, computes the right side of (5) from that
+enumeration.
+
+The property requires `specialize` to equal `summed` in the
+inside semiring, in `BestScores`, and in both components of the expectation
+semiring. It thus supports (5) for the terms that `grow` can read and for
+these three algebras. The following block defines the fixtures, the three
+tests, and the property.
 
 ```qvr
 define weighted_edges(edge : Real * Real) : Real * Real !{} =

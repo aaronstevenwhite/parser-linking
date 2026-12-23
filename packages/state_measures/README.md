@@ -17,21 +17,18 @@ second kind cannot be applied where one of the first kind is required. Measures
 can be combined, applied to a different parser through a map between the states
 of the two, and averaged over the analyses of an ambiguous sentence.
 
-Each module is a [literate
-program](https://quivers.dev/reference/qvr/literate-modules/) that states a
-problem, defines the objects that address it, gives the code that realizes the
-definitions, and tests instances of the equations it states.
-
 ## Getting started
 
-Use Quivers 0.95 or later with its `layers` extra. From a checkout, set the `state_measures` dependency of a local project to the path of this package and run `qvr lock`. The registry name of the package is `@aaronstevenwhite.io/state_measures`. Then import `state_measures` in a QVR module. The [first worked example](src/state_measures/examples/composed_measure.qvr.md) is a runnable QVR test that composes one named operation with itself.
+Use Quivers 0.97 or later with its `layers` extra. From a checkout, set the `state_measures` dependency of a local project to the path of this package and run `qvr lock`. The registry name of the package is `@aaronstevenwhite.io/state_measures`. Then import `state_measures` in a QVR module.
+
+The [first worked example](src/state_measures/examples/composed_measure.qvr.md) is a runnable QVR test that composes one named operation with itself.
 
 For a registry installation, install Quivers with the `layers` extra using Python 3.14 or later and run
 `qvr add` from the directory containing the project's `qvr.toml`, as in the
 following commands.
 
 ```sh
-python -m pip install 'quivers[layers]>=0.95'
+python -m pip install 'quivers[layers]>=0.97'
 qvr add @aaronstevenwhite.io/state_measures@0.2.0
 ```
 
@@ -40,7 +37,9 @@ version constraints and lockfiles.
 
 ## Interface
 
-The principal abstractions are the view, which holds one parser state or two adjacent ones at a prefix or replay horizon, and the measure, which is a pure function on views. A client chooses the state type, the horizon of each state, the semiring in which alternatives are aggregated, and the outcome variable for a decomposition of surprisal. The type checker enforces agreement of horizons and the absence of effects in a measure. The algebraic laws of a client's semiring and the correspondence between an adapter's states and a parser's run are the client's responsibility.
+The principal abstractions are the view, which holds one parser state or two adjacent ones at a prefix or replay horizon, and the measure, which is a pure function on views. A client chooses the state type, the horizon of each state, the semiring in which alternatives are aggregated, and the outcome variable for a decomposition of surprisal.
+
+The type checker enforces agreement of horizons and the absence of effects in a measure. Quivers tests the laws of a commutative semiring at every module ascribed to the signature `WeightAlgebra` and refuses a module at which one fails. The correspondence between an adapter's states and a parser's run is the client's responsibility.
 
 The following table lists the public modules, what each provides, and the mathematics it states.
 
@@ -48,8 +47,8 @@ The following table lists the public modules, what each provides, and the mathem
 |---|---|---|
 | [`state_measures`](src/state_measures.qvr.md) | horizons, point and step views, measures; `point`, `combine`, `change`, `project`, `pullback` | a parser as a transition system; prefix and replay horizons as a constraint on what a measure may depend on; the forward difference $m(\sigma') - m(\sigma)$ and its telescoping sum; functoriality of views |
 | [`state_measures.expressions`](src/state_measures/expressions.qvr.md) | typed expressions with `run` and `operations`; `identity`, `pair` | typing rules; a denotation $⟦t⟧ : A \to B$ and a record of operations defined by recursion on one term |
-| [`state_measures.attachment`](src/state_measures/attachment.qvr.md) | a theory of site preferences, a view into a theory of ranked agendas, a finite model, sort-indexed expressions | equivariance $\pi \circ \rho = \varepsilon \circ \pi$ as a commuting square; involutions; the reduct of a model along a view |
-| [`state_measures.weighted`](src/state_measures/weighted.qvr.md) | parameterized observations; sum-product expressions; `specialize`; the `expectation` algebra | semiring axioms; evaluation as a sum over analyses of products of weights; sum-product, max-product, and expectation semirings; $\mathbb{E}[x] = \bar{r} / Z$ |
+| [`state_measures.attachment`](src/state_measures/attachment.qvr.md) | a theory of site preferences, a view into a theory of ranked agendas, a finite model, a two-sorted syntax of terms with its folds | equivariance $\pi \circ \rho = \varepsilon \circ \pi$ as a commuting square; involutions; the reduct of a model along a view |
+| [`state_measures.weighted`](src/state_measures/weighted.qvr.md) | parameterized observations; sum-product expressions; signatures `WeightAlgebra` and `Semimodule`; functors `Evaluation` (with `specialize`) and `Expectation`; instances `Inside` and `Moments` | semiring axioms; evaluation as a sum over analyses of products of weights; sum-product, max-product, and expectation semirings; $\mathbb{E}[x] = \bar{r} / Z$ |
 | [`state_measures.effects`](src/state_measures/effects.qvr.md) | `sequence` and `map_result` for observations that request an analysis | shared and separate analyses as two joint distributions; $\mathbb{E}[f(Z) g(Z)] - \mathbb{E}[f(Z)] \mathbb{E}[g(Z')] = \mathrm{Cov}(f(Z), g(Z))$ |
 | [`state_measures.expectations`](src/state_measures/expectations.qvr.md) | `decompose`, which divides a word's surprisal into formal and lexical scores | $s(w) = D(q \Vert p) + \mathbb{E}_q[s(w \mid Z)]$ for prior $p$ and posterior $q$ over a parser's outcomes |
 | [`state_measures.belief`](src/state_measures/belief.qvr.md) | `shift`, `exclusion`, `renyi`, which measure how a word changes the probabilities of analyses | $D(q \Vert p) = -\log p(A) + D(q \Vert p(\cdot \mid A))$ for the analyses $A$ compatible with the word |
@@ -85,8 +84,8 @@ as a list of candidate antecedents.
 The [attachment module](src/state_measures/attachment.qvr.md) works through a
 measure whose value is an attachment site. It states, as an equation in a
 [theory](https://quivers.dev/reference/qvr/theories/), that choosing a site
-commutes with renaming the candidate sites, and checks the equation on a
-finite model and on a pair of typed expressions.
+commutes with renaming the candidate sites, and checks the equation
+exhaustively on a finite model and on generated terms of a two-sorted syntax.
 
 When a measure has parameters that an inference program should vary, such as
 a cost per dependency, write it as a
@@ -95,10 +94,15 @@ parameters as part of its input.
 
 When a prefix has several weighted analyses, represent them as a
 [sum-product expression](src/state_measures/weighted.qvr.md#sum-product-expressions)
-and evaluate it with `specialize` in a semiring. `real_weights` gives the total
-weight of the analyses. The algebra built by `expectation` gives that total
-together with the weighted total of a feature, whose ratio is the feature's
-expected value.
+and evaluate it with `specialize` in a semiring. `specialize` is a member of
+the functor `Evaluation`, which takes the semiring as a module ascribed to
+`WeightAlgebra`.
+
+`Inside`, the instance
+at `RealWeights`, gives the total weight of the analyses. `Moments`, the
+instance at `RealExpectation`, gives that total together with the weighted
+total of a feature, whose ratio is the feature's expected value. The functor
+`Expectation` builds such a semiring from a `Semimodule`.
 
 When two measures are multiplied or otherwise combined under uncertainty about
 the analysis, decide whether they read one analysis or two. The [effects
@@ -124,11 +128,13 @@ the modules that cite it.
 
 ## Checks
 
-Run `python .github/qvr-ci.py source` at the workspace root to stage the pinned dependencies and run the workspace source checks, which include every `test` in this package. With a lockfile in this package directory, `qvr test --no-cache src` runs the package's literate tests alone, and `python -m pytest -q checks` compares the closed forms used by the Rényi tests with a direct computation of Definition 2 of [van Erven and Harremoës (2014)](https://doi.org/10.1109/TIT.2014.2320500) to within $10^{-15}$. Each literate module explains its fixtures in a *Tests* section and states which equation each test checks, and each test establishes its equation for the fixture it evaluates. The tests of `state_measures.belief` compare real values to within $10^{-12}$ in 64-bit arithmetic, and all other numerical tests compare exactly on values that floating-point arithmetic represents without error.
+Run `python .github/qvr-ci.py source` at the workspace root to stage the pinned dependencies and run the workspace source checks, which include every `test` in this package. With a lockfile in this package directory, `qvr test --no-cache src` runs the package's literate tests alone, and `python -m pytest -q checks` compares the closed forms used by the Rényi tests with a direct computation of Definition 2 of [van Erven and Harremoës (2014)](https://doi.org/10.1109/TIT.2014.2320500) to within $10^{-15}$. The source check also runs `qvr check` on `state_measures.attachment`, which checks the equations of its finite model exhaustively.
+
+The *Tests* section of each literate module defines its fixtures and states which equation each test or property checks. A test establishes its equation for the fixture it evaluates, and a property supports its equation for the inputs that its generator draws. The tests of `state_measures.belief` compare real values to within $10^{-12}$ in 64-bit arithmetic, and all other numerical tests compare exactly on values that floating-point arithmetic represents without error.
 
 ## Versions
 
-The manifest identifies version 0.2.0, which requires Quivers 0.95 or later. Its name in the Quivers package index is `@aaronstevenwhite.io/state_measures`. The most recent release tag of the workspace is `v0.1.0`, and so 0.2.0 is a development version until a workspace release is tagged. See the [changelog](CHANGELOG.md) for changes and migration notes.
+The manifest identifies version 0.2.0, which requires Quivers 0.97 or later. Its name in the Quivers package index is `@aaronstevenwhite.io/state_measures`. The most recent release tag of the workspace is `v0.1.0`, and so 0.2.0 is a development version until a workspace release is tagged. See the [changelog](CHANGELOG.md) for changes and migration notes.
 
 ## License
 

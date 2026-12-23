@@ -11,8 +11,8 @@ ParsePort releases a BART-base model ([Lewis et al., 2020](https://doi.org/10.18
 python -m pip install torch 'transformers>=4.57,<6'
 curl --fail --location https://dhstatic.hum.uu.nl/mg-parser/model.tar.gz \
   --output parseport-model.tar.gz
-python -m examples.recordings.benchmarks.shared.parser_features "$RECORDING" \
-  --backend parseport --checkpoint parseport-model.tar.gz
+python -m examples.recordings.benchmarks.shared.parseport_features "$RECORDING" \
+  --checkpoint parseport-model.tar.gz
 ```
 
 The adapter verifies the model archive and loads a pinned BART tokenizer. Each invocation accepts multiple recording directories. Use `--cache` to choose where the encoder files are read or stored, and `--device` to select `cpu`, `cuda`, or `mps`.

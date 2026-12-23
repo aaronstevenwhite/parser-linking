@@ -3,14 +3,14 @@ title: "References"
 description: "The works cited across the recording guides, in alphabetical order of first author."
 ---
 
-The following entries are the works cited across the recording guides, in alphabetical order of first author. The line under each entry names the guides that cite it.
+The following entries are the works cited across the recording guides, in alphabetical order of first author. The line under each entry lists the guides that cite it.
 
 - Allal, L. B., Lozhkov, A., Bakouch, E., Blázquez, G. M., Penedo, G., Tunstall, L., Marafioti, A., Kydlíček, H., Lajarín, A. P., Srivastav, V., Lochner, J., Fahlgren, C., Nguyen, X.-S., Fourrier, C., Burtenshaw, B., Larcher, H., Zhao, H., Zakka, C., Morlon, M., Raffel, C., von Werra, L., & Wolf, T. (2025). SmolLM2: When smol goes big. Data-centric training of a small language model. *arXiv*. [doi:10.48550/arXiv.2502.02737](https://doi.org/10.48550/arXiv.2502.02737)
   Cited in [Parser readouts](parsers.qvr.md).
 - Arehalli, S., Dillon, B., & Linzen, T. (2022). Syntactic surprisal from neural models predicts, but underestimates, human processing difficulty from syntactic ambiguities. *Proceedings of the 26th Conference on Computational Natural Language Learning*, 301–313. [doi:10.18653/v1/2022.conll-1.20](https://doi.org/10.18653/v1/2022.conll-1.20)
   Cited in [Valuing a trace and averaging over analyses](neural/factorial_expectations.qvr.md).
 - Baillet, S. (2017). Magnetoencephalography for brain electrophysiology and imaging. *Nature Neuroscience*, 20(3), 327–339. [doi:10.1038/nn.4504](https://doi.org/10.1038/nn.4504)
-  Cited in [Generators and measurements in the neural recordings](neural/neural_models.qvr.md).
+  Cited in [EEG and MEG response models](neural/meeg_models.qvr.md).
 - Bhattasali, S., Brennan, J., Luh, W.-M., Franzluebbers, B., & Hale, J. (2020). The Alice datasets: fMRI & EEG observations of natural language comprehension. *Proceedings of the Twelfth Language Resources and Evaluation Conference*, 120–125. [aclanthology.org/2020.lrec-1.15](https://aclanthology.org/2020.lrec-1.15/)
   Cited in [Fitting parser predictors to public recordings](../recordings.qvr.md), [Recording data in Layers](mapping.qvr.md), [Fitting parser measures to EEG, MEG, and fMRI](neural.qvr.md).
 - Biderman, S., Schoelkopf, H., Anthony, Q., Bradley, H., O'Brien, K., Hallahan, E., Khan, M. A., Purohit, S., Prashanth, U. S., Raff, E., Skowron, A., Sutawika, L., & van der Wal, O. (2023). Pythia: A suite for analyzing large language models across training and scaling. *arXiv*. [doi:10.48550/arXiv.2304.01373](https://doi.org/10.48550/arXiv.2304.01373)
@@ -20,16 +20,18 @@ The following entries are the works cited across the recording guides, in alphab
 - Brysbaert, M., & New, B. (2009). Moving beyond Kučera and Francis: A critical evaluation of current word frequency norms and the introduction of a new and improved word frequency measure for American English. *Behavior Research Methods*, 41(4), 977–990. [doi:10.3758/BRM.41.4.977](https://doi.org/10.3758/BRM.41.4.977)
   Cited in [Reading times and eye movements across texts](behavioral.qvr.md).
 - Buxton, R. B., Wong, E. C., & Frank, L. R. (1998). Dynamics of blood flow and oxygenation changes during brain activation: The balloon model. *Magnetic Resonance in Medicine*, 39(6), 855–864. [doi:10.1002/mrm.1910390602](https://doi.org/10.1002/mrm.1910390602)
-  Cited in [Generators and measurements in the neural recordings](neural/neural_models.qvr.md).
+  Cited in [fMRI pool](neural/fmri.qvr.md), [Generators and measurements in the neural recordings](neural/neural_models.qvr.md).
 - Crosse, M. J., Di Liberto, G. M., Bednar, A., & Lalor, E. C. (2016). The multivariate temporal response function (mTRF) toolbox: A MATLAB toolbox for relating neural signals to continuous stimuli. *Frontiers in Human Neuroscience*, 10, 604. [doi:10.3389/fnhum.2016.00604](https://doi.org/10.3389/fnhum.2016.00604)
-  Cited in [Likelihoods for the worked recordings](shared/recording_models.qvr.md), [Generators and measurements in the neural recordings](neural/neural_models.qvr.md).
+  Cited in [Likelihoods for the worked recordings](shared/recording_models.qvr.md), [EEG and MEG response models](neural/meeg_models.qvr.md).
 - Das, P., Brodbeck, C., Simon, J. Z., & Babadi, B. (2020). Neuro-current response functions: A unified approach to MEG source analysis under the continuous stimuli paradigm. *NeuroImage*, 211, 116528. [doi:10.1016/j.neuroimage.2020.116528](https://doi.org/10.1016/j.neuroimage.2020.116528)
-  Cited in [Generators and measurements in the neural recordings](neural/neural_models.qvr.md).
+  Cited in [EEG and MEG response models](neural/meeg_models.qvr.md).
 - De Santo, A. (2025). Capturing online SRC/ORC effort with memory measures from a Minimalist parser. *Proceedings of the Workshop on Cognitive Modeling and Computational Linguistics*, 24–35. [doi:10.18653/v1/2025.cmcl-1.5](https://doi.org/10.18653/v1/2025.cmcl-1.5)
   Cited in [Parser-state measures and formal expectations in EEG and MEG](neural/factorial.qvr.md).
 - Dupré la Tour, T., Eickenberg, M., Nunez-Elizalde, A. O., & Gallant, J. L. (2022). Feature-space selection with banded ridge regression. *NeuroImage*, 264, 119728. [doi:10.1016/j.neuroimage.2022.119728](https://doi.org/10.1016/j.neuroimage.2022.119728)
   Cited in [Follow-up models for EEG and MEG](neural/follow_up.qvr.md).
 - Eisape, T., Gangireddy, V., Levy, R., & Kim, Y. (2022). Probing for incremental parse states in autoregressive language models. *Findings of the Association for Computational Linguistics: EMNLP 2022*, 2801–2813. [doi:10.18653/v1/2022.findings-emnlp.203](https://doi.org/10.18653/v1/2022.findings-emnlp.203)
+  Cited in [Valuing a trace and averaging over analyses](neural/factorial_expectations.qvr.md).
+- Eisner, J. (2002). Parameter estimation for probabilistic finite-state transducers. *Proceedings of the 40th Annual Meeting of the Association for Computational Linguistics*, 1–8. [doi:10.3115/1073083.1073085](https://doi.org/10.3115/1073083.1073085)
   Cited in [Valuing a trace and averaging over analyses](neural/factorial_expectations.qvr.md).
 - Friston, K. J., Mechelli, A., Turner, R., & Price, C. J. (2000). Nonlinear responses in fMRI: The balloon model, Volterra kernels, and other hemodynamics. *NeuroImage*, 12(4), 466–477. [doi:10.1006/nimg.2000.0630](https://doi.org/10.1006/nimg.2000.0630)
   Cited in [fMRI pool](neural/fmri.qvr.md), [Generators and measurements in the neural recordings](neural/neural_models.qvr.md).
@@ -66,6 +68,6 @@ The following entries are the works cited across the recording guides, in alphab
 - Wang, D., Sadrzadeh, M., Stanojević, M., Chow, W.-Y., & Breheny, R. (2025). Extracting structure from an LLM - how to improve on surprisal-based models of human language processing. *Proceedings of the 31st International Conference on Computational Linguistics*, 4938–4944. [aclanthology.org/2025.coling-main.329](https://aclanthology.org/2025.coling-main.329/)
   Cited in [Parser-state measures and formal expectations in EEG and MEG](neural/factorial.qvr.md).
 - Weissbart, H., & Martin, A. E. (2024). The structure and statistics of language jointly shape cross-frequency neural dynamics during spoken language comprehension. *Nature Communications*, 15, 8850. [doi:10.1038/s41467-024-53128-1](https://doi.org/10.1038/s41467-024-53128-1)
-  Cited in [Generators and measurements in the neural recordings](neural/neural_models.qvr.md).
+  Cited in [EEG and MEG response models](neural/meeg_models.qvr.md).
 - Zhou, A., Stanojević, M., & Hale, J. T. (2026). Syntactic belief update as the driver of garden path processing difficulty. *Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing*, 41137–41156. [doi:10.18653/2026.emnlp-main.1805](https://doi.org/10.18653/2026.emnlp-main.1805)
   Cited in [Parser-state measures and formal expectations in EEG and MEG](neural/factorial.qvr.md), [Valuing a trace and averaging over analyses](neural/factorial_expectations.qvr.md).

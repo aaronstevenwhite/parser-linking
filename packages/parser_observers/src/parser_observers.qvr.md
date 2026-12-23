@@ -15,12 +15,12 @@ with judgments about categories, and a type-logical grammar (TLG) proof
 ([Lambek, 1958](https://doi.org/10.1080/00029890.1958.11989160)) labels them
 with sequents.
 
-This module provides two things. The first is `replay`, which marks a
-[derivation tree](https://github.com/quivers-dev/grammars/blob/main/packages/grammar/src/grammar/derivation.qvr.md)
+This module provides `replay` and `shape`. `replay` marks a
+[derivation tree](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/grammar/src/grammar/derivation.qvr.md)
 as evidence obtained from a completed analysis, so that the type of a measure
-of it differs from the type of a measure available at a prefix. The second is
-`shape`, an observation that erases every label from such a tree and keeps the
-ordered tree of inference steps. The sections below define the erasure, show
+of it differs from the type of a measure available at a prefix. `shape` is an
+observation that erases every label from such a tree and keeps the ordered
+tree of inference steps. The sections below define the erasure, show
 that it is a [homomorphism](https://en.wikipedia.org/wiki/F-algebra) of trees
 that preserves the order of daughters, and then say which proofs it identifies
 within and across the three formalisms.
@@ -28,7 +28,7 @@ within and across the three formalisms.
 ## Replaying a completed proof
 
 A measure in
-[`state_measures`](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/state_measures/src/state_measures.qvr.md)
+[`state_measures`](../../state_measures/src/state_measures.qvr.md)
 reads a *view*, which is indexed by a *horizon*: `Prefix` for a state computed
 from the input available so far and `Replay` for a state reconstructed after
 the analysis is complete. The two horizons are distinct
@@ -36,7 +36,7 @@ the analysis is complete. The two horizons are distinct
 and so a measure written for one does not accept a view at the other.
 
 Let $\mathcal{T}_L$ be the derivation trees of
-[`grammar.derivation`](https://github.com/quivers-dev/grammars/blob/main/packages/grammar/src/grammar/derivation.qvr.md)
+[`grammar.derivation`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/grammar/src/grammar/derivation.qvr.md)
 whose labels have type $L$. A tree is either a tip, which has a label and the
 location of an occurrence in the input, or a branch, which has a label and a
 finite sequence of daughters:
@@ -47,10 +47,11 @@ $$
 
 `replay` wraps a tree $t \in \mathcal{T}_L$ as a view of a single state at the
 replay horizon, $\mathrm{replay}(t) = \mathrm{At}(\mathrm{AtReplay}(t))$. This
-wrapping adds no information to the tree. Its role is to record, in the type
-of every measure computed from the tree, that the measure had access to the
-full input. `replay` is total and pure, and it does not check that the tree
-came from a checked proof.
+wrapping records, in the type of every measure computed from the tree, that
+the measure had access to the full input, and it adds no information to the
+tree. `replay` is total and pure, and it does not check that the tree
+came from a checked proof. The following block declares `ReplayView` and
+defines `replay`.
 
 ```qvr
 import grammar.address as A
@@ -86,13 +87,15 @@ $$
 $$
 
 The code implements (3) with the
-[fold](https://github.com/quivers-dev/grammars/blob/main/packages/grammar/src/grammar/derivation.qvr.md#computing-over-a-derivation)
+[fold](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/grammar/src/grammar/derivation.qvr.md#computing-over-a-derivation)
 of `grammar.derivation`, which is the
 [catamorphism](https://en.wikipedia.org/wiki/Catamorphism) for (1). The leaf
 function discards the occurrence, and the branch function discards the label
-and the address and keeps the list of results. `shape` packages the erasure
+and the address and keeps the list of results.
+
+`shape` packages the erasure
 as a named
-[expression](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/state_measures/src/state_measures/expressions.qvr.md)
+[expression](../../state_measures/src/state_measures/expressions.qvr.md)
 on replay views, so that it can be composed with other observations and listed
 among the operations that a measure uses. Its name in a record of operations
 is `"parser_observers.shape"`.
@@ -127,16 +130,20 @@ The grammar in (1) says that $\mathcal{T}_L$ is the
 of the functor $F_L(X) = (L \times \mathrm{Loc}) + (L \times X^{\ast})$, where
 $\mathrm{Loc}$ is the type of locations and $X^{\ast}$ is the type of finite
 sequences over $X$. Likewise, (2) says that $\mathrm{Shape}$ is the initial
-algebra of $G(X) = 1 + X^{\ast}$. Forgetting labels and locations gives a map
+algebra of $G(X) = 1 + X^{\ast}$.
+
+Forgetting labels and locations gives a map
 $\pi_X : F_L(X) \to G(X)$ for every $X$, and (3) states that $\mathrm{erase}$
 is the unique function that commutes with the two constructors along $\pi$.
 That is, $\mathrm{erase}$ is the homomorphism of $F_L$-algebras from
 $\mathcal{T}_L$ to $\mathrm{Shape}$.
 
-Three properties follow from (3) by induction on the tree. The module states
-them as mathematics, and the tests below check one instance of each. First,
-erasure commutes with taking subtrees. Let $t|_u$ be the subtree of $t$ at the
-[address](https://github.com/quivers-dev/grammars/blob/main/packages/grammar/src/grammar/address.qvr.md)
+Three properties follow from (3) by induction on the tree. The
+[tests](#tests) check each on small fixed trees and on trees read from
+generated lists of integers.
+
+First, erasure commutes with taking subtrees. Let $t|_u$ be the subtree of $t$ at the
+[address](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/grammar/src/grammar/address.qvr.md)
 $u$ ([Gorn, 1967](https://doi.org/10.3138/9781487592769-008)), which is a
 sequence of zero-based daughter indices, and let $\mathrm{dom}(t)$ be the set
 of addresses of the nodes of $t$. Then
@@ -187,9 +194,9 @@ steps that the three formalisms share.
 
 | Formalism | Conversion | Tip | Unary inference | Binary inference |
 |---|---|---|---|---|
-| MG | [`mg.derivations`](https://github.com/quivers-dev/grammars/blob/main/packages/mg/src/mg/derivations.qvr.md#inspecting-a-proof) | a lexical entry | move | merge |
-| CCG | [`ccg.proof`](https://github.com/quivers-dev/grammars/blob/main/packages/ccg/src/ccg/proof.qvr.md#inspecting-a-proof) | a word of the input | type raising | a combinatory rule |
-| TLG | [`tlg.proof`](https://github.com/quivers-dev/grammars/blob/main/packages/tlg/src/tlg/proof.qvr.md#inspecting-a-proof) | a rule instance without premises | a rule instance with one premise | a rule instance with two premises |
+| MG | [`mg.derivations`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/mg/src/mg/derivations.qvr.md#inspecting-a-proof) | a lexical entry | move | merge |
+| CCG | [`ccg.proof`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/ccg/src/ccg/proof.qvr.md#inspecting-a-proof) | a word of the input | type raising | a combinatory rule |
+| TLG | [`tlg.proof`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/tlg/src/tlg/proof.qvr.md#inspecting-a-proof) | a rule instance without premises | a rule instance with one premise | a rule instance with two premises |
 
 The table omits steps of other arities. A CCG coordination, for instance, has
 three daughters, one of them a lexical leaf for the coordinator.
@@ -203,7 +210,7 @@ $$
 \mathrm{Inference}(\mathrm{Leaf}\ \mathrm{Leaf}). \tag{7}
 $$
 
-The [proof examples](https://github.com/aaronstevenwhite/parser-linking/blob/main/examples/proof_ports/src/proof_ports.qvr.md)
+The [proof examples](../../../examples/proof_ports/src/proof_ports.qvr.md)
 check (7) against each formalism's own proof checker.
 
 Agreement in shape might be read as agreement in analysis. While (7) shows
@@ -217,19 +224,36 @@ of the same string need not match. Second, the tips do not denote the same
 kind of object: the tips of an MG or CCG tree correspond to lexical items, but
 the tips of a TLG sequent proof are rule instances without premises, such as
 identity axioms, of which a single word may contribute several.
-
 Equality of shapes is thus a statement about the ordered trees of inference
 steps, and it should be interpreted through the conversion that produced each
 tree.
 
 ## Tests
 
-The tests check one instance each of (4) through (6) on small trees. The first
-compares a tree whose labels are strings with a tree whose labels are integers
-and expects one shape, as (5) requires. The second expects a left-branching
-tree and its mirror image to differ, as (4) requires. The third expects a
-unary inference over a tip to differ from the tip alone, and an inference
-without premises to differ from a tip, as (6) requires.
+Three tests check one instance each of (4) through (6) on small trees. The
+first compares a tree whose labels are strings with a tree whose labels are
+integers and expects one shape, as (5) requires. The second expects a
+left-branching tree and its mirror image to differ, as (4) requires. The third
+expects a unary inference over a tip to differ from the tip alone, and an
+inference without premises to differ from a tip, as (6) requires.
+
+Three properties then check (4) through (6) on generated trees. `grow` reads a
+tree with integer labels off a list of integers, in which a code whose
+magnitude has remainder 0 or 1 modulo 5 is a tip, any other code is an
+inference with as many daughters as the remainder of its magnitude modulo 4,
+and an exhausted list reads as a tip, so that every generated list gives a
+tree. The first property
+compares, at every address in the `domain` that `grammar.address` computes for
+the tree, the subshape of the erasure (`shape_at`, a fold over the address)
+with the erasure of the subtree. The second relabels every node with a string
+and expects the shape to be unchanged.
+
+The third property reads two trees and requires their shapes to be equal just
+in case their address lists and their lists of tip addresses are equal, and it
+requires the same of the first tree paired with the tree read from the negated
+list. The three properties thus support (4) through (6) for the trees that
+`grow` produces, and the induction is the argument for trees in general. The
+following block states the three tests and the three properties.
 
 ```qvr
 define observed[L : Type](tree : V.Tree[L]) : Shape !{} =
@@ -441,8 +465,8 @@ amount of input that a parser has consumed, see
 
 ## Package references
 
-The works cited in the `parser_observers` package, each followed by the
-modules that cite it.
+The following works are cited in the `parser_observers` package. Each entry
+is followed by the modules that cite it.
 
 - Gorn, S. (1967). Explicit definitions and linguistic dominoes. In J. F. Hart & S. Takasu (Eds.), *Systems and computer science* (pp. 77–115). University of Toronto Press. [doi:10.3138/9781487592769-008](https://doi.org/10.3138/9781487592769-008)
   Cited in [`parser_observers`](parser_observers.qvr.md).

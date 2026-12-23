@@ -3,13 +3,13 @@ title: "Reproduce the recording benchmarks"
 description: "How to replay a reported fit with its three inputs held fixed: the public recordings, the archived predictors and the fitting software."
 ---
 
-Obtaining a reported fit again requires holding its inputs fixed. A fit depends on three inputs: the public recordings, the parser and language-model predictors computed for their words, and the software that fits the models. A replay fixes all three. The recordings come from their original repositories at pinned versions, the predictors come from two archives whose bytes are checked against recorded digests, and the [reference environment](#reference-environment) names the software.
+Obtaining a reported fit again requires holding its inputs fixed. A replay fixes the three inputs on which a fit depends: the public recordings, the parser and language-model predictors computed for their words, and the software that fits the models. The recordings come from their original repositories at pinned versions, the predictors come from two archives whose bytes are checked against recorded digests, and the [reference environment](#reference-environment) lists the software.
 
 The [replay driver](../../benchmarks/reproduce.py) has four subcommands: `fetch` downloads the predictor archives, `prepare` imports the public recordings, `fit` reruns the benchmark fits from the archived predictors, and `compare` checks replayed EEG and MEG reports against the reference reports. This guide covers the behavioral, EEG, MEG, and fMRI benchmarks and the pilots. The [factorial run guide](neural/factorial_runs.qvr.md) gives the corresponding commands for the GPT-2 and OLMo 2 EEG and MEG comparisons. Run every command from the repository root in the [recording environment](../recordings.qvr.md#set-up-the-tools).
 
 ## Fetch the predictor archives
 
-The predictors are published as two archives, both assets of the `v0.2.0` release of this repository on GitHub. The following table gives the directory into which each archive is downloaded and its SHA-256 digest, and the command after it fetches both.
+The predictors are published as two archives, both assets of the pre-release `predictors-2026-12-16` of this repository on GitHub. The following table gives the directory into which each archive is downloaded and its SHA-256 digest, and the command after it fetches both.
 
 | Archive | Destination | SHA-256 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ The command checks each downloaded archive against its digest. Add `--only bench
 
 Each destination belongs to a Quivers data package: the [benchmark data package](../../../recording_benchmark_data/qvr.toml) and the [anchor data package](../../../neural_anchor_data/qvr.toml) declare the archives, and their locks ([benchmark](../../../recording_benchmark_data/qvr.lock), [anchor](../../../neural_anchor_data/qvr.lock)) record a BLAKE3 digest for each. When a fit reads an archive, Quivers checks the bytes against that pin, so a fit cannot proceed from an archive whose bytes differ from the published ones.
 
-The benchmark archive holds the FeatureMG readouts and GPT-2 predictors keyed by run and word, in two profiles (`ordinary/` and `native/`), and the reference reports for the EEG and MEG fits under `reference/`. It excludes word strings, recording arrays, source corpora, and model weights. The raw recordings are redistributed in no form, and the next step imports them from their original repositories.
+The benchmark archive holds the FeatureMG readouts and GPT-2 predictors keyed by run and word, in two profiles (`ordinary/` for the tables that the adapter writes by default and `native/` for the rich tables that it writes with `--rich`), and the reference reports for the EEG and MEG fits under `reference/`. It excludes word strings, recording arrays, source corpora, and model weights. The raw recordings are not redistributed, and the next step imports them from their original repositories.
 
 ## Prepare the public recordings
 
@@ -84,7 +84,9 @@ $$
 |a-b|\le 10^{-10}\,\max\big\{1,\ |a|,\ |b|\big\}, \tag{1}
 $$
 
-that is, within a relative and an absolute tolerance of $10^{-10}$. The scored fields are the densities, differences, listener intervals, per-run scores, coefficient norms, and fitted autoregressive coefficients of every model in a report, and the fitted settings (the selected penalties and gain) must be equal. The command writes `comparison.json` to the report directory and lists there the reference reports that were not replayed. It exits with status 1 when a score or a fitted setting differs or a model is missing from the replay. It reports differences in input digests and design fields without treating them as failures, because the digest of a locally recomputed input can change with its metadata while the arrays it holds stay equal.
+that is, within a relative and an absolute tolerance of $10^{-10}$. The scored fields are the densities, differences, listener intervals, per-run scores, coefficient norms, and fitted autoregressive coefficients of every model in a report, and the fitted settings (the selected penalties and gain) must be equal.
+
+The command writes `comparison.json` to the report directory and lists there the reference reports that were not replayed. It exits with status 1 when a score or a fitted setting differs or a model is missing from the replay. It reports differences in input digests and design fields without treating them as failures, because the digest of a locally recomputed input can change with its metadata while the arrays it holds stay equal.
 
 ## Replays of the reported fits
 
@@ -100,7 +102,7 @@ The archive holds no reference reports for the behavioral, fMRI, and pilot fits,
 
 ## Reference environment
 
-The behavioral, MEG, and pilot results come from fits with Python 3.14.2, Lairs 0.10.5, MNE 1.13.2, NumPy 2.5.5, and SciPy 1.18.1, with Quivers at commit `18b57d0518ad59746c239be1eec0f6f68f2ef9a9`, which the 0.89.0 release contains. The fitters in this repository run under Quivers 0.95.0 and load the Time Series packages pinned by the examples lock, as described in the [set-up instructions](../recordings.qvr.md#set-up-the-tools).
+The behavioral, MEG, and pilot results come from fits with Python 3.14.2, Lairs 0.10.5, MNE 1.13.2, NumPy 2.5.5, and SciPy 1.18.1, with Quivers at commit `18b57d0518ad59746c239be1eec0f6f68f2ef9a9`, which the 0.89.0 release contains. The fitters in this repository run under Quivers 0.97.0 and load the Time Series packages pinned by the examples lock, as described in the [set-up instructions](../recordings.qvr.md#set-up-the-tools).
 
 The predictor environment used PyTorch 2.11.0, Transformers 5.27.0, tokenizers 0.23.3, safetensors 0.8.0, and huggingface-hub 2.6.0. The GPU runs used the CUDA 12.8 PyTorch build. A replay reads the archived predictor tables and can thus run in a separate CPU environment.
 
@@ -108,7 +110,7 @@ When comparing numerical results across machines, keep the dataset and predictor
 
 ## Regenerate the parser predictors
 
-A replay starts from the archived predictors, whereas the steps in this section recompute them. Recomputation requires the FeatureMG source archive, the checkpoint, and the lexicon, none of which is public, so the commands serve as a record of how the archived tables were computed. The parser guide states [what can be replicated without them](parsers.qvr.md#reference-inputs). The GPT-2 tables need only public inputs, so step 4 can be run on its own.
+A replay starts from the archived predictors, whereas the steps in this section recompute them. Recomputation requires the FeatureMG source archive, the checkpoint, and the lexicon, none of which is public, so the commands record how the archived tables were computed. The parser guide states [what can be replicated without them](parsers.qvr.md#reference-inputs). The GPT-2 tables need only public inputs, so step 4 can be run on its own.
 
 1. Import the recordings with the [`prepare` command](#prepare-the-public-recordings). It writes an `events.tsv` for each recording, which is the only recording file that the parser and the language model read.
 
@@ -125,7 +127,7 @@ A replay starts from the archived predictors, whereas the steps in this section 
    shasum -a 256 "$CHECKPOINT" "$LEXICON"
    ```
 
-   Compare the two digests, and that of the source archive, with the ones in the [parser guide](parsers.qvr.md#reference-inputs). The archived rich tables came from this Quivers commit and source archive. The archived ordinary tables came from Quivers at `e0b843452c27386a799ac138d04be50c918d931a` and an earlier export of the parser source, whose digest was not recorded. The comparison in step 5 thus tests whether the later source gives the same ordinary readouts.
+   Compare the two digests, and that of the source archive, with the ones in the [parser guide](parsers.qvr.md#reference-inputs). The archived rich tables came from this Quivers commit and source archive. The archived ordinary tables came from Quivers at `e0b843452c27386a799ac138d04be50c918d931a` and a separate export of the parser source, for which no digest is recorded. The comparison in step 5 thus tests whether the source archive gives the same ordinary readouts.
 
 3. Compute the ordinary readouts for all 244 recordings and save them outside the recording directories, because the rich run writes to the same file names. Then compute the rich readouts for the EEG and MEG recordings.
 
@@ -141,16 +143,16 @@ A replay starts from the archived predictors, whereas the steps in this section 
      done
    }
 
-   python -m examples.recordings.benchmarks.shared.parser_features \
+   python -m examples.recordings.benchmarks.shared.trf_features \
      "$prepared"/decoded/eeg-* "$prepared"/decoded/meg-* \
      "$prepared"/behavior-* "$prepared"/fmri-* "$prepared"/pilot-* \
-     --backend trf --checkpoint "$CHECKPOINT" --lexicon "$LEXICON"
+     --checkpoint "$CHECKPOINT" --lexicon "$LEXICON"
    save ordinary "$prepared"/decoded/eeg-* "$prepared"/decoded/meg-* \
      "$prepared"/behavior-* "$prepared"/fmri-* "$prepared"/pilot-*
 
-   python -m examples.recordings.benchmarks.shared.parser_features \
+   python -m examples.recordings.benchmarks.shared.trf_features \
      "$prepared"/decoded/eeg-* "$prepared"/decoded/meg-* \
-     --backend trf --rich --checkpoint "$CHECKPOINT" --lexicon "$LEXICON"
+     --rich --checkpoint "$CHECKPOINT" --lexicon "$LEXICON"
    save native "$prepared"/decoded/eeg-* "$prepared"/decoded/meg-*
    ```
 
@@ -174,10 +176,14 @@ A replay starts from the archived predictors, whereas the steps in this section 
    done
    ```
 
-   The five pilot tables are always listed, because the archived ones hold only the Merge and Move counts and the two indicators, whereas the adapter writes five further readouts. Compare their first six columns instead. The other tables may be listed as well, since the lexical model's arithmetic depends on the device and the PyTorch version, and a small change in a score can change which analyses the beam retains. Compare their values in that case. Each `parser_provenance.json` records the digests of the event table, checkpoint, and lexicon, which locates a difference in the inputs.
+   The five pilot tables are always listed, because the archived ones hold only the Merge and Move counts and the two indicators, whereas the adapter writes five further readouts. Compare their first six columns.
+
+   The other tables may be listed as well, since the lexical model's arithmetic depends on the device and the PyTorch version, and a small change in a score can change which analyses the beam retains. Compare their values in that case. Each `parser_provenance.json` records the digests of the event table, checkpoint, and lexicon, which locates a difference in the inputs.
 
    As a guide to the size of such differences, we regenerated the ordinary table for the fMRI chapter on an Apple GPU with PyTorch 2.15.0. The failure and truncation indicators were equal to the archived ones at every word, and 11 of the 2,102 words had a readout that differed by more than 0.001. The largest difference was 0.16, in parse depth, and the largest difference in an expected Merge count was 0.01.
 
-6. Fit the responses from the new tables in the [recording environment](../recordings.qvr.md#set-up-the-tools). The `fit` subcommand reads only the published archive, so a fit from new tables calls the fitters directly, with the commands in the [behavioral guide](behavioral.qvr.md#fit-and-assess) and the [neural guide](neural.qvr.md#eeg-and-meg-pools). These read the predictor files in each recording directory. Copy the files from `$tables/ordinary` back into the recording directories for the first assessments and the history comparisons, and from `$tables/native` for the combined ones. The [replay driver](../../benchmarks/reproduce.py) lists the options of every reported fit.
+6. Fit the responses from the new tables in the [recording environment](../recordings.qvr.md#set-up-the-tools). The `fit` subcommand reads only the published archive, so a fit from new tables calls the fitters directly, with the commands in the [behavioral guide](behavioral.qvr.md#fit-and-assess) and the [neural guide](neural.qvr.md#eeg-and-meg-pools). These read the predictor files in each recording directory.
+
+   Copy the files from `$tables/ordinary` back into the recording directories for the first assessments and the history comparisons, and from `$tables/native` for the combined ones. The [replay driver](../../benchmarks/reproduce.py) lists the options of every reported fit.
 
 The predictors of the factorial comparisons have their own steps in the [factorial run guide](neural/factorial_runs.qvr.md#regenerate-the-predictor-tables).

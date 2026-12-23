@@ -76,7 +76,7 @@ category](https://ncatlab.org/nlab/show/Kleisli+category) of the computations
 with effects `rho`. If $f$ and $g$ each request an analysis, the composite
 makes two requests, and the two observations read separate analyses.
 
-`map_result` instead applies a pure function $p$ to the result of an
+`map_result` applies a pure function $p$ to the result of an
 observation:
 
 $$
@@ -86,9 +86,10 @@ $$
 The type of $p$ has the empty row `!{}`, and so the type checker establishes
 that $p$ makes no request. Whatever $p$ computes, it computes from the one
 analysis that $f$ obtained, however many times it uses that analysis.
+
 `map_result` is the special case of `sequence` in which the second computation
 makes no request, and its type records that restriction where the type of
-`sequence` does not.
+`sequence` does not. The following block defines the two combinators.
 
 ```qvr
 export define sequence[A : Type, M : Type, B : Type](
@@ -114,7 +115,7 @@ makes a second request and multiplies the two results. In the notation of the
 first section, both compute a product of two reads with $f$ and $g$ the
 identity, the first reading a shared analysis and the second separate ones.
 
-Two handlers give the request a meaning. In (5) and (6), $k$ is the
+Two handlers interpret the request. In (5) and (6), $k$ is the
 [continuation](https://en.wikipedia.org/wiki/Continuation) of a request, that
 is, the rest of the computation as a function of the answer, and
 $\mathcal{H}$ is the handler applied to a computation.
@@ -151,9 +152,13 @@ Under $\mathrm{replay}(1, 0)$, the first request is answered $1$ and the
 second $0$. The composite built with `map_result` makes one request and
 squares its answer, giving $1 \cdot 1 = 1$. The composite built with
 `sequence` makes two requests and multiplies their answers, giving
-$1 \cdot 0 = 0$. The test thus detects whether a combinator repeats the
+$1 \cdot 0 = 0$.
+
+The test thus detects whether a combinator repeats the
 request: a `map_result` that requested again would return $0$, and a
-`sequence` that reused the first answer would return $1$.
+`sequence` that reused the first answer would return $1$. The following block
+declares the effect and the two handlers, defines the fixtures, and states
+the test.
 
 ```qvr
 effect Branch
@@ -222,9 +227,12 @@ since it resumes its continuation twice, and QVR resumes a continuation more
 than once only if every value pending in it can be duplicated. The
 continuations inside the two combinators hold a function argument, which
 cannot be duplicated, while the continuations in these tests hold only real
-numbers. The combinators are thus tested under `replay`, whose clause has
+numbers.
+
+The combinators are thus tested under `replay`, whose clause has
 grade `1`, and the arithmetic of (7) and (8) is tested here on computations
-with the same sequence of requests that the combinators would produce.
+with the same sequence of requests that the combinators would produce. The
+following block states the two marginalization tests.
 
 ```qvr
 define marginal_shared() : Real !{} =

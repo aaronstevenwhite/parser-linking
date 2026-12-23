@@ -3,7 +3,7 @@ title: "Generators and measurements in the neural recordings"
 description: "A linearized hemodynamic kernel for fMRI, lead-field source predictions for EEG and MEG, and autoregressive sensor noise scores."
 ---
 
-A measure of a parser's state must be carried to a sensor or a voxel before it can be compared with a recording. A parser yields timed measures, such as the expected number of outstanding predictions before a scan and the change in retained probability mass after it, whereas a recording yields sensor or regional values on an acquisition clock. Comparing the two requires a statement of what the measures drive and how that quantity reaches the instrument, since a regression of raw sensor values on word-locked predictors leaves both implicit.
+A measure of a parser's state must be mapped to a sensor or a voxel before it can be compared with a recording. A parser yields timed measures, such as the expected number of outstanding predictions before a scan and the change in retained probability mass after it, whereas a recording yields sensor or regional values on an acquisition clock. Comparing the two requires a statement of what the measures drive and how that quantity reaches the instrument, since a regression of raw sensor values on word-locked predictors leaves both implicit.
 
 This module separates two parts of that statement. We refer to the neural or vascular quantity that a measure perturbs as the *generator* and to the map from that quantity to recorded values as the *measurement*. For fMRI, the generator is a vascular state whose response to a brief input is slow and has a fixed shape. For EEG and MEG, the generator is a set of source currents whose sensor pattern is fixed by the recording geometry.
 
@@ -11,7 +11,7 @@ This module separates two parts of that statement. We refer to the neural or vas
 
 ## The vascular model for fMRI
 
-A brief input at a word contributes to a regional BOLD value several seconds later. The fMRI fits describe that contribution with one kernel, the first-order impulse response of a vascular model, and this section states the model, linearizes it at rest, and exports the programs that return its coefficients and sample its response.
+A brief input at a word contributes to a regional BOLD value several seconds later. The fMRI fits describe that contribution with one kernel, the first-order impulse response of a vascular model.
 
 The model is the hemodynamic model of [Friston et al. (2000)](https://doi.org/10.1006/nimg.2000.0630), which couples a flow-inducing signal to the balloon model of [Buxton et al. (1998)](https://doi.org/10.1002/mrm.1910390602). An input $u(t)$ drives a signal $s$, which changes normalized inflow $f$, which in turn changes normalized venous volume $v$ and deoxyhemoglobin content $q$. With signal decay $\tau_s$, feedback $\tau_f$, transit time $\tau_0$, stiffness $\alpha$, efficacy $\epsilon$, and resting oxygen extraction $E_0$, the states follow
 
@@ -30,7 +30,7 @@ $$
 y=V_0\big[k_1(1-q)+k_2(1-q/v)+k_3(1-v)\big],\qquad k_1=7E_0,\quad k_2=2,\quad k_3=2E_0-0.2. \tag{2}
 $$
 
-At rest, $s=0$ and $f=v=q=1$, and thus $y=0$. The [`fmri.vascular`](https://github.com/quivers-dev/timeseries/blob/main/packages/fmri/src/fmri/vascular.qvr.md) module composes the operators in (1) and (2) and their first derivatives at rest. With $x=(s,\,f-1,\,v-1,\,q-1)$ the deviation from rest, the first-order system is $\dot x=Ax+b\,u$ with readout $y\approx c^\top x$, where
+At rest, $s=0$ and $f=v=q=1$, and thus $y=0$. The [`fmri.vascular`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/fmri/src/fmri/vascular.qvr.md) module composes the operators in (1) and (2) and their first derivatives at rest. With $x=(s,\,f-1,\,v-1,\,q-1)$ the deviation from rest, the first-order system is $\dot x=Ax+b\,u$ with readout $y\approx c^\top x$, where
 
 $$
 A=\begin{pmatrix}
@@ -53,7 +53,7 @@ The label is shorthand for the kernel used in the fits. No fit estimates its sha
 
 The parameters are $\tau_s=1.54$, $\tau_f=2.46$, $\tau_0=0.98$, $\alpha=0.33$, and $E_0=0.34$, the rounded values described in Friston et al.'s discussion, with $V_0=0.02$. The efficacy is fixed at $\epsilon=1$, which sets the unit of the drive, since the encoding model's amplitude for each predictor absorbs any common scale.
 
-A potential worry about (3) is that the model in (1) is nonlinear, and a first-order response cannot express the nonlinear effects that Friston et al. characterize. While this is a real restriction, the linear form is what allows the contributions of all words that precede a frame to be summed in one design matrix for an entire chapter. The approximation holds for small perturbations about rest, and it cannot settle whether a nonlinear vascular response would change a comparison.
+The model in (1) is nonlinear, and the first-order response in (3) cannot express the nonlinear effects that Friston et al. characterize. The linear form allows the contributions of all words that precede a frame to be summed in one design matrix for an entire chapter. The approximation holds for small perturbations about rest, and it cannot settle whether a nonlinear vascular response would change a comparison.
 
 The block below imports the Time Series packages that the module uses, instantiates the composed model at these parameters, and exports `vascular`.
 
@@ -106,7 +106,9 @@ $$
 
 A predictor that occurs at a word anchor $\tau$ with amplitude $a$ contributes $a\,h(t-\tau)$ to the frame at time $t$. A predictor held from $\tau^{\mathrm s}$ to $\tau^{\mathrm e}$ contributes $a\,[H(t-\tau^{\mathrm s})-H(t-\tau^{\mathrm e})]$, the integral of the kernel over the lags at which the predictor was present. The fitter interpolates $h$ and $H$ linearly between grid points, taking $h$ to be zero outside the grid, and $H$ to be zero before it and constant after it.
 
-The `vascular_kernel` program, defined in the block below, takes the $n$ states, the readout $c$, the interval widths $t_i-t_{i-1}$ (with zero for the first sample), and the index of each sample's predecessor (with the first sample as its own). It returns the three rows above as a $3\times n$ array. When the raw trace has no positive value, the second and third rows are zero, and the fitter rejects such a kernel.
+The `vascular_kernel` program, defined in the block below, takes the $n$ states, the readout $c$, the interval widths $t_i-t_{i-1}$ (with zero for the first sample), and the index of each sample's predecessor (with the first sample as its own). It returns a `D.Result`: when the raw trace is finite and has a positive value, `D.Ok` of the three rows above as a $3\times n$ array.
+
+The program refuses two kinds of trace. A trace with a value that is not finite gives `D.Err(NonfiniteResponse)`, which is checked first, and a finite trace with no positive value gives `D.Err(NoPositiveResponse)`, since (ii) divides by the largest value. The fitter raises an error that gives the name of the problem in either case.
 
 ```qvr
 object VascularKernel : Real 1
@@ -145,9 +147,13 @@ export vascular_kernel
 
 ### Tests
 
-The two tests below check the coefficients and the integration at fixed inputs. The first checks six entries of (3) at the parameter values above: $-1/\tau_s$, $\gamma/\tau_0$ with $\gamma\approx0.193411$, $-1/(\alpha\tau_0)$, the drive $\epsilon=1$, and the two nonzero entries of the readout $c=(0,0,0.0304,-0.0876)$. It requires their summed absolute error to be below $10^{-12}$. It then compares all 24 entries of the returned array with (3), each written from the parameters, to within $10^{-12}$, both through `vascular_coefficients` and through the exported `vascular` program.
+The four tests below check the coefficients, the integration, the scaling, and the two refusals at fixed inputs.
+
+The first checks six entries of (3) at the parameter values above: $-1/\tau_s$, $\gamma/\tau_0$ with $\gamma\approx0.193411$, $-1/(\alpha\tau_0)$, the drive $\epsilon=1$, and the two nonzero entries of the readout $c=(0,0,0.0304,-0.0876)$. It requires their summed absolute error to be below $10^{-12}$. It then compares all 24 entries of the returned array with (3), each written from the parameters, to within $10^{-12}$, both through `vascular_coefficients` and through the exported `vascular` program.
 
 The second test reads volume from three states spaced 0.5 and 1.5 seconds apart, where the readout yields 0, 2, and −1. After scaling by the peak, (5) gives a signed area of 0.25 over the first interval and 0.625 after the second.
+
+The third test distinguishes the largest value from the largest magnitude. With readouts 0, 1, and −3 at the same spacing, the kernel is the raw trace divided by 1, and (5) gives 0.25 and then −1.25, where division by the magnitude 3 would give other values. The fourth requires `NoPositiveResponse` for a trace that is zero throughout and for one whose values are −1 and −2, and `NonfiniteResponse` for a trace that contains positive or negative infinity.
 
 ```qvr
 define linearization_fixture() : Bool !{} =

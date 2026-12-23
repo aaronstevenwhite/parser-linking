@@ -7,10 +7,12 @@ The [surprisal](https://en.wikipedia.org/wiki/Information_content) of a word is
 among the most widely used predictors of processing difficulty
 ([Hale, 2001, §4](https://doi.org/10.3115/1073336.1073357);
 [Levy, 2008, §2](https://doi.org/10.1016/j.cognition.2007.05.006)), but a
-single number does not answer this question. A word may be improbable because
+single number does not say why a word is improbable. A word may be improbable because
 it forces an improbable analysis, as *fell* does in *the horse raced past the
 barn fell*, or because it is a rare word in an expected position, as
-*aardvark* is after *the*. A parser offers a way to separate the two. It
+*aardvark* is after *the*.
+
+The two can be separated with a parser, which
 licenses a set of outcomes at each word, such as the word's syntactic category
 or the parser action it triggers, and the observed word changes the
 distribution over those outcomes.
@@ -25,7 +27,7 @@ two scores are nonnegative and sum to the surprisal.
 [Roark et al. (2009, §3.2, eqs. 8 and 9)](https://doi.org/10.3115/1699510.1699553)
 pursue a similar aim by dividing the steps of a top-down derivation into
 syntactic and lexical ones, which yields a syntactic and a lexical surprisal
-that also sum to the total. The division here is instead stated for any
+that also sum to the total. The division here is stated for any
 outcome variable that has a joint distribution with the word, and so it does
 not depend on the parsing strategy.
 
@@ -68,7 +70,9 @@ Three limiting cases indicate what the two scores track. First, if the word
 determines the outcome, so that $q$ puts all its mass on one outcome $z^\ast$,
 then (3) reduces to the chain rule $s(w) = s(z^\ast) + s(w \mid z^\ast)$: the
 formal score is the surprisal of the outcome and the lexical score is the
-surprisal of the word within it. Second, if the outcome determines the word,
+surprisal of the word within it.
+
+Second, if the outcome determines the word,
 as it does when outcomes are complete analyses of the prefix, then
 $s(w \mid z) = 0$ wherever $q(z) > 0$, the lexical score vanishes, and (3)
 is the identity between surprisal and the divergence over analyses shown by
@@ -99,26 +103,30 @@ $$
 $$
 
 and so the two scores sum to the surprisal exactly when the posterior sums to
-one. The function checks neither condition and reports no failure. The caller
+one. Two properties in the tests below check (5) on generated inputs, with
+three outcomes and with one.
+
+The function checks neither (2) nor the normalization of the posterior, and
+it reports no failure. The caller
 is thus responsible for passing a normalized posterior and for computing the
 prior and the posterior from one joint distribution, with the same projection
 from analyses to outcomes in both.
 
 Three conventions make (4) agree with (3).
 
-1. *The index covers the support of the posterior.* The sums in (3) range
+1. The index covers the support of the posterior, since the sums in (3) range
    over the outcomes with $q(z) > 0$. An outcome that the word excludes
    contributes nothing to either sum and has no finite posterior log
    probability, and so it is left out of the arrays.
-2. *The prior is not renormalized.* The prior log probabilities are those of
+2. The prior is not renormalized. The prior log probabilities are those of
    the original distribution over all outcomes, including the ones the word
    excludes, and so the $p_i$ may sum to less than one. Renormalizing the
    prior over the $n$ indexed outcomes would subtract $-\log \sum_i p_i$ from
    the formal score. That quantity is the part of the update that consists in
    excluding outcomes, and in the first limiting case above it is all of the
    update.
-3. *The unit is the caller's.* Nothing in (4) fixes the base of the logarithm.
-   The scores are in nats if the three logarithmic inputs are, and in bits if
+3. Nothing in (4) fixes the base of the logarithm, and so the caller chooses
+   the unit. The scores are in nats if the three logarithmic inputs are, and in bits if
    they are.
 
 The code below declares the record of scores and defines `decompose`, which is
@@ -142,7 +150,11 @@ export define decompose[n : Nat](
 ## Tests
 
 The three tests take outcomes to be syntactic categories, and each checks (4)
-on one set of inputs.
+on one set of inputs. The two properties that follow them draw the surprisal
+and the three arrays without constraint, for three outcomes and for one, and
+require the sum of the two scores to equal $s(w) \sum_i q_i$ exactly, which
+is (5). They do not constrain the inputs to satisfy (2), and so they support
+(5) and say nothing about the agreement of (4) with (3).
 
 The first is the first limiting case. The observed word has one possible
 category, whose prior log probability is $-1$, and the word's surprisal is
@@ -161,10 +173,13 @@ $\tfrac{1}{4}$ and $\tfrac{1}{16}$, with the remaining $\tfrac{11}{16}$ on
 categories the word excludes, and the word has probability $\tfrac{1}{16}$, a
 surprisal of $4$ bits. If the word has probability $\tfrac{1}{8}$ in the first
 category and $\tfrac{1}{2}$ in the second, the posterior is
-$(\tfrac{1}{2}, \tfrac{1}{2})$. By (4), the formal score is
+$(\tfrac{1}{2}, \tfrac{1}{2})$.
+
+By (4), the formal score is
 $\tfrac{1}{2}(-1 + 2) + \tfrac{1}{2}(-1 + 4) = 2$ bits. The lexical score is
 $4 - 2 = 2$ bits, which agrees with the lexical term of (3),
-$\tfrac{1}{2} \cdot 3 + \tfrac{1}{2} \cdot 1 = 2$.
+$\tfrac{1}{2} \cdot 3 + \tfrac{1}{2} \cdot 1 = 2$. The following block states
+the three tests and the two properties.
 
 ```qvr
 define deterministic() : Real * Real !{} =

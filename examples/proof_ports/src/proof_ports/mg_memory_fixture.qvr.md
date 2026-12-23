@@ -35,7 +35,7 @@ $$
 
 The two proofs derive the same string, but the prediction for *Jo* waits two steps in $d_1$ and four in $d_2$, while the parser works through the nested head. Thus $\mathrm{MaxT}(d_1) = 2$ and $\mathrm{MaxT}(d_2) = 4$, and $\mathrm{change}_{\mathrm{MaxT}}(G, d_1, d_2) = 2$. Only *Jo* in $d_2$ has a nontrivial tenure, so $\mathrm{SumT}(d_2) = 4$ and $\mathrm{Box}(d_2) = 1$, against zero for both in $d_1$. Neither proof has a mover.
 
-`replay_agrees` checks the leaf rows of (8) and (9) against expected tenures passed as arguments. It first confirms through [`grammar.address`](https://github.com/quivers-dev/grammars/blob/main/packages/grammar/src/grammar/address.qvr.md) that the addresses compared are the leaves located at tokens 0 and 1, and then compares the tenure of each. The workspace check [`test_mg_replay_memory.py`](../../../../checks/test_mg_replay_memory.py) calls it with leaf tenures recorded from the FeatureMG parser described in the [parser guide](../../../recordings/src/recordings/parsers.qvr.md), which builds the same two proofs. That check requires agreement on each proof and disagreement when the nested proof is paired with the tenures of the direct one.
+`replay_agrees` checks the leaf rows of (8) and (9) against expected tenures passed as arguments. It first confirms through [`grammar.address`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/grammar/src/grammar/address.qvr.md) that the addresses compared are the leaves located at tokens 0 and 1, and then compares the tenure of each. The workspace check [`test_mg_replay_memory.py`](../../../../checks/test_mg_replay_memory.py) calls it with leaf tenures recorded from the FeatureMG parser described in the [parser guide](../../../recordings/src/recordings/parsers.qvr.md), which builds the same two proofs. That check requires agreement on each proof and disagreement when the nested proof is paired with the tenures of the direct one.
 
 A potential worry is that this agreement might be taken to validate the measures used in the recording examples. While it shows that the two implementations assign the same tenures to the overt leaves of these two completed proofs, it cannot bear on the prefix measures of that parser, which answer a different question. A prediction held at a prefix can inherit an earlier starting step from the head it continues, and each prefix has a distribution over retained analyses in place of one proof.
 
@@ -45,6 +45,7 @@ import grammar.derivation as V
 import mg.chains as G
 import mg.derivations as T
 import mg.memory as K
+import mg.memory.leaves as Leaves
 import proof_ports.mg as P
 import proof_ports.mg_memory as Memory
 import state_measures as M
@@ -89,7 +90,7 @@ define head_address(nested : Bool) : D.List[Int] !{} =
 
 define replay_agrees(nested : Bool, first : Int, second : Int) : Bool !{} =
     let (grammar, proof) <- fixture(nested)
-    let located <- K.locate(grammar.rules, grammar.lexicon, grammar.start, proof)
+    let located <- Leaves.locate(grammar.rules, grammar.lexicon, grammar.start, proof)
     let visits <- K.annotate(grammar.rules, grammar.lexicon, grammar.start, proof)
     case (located, visits)
         (D.Some(tree), D.Some(rows)) =>
@@ -243,4 +244,4 @@ test "a proof with movers sets the size-based fields" =
     expect measures_equal(true, D.Cons(3.0, D.Cons(6.0, D.Cons(2.0, D.Cons(2.0, D.Cons(4.0, D.Cons(6.0, D.Nil)))))))
 ```
 
-These measures idealize the parser as one that never pursues a wrong analysis, and they are relative to an analysis, which is what allows them to compare structural proposals. For the annotation itself, including repeated and silent leaves and the identification of movement dependencies, see [`mg.memory`](https://github.com/quivers-dev/grammars/blob/main/packages/mg/src/mg/memory.qvr.md) and its [worked example](https://github.com/quivers-dev/grammars/blob/main/packages/mg/src/mg/examples/memory.qvr.md). For a verdict that is available at a prefix, see [`proof_ports.mg`](mg.qvr.md).
+These measures idealize the parser as one that never pursues a wrong analysis, and they are relative to an analysis, which is what allows them to compare structural proposals. For the annotation itself, including repeated and silent leaves and the identification of movement dependencies, see [`mg.memory`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/mg/src/mg/memory.qvr.md) and its [worked example](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/mg/src/mg/examples/memory.qvr.md). For a verdict that is available at a prefix, see [`proof_ports.mg`](mg.qvr.md).

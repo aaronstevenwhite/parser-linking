@@ -17,7 +17,9 @@ The types in the block below represent the two descriptions. A `Trace[h](Counts)
 
 `counts` implements $q$. It replaces each list of dependencies by its length and leaves the times, the available words, and `h` unchanged, so the type checker establishes that taking counts cannot turn a history of one horizon into a history of the other.
 
-`fiber` constructs $\rho$ from a history of counts and a list of detailed histories with weights. It returns `DifferentHistory` if a listed history does not have the given counts, where two histories of counts agree only if their frames have equal times, equal numbers of available words, and equal counts. It returns `InvalidWeight` if a weight is negative or not finite, or if the sum of the weights is not finite, and `EmptyFiber` if the weights sum to zero, which includes the empty list. On success it keeps the unnormalized weights together with their sum, and $\rho$ assigns each listed history its weight divided by that sum. `fiber` does not check that the listed histories are distinct or that they exhaust the histories with the given counts.
+`fiber` constructs $\rho$ from a history of counts and a list of detailed histories with weights. It returns `DifferentHistory` if a listed history does not have the given counts, where two histories of counts agree only if their frames have equal times, equal numbers of available words, and equal counts. It returns `InvalidWeight` if a weight is negative or not finite, or if the sum of the weights is not finite, and `EmptyFiber` if the weights sum to zero, which includes the empty list.
+
+The members are read in order, each for its counts and then for its weight, and the first refused member decides the problem that `fiber` returns. On success it keeps the unnormalized weights together with their sum, and $\rho$ assigns each listed history its weight divided by that sum. `fiber` does not check that the listed histories are distinct or that they exhaust the histories with the given counts.
 
 `lift` applies a model based on counts to a detailed history by composing it with `counts`. None of these definitions has an effect.
 
@@ -130,9 +132,13 @@ $$\pi_f = \pi + \gamma\, (D(f) - p)$$
 
 has average $\pi$ under $\rho$ for any $\gamma$, since $D(f) - p$ has mean zero. Because each recording as a whole comes from one of the two distributions, the probability of the late response determines the distribution of entire recordings, and the refinement equation above thus holds for every set $B$.
 
-A `BinaryLaw[L]` holds the early response, the late response, and the probability of the late one, for any type `L` of responses. `centered` constructs the detailed model from a `Fiber`, a `BinaryLaw`, the coefficient $\gamma$, and the indicator $D$, and it computes $p$ from the fiber. It returns `InvalidProbability` unless $\pi$, $\pi - \gamma p$, and $\pi + \gamma (1 - p)$ all lie in $[0, 1]$, that is, unless $\pi$ and $\pi_f$ are probabilities for both values of $D$. The requirement applies even if one of the values has probability zero under $\rho$, so that the model can also be used with another distribution over the same histories.
+A `BinaryLaw[L]` holds the early response, the late response, and the probability of the late one, for any type `L` of responses. The indicator $D$ is a function from a detailed history to a `D.Result[Problem, Bool]`, so that an indicator defined only for histories of one form can refuse the others. `centered` constructs the detailed model from a `Fiber`, a `BinaryLaw`, the coefficient $\gamma$, and the indicator, and it computes $p$ from the fiber.
 
-`fine_law` evaluates $\pi_f$ at a detailed history, and it returns `DifferentHistory` if the counts of that history differ from those of the reference. `marginal_law` takes a second `Fiber` over the same history of counts, which represents an experiment in which $D$ has average $p'$, and returns the model in which the late response has probability $\pi + \gamma (p' - p)$. It returns `DifferentHistory` if the two fibers have different counts. The module does not prove either identity for arbitrary fibers; the test in the next section checks both at one pair of histories.
+`centered` returns `InvalidProbability` unless $\pi$, $\pi - \gamma p$, and $\pi + \gamma (1 - p)$ all lie in $[0, 1]$, that is, unless $\pi$ and $\pi_f$ are probabilities for both values of $D$. The requirement applies even if one of the values has probability zero under $\rho$, so that the model can also be used with another distribution over the same histories. If the indicator refuses a history of the fiber, `centered` returns that refusal.
+
+`fine_law` evaluates $\pi_f$ at a detailed history. It returns `DifferentHistory` if the counts of that history differ from those of the reference, and it returns the indicator's refusal if the indicator refuses the history. `marginal_law` takes a second `Fiber` over the same history of counts, which represents an experiment in which $D$ has average $p'$, and returns the model in which the late response has probability $\pi + \gamma (p' - p)$. It returns `DifferentHistory` if the two fibers have different counts.
+
+The module does not prove, for arbitrary fibers, that the detailed model has average $\pi$ under $\rho$ or that a second fiber gives $\pi + \gamma (p' - p)$. The tests of the next section check both identities at one pair of histories, and a property there checks both for that pair under generated weights, probabilities, and coefficients. The following block defines `BinaryLaw`, `centered`, `fine_law`, and `marginal_law`.
 
 ```qvr
 family BinaryLaw[L : Type] : Type
@@ -209,9 +215,9 @@ define marginal_law[L : Type, h : M.Horizon]( refined : Refinement[L, h], design
         return D.Err(DifferentHistory)
 ```
 
-## An experiment that distinguishes them
+## An experiment that distinguishes the two models
 
-Let 1, 2, and 1 dependencies be open at 0, 1, and 2 seconds, with 1, 2, and 3 words available. In one history, the older dependency remains open at the end, and in the other, the younger one does. `example_trace` builds the two histories, and `older_survives` implements $D$, which is 1 for the first: it is true when the single dependency in the third frame was opened at time 0.
+Let 1, 2, and 1 dependencies be open at 0, 1, and 2 seconds, with 1, 2, and 3 words available. In one history, the older dependency remains open at the end, and in the other, the younger one does. `example_trace` builds the two histories, and `older_survives` implements $D$, which is 1 for the first: it returns true when the single dependency in the third frame was opened at time 0. It is defined only for histories of this form, and it returns `UnexpectedHistory` for a history that does not have exactly three frames or whose third frame does not hold exactly one open dependency.
 
 With the two histories equally probable, $p = 1/2$. Let $\pi = 2/5$ and $\gamma = 1/5$. The detailed model then gives the late response probability $1/2$ in the first history and $3/10$ in the second, with average $2/5$. If an experiment makes the first history three times as probable as the second, so that $p' = 3/4$, the probability becomes
 
@@ -219,9 +225,23 @@ $$\tfrac25 + \tfrac15\big(\tfrac34 - \tfrac12\big) = \tfrac{9}{20},$$
 
 while the model based on counts still predicts $2/5$.
 
-Each response is represented by a single EEG recording of four samples, $(0, 1, 0, 0)$ for the early response and $(0, 0, 1, 0)$ for the late one. Both are zero at the first and last samples, so a recording of those samples alone would have the same distribution under the two models in any experiment. This last statement follows from the two vectors and is not among the checks.
+Each response is represented by a single EEG recording of four samples, $(0, 1, 0, 0)$ for the early response and $(0, 0, 1, 0)$ for the late one. `mass` gives the probability that a `BinaryLaw` assigns to a recorded window. It is the weight of the program `window_law`, which marginalizes the response with a `Categorical` and observes the window under the declared distribution `Recorded`, whose log mass is zero at its own window and negative infinity elsewhere. `mass` reads that weight by running the program under `std.weights.weigh`.
 
-The test evaluates `compares`, which checks four equalities to within $10^{-12}$ in double precision: (i) under the reference distribution, the detailed model gives the early and late recordings the probabilities $3/5$ and $2/5$ of the model based on counts; (ii) the late response has probability $1/2$ in the first history and $3/10$ in the second; (iii) the changed design gives $9/20$; and (iv) $\gamma = 0$ returns $\pi = 2/5$ in the first history. It also requires `centered` to reject $\gamma = 1$ with `InvalidProbability`, since that coefficient would give the second history the probability $-1/10$.
+Both recordings are zero at the first and last samples, so a recording of those samples alone would have the same distribution under the two models in any experiment. A test checks this statement for the calibration law and for the law of the changed design.
+
+The first test evaluates `compares`, which checks four equalities to within $10^{-12}$ in double precision: (i) under the reference distribution, the detailed model gives the early and late recordings the probabilities $3/5$ and $2/5$ of the model based on counts; (ii) the late response has probability $1/2$ in the first history and $3/10$ in the second; (iii) the changed design gives $9/20$; and (iv) $\gamma = 0$ returns $\pi = 2/5$ in the first history. It also requires `centered` to reject $\gamma = 1$ with `InvalidProbability`, since that coefficient would give the second history the probability $-1/10$.
+
+Seven tests reach the refusals of `fiber`, `fine_law`, and `marginal_law`. They use `shifted_trace`, which has the open dependencies and available words of the first history and its third frame at 2.5 seconds in place of 2. `fiber` returns `EmptyFiber` for the empty list, `InvalidWeight` for a member of weight $-1$ and for a member of infinite weight, and `DifferentHistory` when `shifted_trace` is listed with the first history. A member of infinite weight followed by `shifted_trace` gives `InvalidWeight`, since each member's weight is checked as it is added and before a later member is read.
+
+`fine_law` applied to `shifted_trace`, and `marginal_law` applied to a fiber over the counts of `shifted_trace`, both return `DifferentHistory` for the refinement with $\gamma = 1/5$. A history that differs from the first only in having 2 words available in its third frame is likewise refused by `fiber` with `DifferentHistory`. `centered` returns `InvalidProbability` for $\pi = 4/5$ with $\gamma = 4/5$, whose refined probability exceeds one in the first history, and for a base law with $\pi = 5/4$.
+
+One test masks the two responses to the first and last samples and evaluates `mass` under the calibration law, with $\pi = 2/5$, and under the law of the changed design, with $9/20$. Both give the all-zero recording mass 1 and the late window mass 0 on the masked samples, while on the whole window the two laws give the late recording $2/5$ and $9/20$.
+
+Two tests reach the refusals of `older_survives`. The indicator returns `UnexpectedHistory` for a history of two frames and for a history whose third frame holds two dependencies, and `fine_law` returns `DifferentHistory` for the latter, since its counts differ from the reference. The indicator also returns `UnexpectedHistory` for a history of no, one, or four frames and for a third frame with no open dependency.
+
+The property draws four weights, a base probability, and a coefficient, and builds a reference fiber and a changed design over the two example histories from the absolute values of the weights. The base probability $b$ lies in $(0, 1]$ and the coefficient lies strictly between $-b(1 - b)$ and $b(1 - b)$, so every draw is an admissible model. The property requires `marginal_law` at the reference fiber to return $b$ exactly, `marginal_law` at the changed design to return $b + \gamma (q - p)$, and `fine_law` to return $b + \gamma (1 - p)$ and $b - \gamma p$ at the two histories, where $p$ and $q$ are the shares of the first history in the two fibers. A fiber whose weights are both zero must be refused as `EmptyFiber`.
+
+The property thus supports the two identities for these two histories under the generated values. It draws no inadmissible coefficient, and the refusal of such a coefficient is covered by the fixed tests above. The following block defines the two example histories, the indicator, and the program `window_law`, and it states the tests and the property.
 
 ```qvr
 family EEGWindow : Type = Real[Fin 4]

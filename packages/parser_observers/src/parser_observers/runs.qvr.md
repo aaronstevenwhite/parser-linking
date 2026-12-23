@@ -6,14 +6,14 @@ description: "Prefix reports pairing each parser observation with its occurrence
 A linking hypothesis that relates a parser to a reading time or a
 sampled signal assigns each word a quantity computed from the parser's state
 ([Hale, 2001, §4](https://doi.org/10.3115/1073336.1073357)). Using that
-quantity as a predictor requires two things beyond its value: which occurrence
+quantity as a predictor requires two further facts: which occurrence
 in the input triggered the computation, and how much of the input the parser
 had consumed when the value could first be computed. Without the second, a
 quantity that depends on later words could be attributed to an earlier one,
 and a model of the response at the earlier word would then be conditioned on
 input that the comprehender had not yet received.
 
-This module records both. An incremental parser is treated as a
+We treat an incremental parser as a
 [transition system](https://en.wikipedia.org/wiki/Transition_system) in the
 sense of
 [Nivre (2008, §3, Definition 4)](https://doi.org/10.1162/coli.07-056-R1-07-027),
@@ -21,7 +21,7 @@ with one difference: where Nivre's transitions are single parser actions, a
 transition here consumes exactly one input and may stand for several actions.
 A *prefix report* is an observation of one transition together with the
 occurrence that triggered it and the length of the prefix consumed. The module
-then states the property that gives the length its meaning, which is that a
+then states the property that the length is meant to guarantee, which is that a
 report at a prefix depends only on that prefix, and says which cases the
 property leaves to the adapter.
 
@@ -45,18 +45,18 @@ $\delta$ can perform as many internal steps as the parser takes between two
 inputs.
 
 An observation reads a transition. Following
-[`state_measures`](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/state_measures/src/state_measures.qvr.md),
+[`state_measures`](../../../state_measures/src/state_measures.qvr.md),
 the pair of states on either side of an input is a *step view* at the prefix
 horizon, and a
-[parameterized](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/state_measures/src/state_measures/weighted.qvr.md)
+[parameterized](../../../state_measures/src/state_measures/weighted.qvr.md)
 observation is a function $f : P \times (S \times S) \to A$ from parameters
 and a step view to a value. An observation of a single state is the special
 case in which $f$ ignores the first state of the pair.
 
 ## Reports
 
-Each input has an occurrence identifier $o_t$, which names the position in the
-stimulus that $w_t$ occupies and stays attached to every value computed there.
+Each input has an occurrence identifier $o_t$, which identifies the position in
+the stimulus that $w_t$ occupies, and every value computed there is stored with it.
 For parameters $\theta \in P$, the report at $t$ is the triple
 
 $$
@@ -75,14 +75,10 @@ A report is indexed by the horizon at which its value was obtained.
 a function that accepts only prefix reports cannot be given a replayed one.
 `report_payload` forgets the index for code that treats the two alike.
 
-`Candidate` is a record for one of several weighted alternatives, with an
-identifier, the logarithm of a weight, and a value. An observation that
-reports on several analyses or several events at one occurrence returns a
-list as its value, and the report contains the list. No function in this
-module consumes a `Candidate`. The record fixes a common format for such
-lists.
+An observation that reports on several analyses or several events at one
+occurrence returns a list as its value, and the report contains the list.
 
-The code below declares inputs, payloads, reports, and candidates.
+The code below declares inputs, payloads, and reports.
 
 ```qvr
 import std.data as D
@@ -107,7 +103,7 @@ export define report_payload[A : Type, h : M.Horizon](report : Report[A](h)) : P
 
 ## Scanning an input
 
-`scan` computes the sequence $r_1, \ldots, r_n$ of (2) in one pass, as a left fold over the input. The recursion $\mathrm{run}$ in (3) specifies it: from the previous state and the current availability, it applies $\delta$ to obtain the next state, evaluates the observation on the pair, and continues with the rest of the input:
+`scan` computes the sequence $r_1, \ldots, r_n$ of (2) in one pass, as a left fold over the input. The recursion $\mathrm{run}$ in (3) specifies it. From the previous state and the current availability, it applies $\delta$ to obtain the next state, evaluates the observation on the pair, and continues with the rest of the input:
 
 $$
 \mathrm{run}(s, t, \varepsilon) = \varepsilon, \qquad
@@ -123,6 +119,12 @@ $n$.
 have the empty
 [effect row](https://quivers.dev/reference/qvr/effects-and-handlers/) `!{}`,
 and the type of the result records the prefix horizon of every report.
+
+The definition below computes (3) with `std.data.fold_left`. The accumulator
+holds the current state, the availability of the next report, and the reports
+so far in reverse order, and `std.data.reverse` restores the order of the
+input at the end. We do not use the native `scan` construct of QVR here, since
+it accepts only a tensor of inputs and refuses a `std.data.List`.
 
 ```qvr
 # Step receives one newly available input. The adapter owns the initial state.
@@ -177,11 +179,11 @@ An adapter can satisfy (4) while still consulting the full sentence. It might
 place the complete input in the initial state, or it might attach to each
 $w_t$ a value computed from later words, such as a tag assigned by a model
 that reads the sentence in both directions. While `scan` cannot detect either
-case, (4) is stated relative to $s_0$ and to the inputs themselves, and so it
-localizes the question: a report at $t$ is free of later input just in case
-$s_0$ and $w_1 \cdots w_t$ are. The property thus cannot certify an adapter,
-though it does reduce the audit of an adapter to an audit of what it passes
-to `scan`.
+case, (4) is stated relative to $s_0$ and to the inputs themselves, and so a
+report at $t$ is free of later input just in case $s_0$ and
+$w_1 \cdots w_t$ are. The property thus does not establish that an adapter is
+free of later input, though checking an adapter reduces to checking what it
+passes to `scan`.
 
 Availability is an upper bound on the input that a report depends on, and it
 need not be the least such bound. A report whose observation ignores its view,
@@ -199,6 +201,10 @@ The first test checks one instance of (4) at $t = 1$. Both runs begin with the
 input 3 at the occurrence `first`, and they differ in the second input, which
 is 4 in one run and −9 in the other. The first report has occurrence `first`,
 availability 1, and value 6 in both.
+
+The property at the end of this section
+checks (4) on generated inputs. The following block defines the fixtures and
+states the first test.
 
 ```qvr
 define scaled_change(scale : Int, view : M.View[Int, M.Prefix](M.Step)) : Int !{} =
@@ -234,6 +240,16 @@ test "a prefix report does not depend on an unseen suffix" =
 The second test checks (3) on two inputs. The run over the inputs 3 and 4
 yields exactly two reports, the second with occurrence `next`, availability 2,
 and value 8, and the run over the empty input yields none.
+
+The property that follows the second test draws a scale $\theta$, a prefix, and
+two continuations, each a list of pairs of an occurrence and an integer.
+`causal` scans the prefix alone and the prefix followed by each continuation,
+and requires that the scan of the prefix yield one report per input and that
+the first reports of both longer scans equal it in occurrence, availability,
+and value. The property thus supports (4) for this accumulator and this
+observation on the generated lists, and the induction above is the argument
+for other parsers. The following block states the second test and the
+property.
 
 ```qvr
 define counts_inputs() : Bool !{} =
@@ -285,9 +301,9 @@ property "the reports up to a cut do not depend on the input after it" forall (s
     expect causal(scale, prefix, left, right)
 ```
 
-The [prefix recognition example](https://github.com/aaronstevenwhite/parser-linking/blob/main/examples/proof_ports/src/proof_ports/mg.qvr.md)
+The [prefix recognition example](../../../../examples/proof_ports/src/proof_ports/mg.qvr.md)
 applies `scan` to a Minimalist Grammar recognizer, and
-[`timecourse`](https://github.com/quivers-dev/timeseries/blob/main/packages/timecourse/src/timecourse.qvr.md)
+[`timecourse`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/timecourse/src/timecourse.qvr.md)
 places the occurrence and availability of each report on a recording clock.
 
 ## References

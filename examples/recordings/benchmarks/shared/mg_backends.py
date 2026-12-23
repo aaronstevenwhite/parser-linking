@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from hashlib import file_digest
 from pathlib import Path
 import re
@@ -65,21 +66,85 @@ def parser_word(word: str) -> str:
     return word if any(character.isalnum() for character in word) else ""
 
 
-def trf_readout(row, *, extra=None) -> Readout:
+def trf_readout(
+    row: Mapping[str, float | int | None], *, extra: dict[str, float] | None = None
+) -> Readout:
+    """Read one FeatureMG word row as a parser readout.
+
+    A failed scan leaves the quantities of the current word unavailable, and
+    the readout holds zero for each of them alongside its failure flag. The
+    quantities of the previous word come from the beam before the scan, which
+    is still observed when the scan fails, so they are read as they are.
+
+    Parameters
+    ----------
+    row : Mapping of str to float, int or None
+        The FeatureMG measures of one word, with its failure and truncation
+        flags and its operation counts.
+    extra : dict of str to float, optional
+        Further measures that the readout holds beside those of
+        ``TRF_MEASURES``.
+
+    Returns
+    -------
+    Readout
+        The readout of the word.
+
+    Raises
+    ------
+    ValueError
+        If a measure is missing from a row whose scan succeeded, or a measure
+        of the previous word is missing from any row.
+    """
     truncated = bool(row["search_truncated"])
     failed = bool(row["parse_failure"])
-    # The pre-scan beam can still be observed if the current scan fails.
-    measures = {
-        name: float(row[source]) if row[source] is not None else 0.0
-        for name, (source, _) in TRF_MEASURES.items()
-    }
+    measures = {}
+    for name, (source, horizon) in TRF_MEASURES.items():
+        value = row[source]
+        if value is not None:
+            measures[name] = float(value)
+        elif failed and horizon == "current_word":
+            measures[name] = 0.0
+        elif failed:
+            raise ValueError(
+                f"FeatureMG row has no {name} ({source}) although the beam before "
+                f"the failed scan is observed"
+            )
+        else:
+            raise ValueError(f"FeatureMG row has no {name} ({source}) after a successful scan")
     return Readout(
-        merge=0.0 if failed else float(row["merge_count"]),
-        move=0.0 if failed else float(row["move_count"]),
+        merge=0.0 if failed else _count(row, "merge_count"),
+        move=0.0 if failed else _count(row, "move_count"),
         failed=failed,
         truncated=truncated,
         measures=measures if extra is None else {**measures, **extra},
     )
+
+
+def _count(row: Mapping[str, float | int | None], field: str) -> float:
+    """Return an operation count of a successful scan.
+
+    Parameters
+    ----------
+    row : Mapping of str to float, int or None
+        The FeatureMG measures of one word.
+    field : str
+        The name of the count.
+
+    Returns
+    -------
+    float
+        The count.
+
+    Raises
+    ------
+    ValueError
+        If the row has no count.
+    """
+    value = row[field]
+    if value is None:
+        raise ValueError(f"FeatureMG row has no {field} after a successful scan")
+    return float(value)
 
 
 _PARTS = re.compile(r"\(|\)|[^()\s]+")

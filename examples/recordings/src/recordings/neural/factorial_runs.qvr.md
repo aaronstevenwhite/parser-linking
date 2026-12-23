@@ -3,7 +3,9 @@ title: "Running the crossed EEG and MEG fits"
 description: "Commands that reproduce the scores of the factorial design for GPT-2 Small and OLMo 2 1B on the EEG and MEG pools."
 ---
 
-This page gives the commands that reproduce the scores that the [factorial design](factorial.qvr.md) reports for GPT-2 Small and OLMo 2 1B on the EEG and MEG pools. Those scores depend on four computations in sequence: a parser run over every word, a language-model score for every candidate word in every left context, a decomposition of those scores, and 12 fit reports per partition, each of which covers all 44 parser measures. The sequence can be entered at two points. The first route refits the reported comparisons from the published predictor tables, and needs the public recordings but no parser or language model. The second recomputes the tables themselves, and needs the FeatureMG runtime and model.
+The scores that the [factorial design](factorial.qvr.md) gives for GPT-2 Small and OLMo 2 1B on the EEG and MEG pools depend on four computations in sequence: a parser run over every word, a language-model score for every candidate word in every left context, a decomposition of those scores, and 12 fit reports per partition that each cover all 44 parser measures. The commands below enter that sequence at one of two points.
+
+The first route, the replay, refits the comparisons from the published predictor tables, and needs the public recordings but no parser or language model. The second, regeneration, recomputes the tables themselves, and needs the FeatureMG runtime and model.
 
 The replay comes first, followed by each stage of regeneration in order (parser measures, candidate scores, the formal and lexical decomposition, the matched fits, and the contrasts) and then the stages for further checkpoints. Run every command from the repository root in the [reference recording environment](../reproduce.qvr.md#reference-environment).
 
@@ -21,13 +23,15 @@ python -m examples.recordings.benchmarks.reproduce prepare \
   --prepared "$prepared" --cache "$cache" --only eeg meg
 ```
 
-The predictor tables are published as `parser-linking-anchor-predictors.zip`, an asset of the `v0.2.0` release of this repository. The `fetch` stage of the [replay driver](../../../benchmarks/reproduce.py), shown next, downloads the archive into `examples/neural_anchor_data/data/` and checks its SHA-256 digest, `0a3309cfb7c245475089186f2f0be31d58560cc8f0e7f13c84c2760f3053200b`.
+The predictor tables are published as `parser-linking-anchor-predictors.zip`, an asset of the pre-release `predictors-2026-12-16` of this repository. The following command runs the `fetch` stage of the [replay driver](../../../benchmarks/reproduce.py), which downloads the archive into `examples/neural_anchor_data/data/` and checks its SHA-256 digest, `0a3309cfb7c245475089186f2f0be31d58560cc8f0e7f13c84c2760f3053200b`.
 
 ```sh
 python -m examples.recordings.benchmarks.reproduce fetch --only anchor
 ```
 
-The [Quivers data manifest](../../../../neural_anchor_data/qvr.toml) declares the archive, and its [lock](../../../../neural_anchor_data/qvr.lock) pins a BLAKE3 digest that Quivers checks when a fit reads the archive. The archive contains the rich FeatureMG controls, the 44-cell measures, the raw word surprisals, and the three formal and lexical score tables for each checkpoint, together with the reference summaries for the fits under `reference/`. Its tables hold event identifiers and predictors only. Recording arrays, transcript strings, and model weights are absent: the recordings come from the preparation step above, and regeneration obtains the model weights separately.
+The [Quivers data manifest](../../../../neural_anchor_data/qvr.toml) declares the archive, and its [lock](../../../../neural_anchor_data/qvr.lock) pins a BLAKE3 digest that Quivers checks when a fit reads the archive.
+
+The archive contains the rich FeatureMG controls, the 44-cell measures, the raw word surprisals, and the three formal and lexical score tables for each checkpoint, together with the reference summaries for the fits under `reference/`. Its tables hold event identifiers and predictors only. Recording arrays, transcript strings, and model weights are absent: the recordings come from the preparation step above, and regeneration obtains the model weights separately.
 
 ### Refit and compare
 
@@ -66,19 +70,17 @@ $$
 
 The stage accepts the replay when both quantities in (1) are at most $10^{-10}$ in each partition, and it exits with status 1 otherwise.
 
-The EEG reference summaries come from the six development and six assessment fits in the 59 average-reference coordinates, and the archive check matched all 1,544 EEG comparisons in each partition exactly. The MEG reference summaries and fit hashes are those of the [first published analysis](https://github.com/aaronstevenwhite/parser-linking/blob/v0.1.0/examples/recordings/neural/FACTORIAL.md#anchor-results), fitted in the [reference environment](../reproduce.qvr.md#reference-environment).
+The EEG reference summaries come from the six development and six assessment fits in the 59 average-reference coordinates, and the archive check matched all 1,544 EEG comparisons in each partition exactly. The MEG reference summaries and fit hashes are those of the [60-channel analysis](https://github.com/aaronstevenwhite/parser-linking/blob/v0.1.0/examples/recordings/neural/FACTORIAL.md#anchor-results) that the [factorial design](factorial.qvr.md#implementation-and-open-comparisons) defines, fitted in the [reference environment](../reproduce.qvr.md#reference-environment).
 
-We also checked one fit from a fresh import in that environment. A refit of the GPT-2 development EEG comparison under the category projection, with the 60-channel EEG likelihood of the first published analysis, reproduced all 7,088 numeric values of its report exactly. Its acoustic feature digests differed for all 39 acquisitions, because regenerated sidecars record their alignment metadata under different fields, as in the [benchmark replay](../reproduce.qvr.md#compare-a-replay-with-the-reference-reports).
+We also checked one fit from a fresh import in that environment. A refit of the GPT-2 development EEG comparison under the category projection, with the EEG likelihood of the 60-channel analysis, reproduced all 7,088 numeric values of its report exactly. Its acoustic feature digests differed for all 39 acquisitions, because regenerated sidecars record their alignment metadata under different fields, as in the [benchmark replay](../reproduce.qvr.md#compare-a-replay-with-the-reference-reports).
 
-The `raw-development` stage repeats the exploratory development comparisons of the rich panel and the intact 44 cells against ordinary surprisal.
+The `raw-development` stage repeats the exploratory development comparisons of the rich panel and the intact 44 cells against ordinary surprisal. The stages run on one machine or under a scheduler. To schedule individual fits, pass `--modality`, `--model`, and `--projection` to `development` or `assessment` with the same prepared data and replay directories, and run `freeze` only after all development fits finish.
 
-The stages run on one machine or under a scheduler. To schedule individual fits, pass `--modality`, `--model`, and `--projection` to `development` or `assessment` with the same prepared data and replay directories, and run `freeze` only after all development fits finish. The full MEG fits require tens of gigabytes of memory, even though the fitter releases the sampled design once it has computed its moments. The replay needs no GPU.
+The full MEG fits require tens of gigabytes of memory, even though the fitter releases the sampled design once it has computed its moments. The replay needs no GPU.
 
 ## Regenerate the predictor tables
 
-Regeneration needs the inputs and runtime in [Parser readouts](../parsers.qvr.md#reference-inputs). Set `recordings=$prepared/decoded` and `pool=$prepared/inventory/pool.json`, set `lexicon` and `checkpoint` to the parser inputs, and give each remaining variable in the commands below a path for its output. The replay driver reads acquisitions in `inventory/runs.tsv` order, so use that order in manual fits when comparing order-sensitive report digests. Keep the parser and recording environments separate.
-
-The commands below produce predictor tables for refitting, whereas the archive preserves the predictors of the reported fits and their receipts.
+Regeneration needs the inputs and runtime in [Parser readouts](../parsers.qvr.md#reference-inputs). Set `recordings=$prepared/decoded` and `pool=$prepared/inventory/pool.json`, set `lexicon` and `checkpoint` to the parser inputs, and give each remaining variable in the commands below a path for its output. The replay driver reads acquisitions in `inventory/runs.tsv` order, so use that order in manual fits when comparing order-sensitive report digests. Keep the parser and recording environments separate. The commands below produce predictor tables for refitting, whereas the archive preserves the predictors of the archived fits and their receipts.
 
 The following figure shows how the tables depend on one another. An arrow runs from each table to the tables computed from it, so the parser measures and the formal and lexical scores are independent until the matched fits join them.
 
@@ -97,12 +99,16 @@ flowchart TD
 
 ### Parser measures
 
-Run the native extraction once with the pinned FeatureMG lexicon and checkpoint. The output of the [measure extraction](../../../benchmarks/neural/prepare_factorial.py) contains event keys, a value and an availability flag for each requested measure, and a receipt with the parser and event digests. Generate the rich controls used by the fitter in the same parser environment. The first command below writes those controls, and the second extracts the measures.
+Run the native extraction once with the pinned FeatureMG lexicon and checkpoint. The output of the [measure extraction](../../../benchmarks/neural/prepare_factorial.py) contains event keys, a value and an availability flag for each requested measure, and a receipt with the parser and event digests. Generate the rich controls used by the fitter in the same parser environment.
+
+The adapter writes every rich readout that the backend declares for every word the parser read, and it stops with an error when one is missing. A word that gave the parser no input receives zeros with `parser_failed` set to 1.
+
+The first command below writes those controls, and the second extracts the measures.
 
 ```sh
-python -m examples.recordings.benchmarks.shared.parser_features \
+python -m examples.recordings.benchmarks.shared.trf_features \
   "$recordings"/eeg-* "$recordings"/meg-* \
-  --backend trf --rich --lexicon "$lexicon" --checkpoint "$checkpoint" --cache "$cache"
+  --rich --lexicon "$lexicon" --checkpoint "$checkpoint" --cache "$cache"
 python -m examples.recordings.benchmarks.neural.prepare_factorial \
   "$recordings"/eeg-* "$recordings"/meg-* \
   --lexicon "$lexicon" --checkpoint "$checkpoint" --cache "$cache" \
@@ -113,7 +119,9 @@ The extraction prints the number of measure cells and acquisitions. The default 
 
 ### Common candidate scores
 
-The [decomposition](factorial_expectations.qvr.md#the-additive-identity) needs, at every word, a probability for each word that could have occurred and the parser's analysis of each. Use a single candidate vocabulary $C$ for the two recording pools and for every language model compared on it. The `support` stage of the [candidate scorer](../../../benchmarks/shared/candidate_words.py) includes each normalized word form attested in the input transcripts. The `weights` stage scores the token sequence of each candidate from a fixed left context $h$, which gives a score $a_M(w,h)$ for model $M$. The normalized scores
+The [decomposition](factorial_expectations.qvr.md#the-additive-identity) needs, at every word, a probability for each word that could have occurred and the parser's analysis of each. Use a single candidate vocabulary $C$ for the two recording pools and for every language model compared on it.
+
+The `support` stage of the [candidate scorer](../../../benchmarks/shared/candidate_words.py) includes each normalized word form attested in the input transcripts. The `weights` stage scores the token sequence of each candidate from a fixed left context $h$, which gives a score $a_M(w,h)$ for model $M$. The normalized scores
 
 $$
 p^C_M(w\mid h)=\frac{\exp a_M(w,h)}{\sum_{v\in C}\exp a_M(v,h)} \tag{2}
@@ -145,7 +153,9 @@ Use `olmo2-1b` in the second command for the other anchor model. Four options of
 - `--split-token-aliases` divides the mass of a token path equally among the forms, for a tokenizer that maps several forms to one path. Record the rule if it is used.
 - `--device auto` places larger checkpoints with Accelerate.
 
-Each scorer accepts a device. Use `--shards N --shard-index I` to select contiguous ranges of the same sorted prefix list. We ran eight shards per anchor model and 64 parser forecast shards. The receipt records the tokenizer, boundary tokens, maximum left context, arithmetic precision, and candidate and weight digests, and the precision must be the same across shards. To combine shards, pass the completed files to `--shards` of the [merge script](../../../benchmarks/shared/merge_candidates.py) in their index order, as in the following command for two shards.
+Each scorer accepts a device. Use `--shards N --shard-index I` to select contiguous ranges of the same sorted prefix list. The archived tables were computed in eight shards per anchor model and 64 parser forecast shards.
+
+The receipt records the tokenizer, boundary tokens, maximum left context, arithmetic precision, and candidate and weight digests, and the precision must be the same across shards. To combine shards, pass the completed files to `--shards` of the [merge script](../../../benchmarks/shared/merge_candidates.py) in their index order, as in the following command for two shards.
 
 ```sh
 python -m examples.recordings.benchmarks.shared.merge_candidates \
@@ -155,9 +165,11 @@ python -m examples.recordings.benchmarks.shared.merge_candidates \
 
 For parser forecasts, add `--grouped-parser`. The command checks the exact prefix sequence and preserves one copy of the common candidate-to-group header.
 
-The [candidate parser](../../../benchmarks/shared/featuremg_candidates.py) has its own options. With `--compact`, it stores each distinct outcome distribution once per prefix, and the assembly reads either representation. For a sharded forecast, first use `--proposals-only` on the full union to write the observed-word proposals and their receipt, and pass that file to each forecast with `--proposals`. Add `--resume` to keep completed prefixes after interruptions. A resumed shard checks its candidate population, event tables, proposals, lexicon, and checkpoint against the partial file.
+The [candidate parser](../../../benchmarks/shared/featuremg_candidates.py) has its own options. With `--compact`, it stores each distinct outcome distribution once per prefix, and the assembly reads either representation. For a sharded forecast, first use `--proposals-only` on the full union to write the observed-word proposals and their receipt, and pass that file to each forecast with `--proposals`.
 
-The `category-forecast` policy runs one bounded forecast per grammatical category and restricts the resulting scans to each candidate's attested features. The `per-signature` policy instead searches for each distinct attested feature set. Record this choice and identify the model, revision, parser, parser revision, candidate support, and scoring protocol in a JSON object with string fields `model`, `revision`, `parser`, `parser_revision`, `support`, and `protocol`.
+Add `--resume` to keep completed prefixes after interruptions. A resumed shard checks its candidate population, event tables, proposals, lexicon, and checkpoint against the partial file.
+
+The `category-forecast` policy runs one bounded forecast per grammatical category and restricts the resulting scans to each candidate's attested features. The `per-signature` policy searches for each distinct attested feature set. Record this choice and identify the model, revision, parser, parser revision, candidate support, and scoring protocol in a JSON object with string fields `model`, `revision`, `parser`, `parser_revision`, `support`, and `protocol`.
 
 ### Formal and lexical scores
 
@@ -215,7 +227,7 @@ For a manually assembled fit, first run the [acoustic control script](../../../b
 
 ### Factorial contrasts
 
-Check native measure ranges and availability by acquisition split before interpreting the fitted effects. The [audit script](../../../benchmarks/neural/audit_factorial.py) writes both, for every cell and for each of the training, development, and assessment partitions.
+Check native measure ranges and availability by acquisition split before interpreting the fitted effects. The [audit script](../../../benchmarks/neural/audit_factorial.py) writes both, for every cell and for each of the training, development, and assessment partitions. The following command runs the audit.
 
 ```sh
 python -m examples.recordings.benchmarks.neural.audit_factorial \
@@ -223,7 +235,9 @@ python -m examples.recordings.benchmarks.neural.audit_factorial \
   --measures-root "$measures" --output "$variability"
 ```
 
-Save one comparison report for each modality, checkpoint, and parser projection. Include the archived `lexical` arm once per anchor and modality, in the category report, together with `matched-word` and `conditioned`. Reuse the matched-word baseline at every projection and fit a new conditioned baseline for each finer projection. Each report records acquisition coverage and per-block scores. The following command summarizes the development reports of the two anchor checkpoints.
+Save one comparison report for each modality, checkpoint, and parser projection. Include the archived `lexical` arm once per anchor and modality, in the category report, together with `matched-word` and `conditioned`. Reuse the matched-word baseline at every projection and fit a new conditioned baseline for each finer projection.
+
+Each report records acquisition coverage and per-block scores. The following command summarizes the development reports of the two anchor checkpoints.
 
 ```sh
 python -m examples.recordings.benchmarks.neural.factorial_results \
@@ -246,7 +260,7 @@ An unavailable measure contributes no matched settings to (4). Each quantity has
 
 ## Additional checkpoints
 
-The 100-checkpoint comparison of the [checkpoint panel](model_sample.qvr.md) has not been run, and this section describes its stages.
+The 100-checkpoint comparison of the [checkpoint panel](model_sample.qvr.md) has not been run. Its stages are as follows.
 
 Use the [checkpoint driver](../../../benchmarks/neural/crossed_checkpoint.py) after both anchors have complete assessment reports for the two recording pools. Its first stage, shown below, verifies those reports and records the event tables, native measures, candidate vocabulary, parser forecasts, and fit manifest that the subsequent stages must use.
 

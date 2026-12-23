@@ -5,11 +5,13 @@ description: "The two parameters of the linking model that concern analyses: the
 
 ## Valuing a trace and averaging over analyses
 
-The parser's probability of an analysis and the cost assigned to that analysis are two parameters of the linking model. The first comparison keeps the parser law fixed and changes the cost. For learned valuations, let $\tau(c)$ be the type of a commitment or an operation and replace its fixed weight $v(c)$ with $v_\eta(c)=v(c)\exp\eta_{\tau(c)}$. The constraint $\sum_k\eta_k=0$ over learned types makes the geometric mean of the multipliers one. Under a homogeneous readout, this removes the exchange between a global scale on the costs and the response coefficient.
+A linking model has two parameters that concern analyses: the probability the parser assigns to an analysis and the cost assigned to that analysis. We first hold the parser law fixed and vary the cost. For learned valuations, let $\tau(c)$ be the type of a commitment or an operation and replace its fixed weight $v(c)$ with $v_\eta(c)=v(c)\exp\eta_{\tau(c)}$.
+
+The constraint $\sum_k\eta_k=0$ over learned types makes the geometric mean of the multipliers one. Under a homogeneous readout, this removes the exchange between a global scale on the costs and the response coefficient.
 
 The weights are estimated on training recordings, and shrinkage is selected on development recordings. A parser reweighting experiment would change the law itself and is a separate comparison.
 
-Some readouts can be averaged without enumerating the derivations. Suppose an edge $e$ has weight $p_e$ and contributes an additive feature $f_e$, and map $e$ to $(p_e,p_e f_e)$. Given a commutative weight [semiring](https://en.wikipedia.org/wiki/Semiring) and a semimodule of features, the expectation semiring ([Li & Eisner, 2009](https://doi.org/10.3115/1699510.1699517)) has operations
+Some readouts can be averaged without enumerating the derivations. Suppose an edge $e$ has weight $p_e$ and contributes an additive feature $f_e$, and map $e$ to $(p_e,p_e f_e)$. Given a commutative weight [semiring](https://en.wikipedia.org/wiki/Semiring) and a semimodule of features, the first-order expectation semiring of [Eisner (2002)](https://doi.org/10.3115/1073083.1073085) has operations
 
 $$
 \begin{aligned}
@@ -25,11 +27,11 @@ Z=\sum_d p(d),\qquad H=\sum_d p(d)\sum_{e\in d}f_e,\qquad
 \mathbb E[f(D)]=H/Z
 $$
 
-for $Z>0$. [Li & Eisner (2009)](https://doi.org/10.3115/1699510.1699517) derive first- and second-order expectation semirings for computing such moments over packed translation forests.
+for $Z>0$. [Li and Eisner (2009)](https://doi.org/10.3115/1699510.1699517) extend this semiring to second moments and compute such moments over packed translation forests.
 
 With an exponential tilt $p_\eta(d)=p_0(d)\exp(\eta^\top f(d))$, $\nabla_\eta\log Z_\eta=\mathbb E_\eta[f(D)]$ under the normalized tilted law, assuming the sums and derivatives exist. This identity gives a parser reweighting and its derivatives when the features factor over edges. Width, transport, and some interval readouts do not factor in this way, since they require access to a projected graph, a distribution, or a trace. They can be evaluated there, or on an augmented packed state when that representation retains the needed structure.
 
-**Average measure and predictive mixture.** Let $D$ be a parser trajectory and let $C_D$ be its history of readouts, aligned to word events and intervals. An encoding that uses the average readout has a predictive density of the form $p(y\mid \mathbb E[C_D],\theta)$. The trajectory mixture instead has density $\mathbb E_D[p(y\mid C_D,\theta)]$. A linear mapping can give the same predicted mean under the two constructions, while varying component means changes the mixture's variance and log density. For a nonlinear mapping, even the means can differ.
+**Average measure and predictive mixture.** Let $D$ be a parser trajectory and let $C_D$ be its history of readouts, aligned to word events and intervals. An encoding that uses the average readout has a predictive density of the form $p(y\mid \mathbb E[C_D],\theta)$. The trajectory mixture has density $\mathbb E_D[p(y\mid C_D,\theta)]$. A linear mapping can give the same predicted mean under the two constructions, while varying component means changes the mixture's variance and log density. For a nonlinear mapping, even the means can differ.
 
 The construction under test is declared before fitting. For a trajectory mixture, one compatible trajectory is evaluated throughout each likelihood calculation, including overlapping time windows, which preserves dependence across readouts from the same trajectory. A causal prior on trajectories can be specified by $\prod_t p_G(S_t\mid S_{<t},w_{\le t})$, where each factor receives input permitted by its cut. An analysis that smooths earlier decisions using later words uses a replay horizon and belongs to a separate comparison.
 
@@ -37,7 +39,9 @@ The average-readout analysis is the first crossed fit. It can be compared with m
 
 ## Formal and lexical expectations from each language model
 
-[Roark et al. (2009)](https://doi.org/10.3115/1699510.1699553) derive lexical and syntactic expectation measures from the successive operations of a lexicalized incremental top-down parser. Their additive partition follows the parser's own factorization. [Arehalli et al. (2022)](https://doi.org/10.18653/v1/2022.conll-1.20) obtain CCG supertag expectations from a neural language model and use them together with ordinary word surprisal in reading-time models. Their syntactic score is $-\log\sum_c p_{\mathrm{pre}}(c)q_{\mathrm{post}}(c)$, using a prior and posterior over supertags at the observed word. It predicts difficulty under ambiguity, though it underestimates the human garden-path effect in their tests. Both studies are precedents for linking separate lexical and formal predictors to a response.
+[Roark et al. (2009)](https://doi.org/10.3115/1699510.1699553) derive lexical and syntactic expectation measures from the successive operations of a lexicalized incremental top-down parser. Their additive partition follows the parser's own factorization.
+
+[Arehalli et al. (2022)](https://doi.org/10.18653/v1/2022.conll-1.20) obtain CCG supertag expectations from a neural language model and use them together with ordinary word surprisal in reading-time models. Their syntactic score is $-\log\sum_c p_{\mathrm{pre}}(c)q_{\mathrm{post}}(c)$, using a prior and posterior over supertags at the observed word. It predicts difficulty under ambiguity, though it underestimates the human garden-path effect in their tests. Both studies are precedents for linking separate lexical and formal predictors to a response.
 
 [Heilbron et al. (2022)](https://doi.org/10.1073/pnas.2201968119) aggregate GPT-2 lexical predictions to part-of-speech expectations and study their contributions alongside other predictions in naturalistic EEG and MEG. Their study is a precedent for using multiple linguistic projections of a single model on acquisition-aligned observations.
 
@@ -45,7 +49,7 @@ In a study of the model's own computations, [Eisape et al. (2022)](https://doi.o
 
 ### A joint law over words and formal outcomes
 
-Let $h=w_{<t}$ and let $p_M(w\mid h)$ be the next-word law for language model $M$ under a declared scoring protocol. For each candidate $w$, the incumbent parser $G$ estimates $q_G(z_3\mid h,w)$ over its formal outcomes for that candidate. The parser, its calibration, and its search policy are fixed across the language-model sample, and every candidate starts from the same state at prefix $h$. The finest outcome records the category assigned to the word, its grammatical features, and the commitments or operations licensed by the word at this cut, whereas the two coarser outcomes retain the category and features, and the category alone.
+Let $h=w_{<t}$ and let $p_M(w\mid h)$ be the next-word law for language model $M$ under a declared scoring protocol. For each candidate $w$, the parser $G$ estimates $q_G(z_3\mid h,w)$ over its formal outcomes for that candidate. The parser, its calibration, and its search policy are fixed across the language-model sample, and every candidate starts from the same state at prefix $h$. The finest outcome records the category assigned to the word, its grammatical features, and the commitments or operations licensed by the word at this cut, whereas the two coarser outcomes retain the category and features, and the category alone.
 
 Writing $\rho_{32}\colon Z_3\to Z_2$ and $\rho_{21}\colon Z_2\to Z_1$ for the forget maps gives $q_2=(\rho_{32})_*q_3$ and $q_1=(\rho_{21})_*q_2$. Each coarsening sums over the entire preimage. Thus the three projections give three estimates of the formal update under the same parser annotation and word law.
 
@@ -90,7 +94,9 @@ $$
 
 where $q=q_\ell(\cdot\mid h,w)$ for the observed word, $p(z)=p_\ell(z\mid h)$, and $p(w)=p^C_M(w\mid h)$ is the normalized probability of the observed word. The summand of $L$ is $-\log p_\ell(w\mid h,z)$ by Bayes's rule. Both quantities are nonnegative in exact arithmetic, and the two bounds at zero remove negative values that arise from rounding.
 
-The scorer rejects a word for which $|F+L-S|$ exceeds the larger of $10^{-8}$ and $10^{-9}\max\{F+L,S\}$, and the absolute bound is the larger of the two whenever the surprisal is below 10 nats. It writes $S$, $F$, and $L$ as the columns `matched_word_surprisal`, `formal_belief_update`, and `conditional_lexical_surprisal`, with an availability indicator, for the projections named `category`, `features`, and `operations`.
+The scorer rejects a word for which $|F+L-S|$ exceeds $10^{-8}$ nats, at every surprisal, and the code that reads the score tables applies the same absolute bound. The [expectation checks](../../../../../checks/test_factorial_expectations.py) place a discrepancy at a word of 40 nats in the scorer's input and in a table row, and they require a discrepancy of $5\times10^{-9}$ to be accepted and one of $3\times10^{-8}$ to be refused.
+
+The scorer writes $S$, $F$, and $L$ as the columns `matched_word_surprisal`, `formal_belief_update`, and `conditional_lexical_surprisal`, with an availability indicator, for the projections named `category`, `features`, and `operations`.
 
 For two adjacent projections, write $z_f$ for the fine outcome and $z_c=\rho(z_f)$ for the coarse outcome. The KL chain rule gives the amount of update lost when distinctions are forgotten:
 
@@ -115,9 +121,11 @@ p_M(w\mid h)=\sum_{\boldsymbol t\in \mathcal T_h(w)}
     p_M(t_j\mid \operatorname{tok}(h),t_{<j}).
 $$
 
-The convention records the treatment of punctuation, separators, sentence end, and token paths that cross a boundary. A scorer that sums log probabilities along the recorded tokenization produces a useful raw word-aligned column, though an exact partition of that column requires a verification that it corresponds to the same next-unit event law. The stored record holds the actual left context used to score each word. A comparable text-level context window is imposed across models, and all predictors from a word use the same onset and offset alignment.
+The convention records the treatment of punctuation, separators, sentence end, and token paths that cross a boundary. A scorer that sums log probabilities along the recorded tokenization produces a useful raw word-aligned column, though an exact partition of that column requires a verification that it corresponds to the same next-unit event law.
 
-For a finite-support comparison, the candidate policy is fixed before fitting and kept across models. An inductive protocol selects $C(h)$ using only the permitted prefix and a candidate inventory frozen outside the assessment transcripts. The initial development protocol fixes $C$ to all normalized word forms in the locked stimuli. Its vocabulary is thus transductive, because the transcripts determine the set, even though each candidate's score uses only left context.
+The stored record holds the actual left context used to score each word. A comparable text-level context window is imposed across models, and all predictors from a word use the same onset and offset alignment.
+
+For a finite-support comparison, the candidate policy is fixed before fitting and kept across models. An inductive protocol selects $C(h)$ using only the permitted prefix and a candidate inventory frozen outside the assessment transcripts. The development protocol used here fixes $C$ to all normalized word forms in the locked stimuli. Its vocabulary is thus transductive, because the transcripts determine the set, even though each candidate's score uses only left context.
 
 If the native mass $m_C=\sum_{w\in C(h)}p_M(w\mid h)$ is positive, restrict and renormalize as $p_M^C(w\mid h)=p_M(w\mid h)/m_C$ for $w\in C(h)$. Then $S_M^C=S_M+\log m_C$ on the common set. This restricted score and the corresponding restricted factors are used together.
 
@@ -132,11 +140,15 @@ $$
 
 The identity holds for this normalized distribution. It is analyzed with autoregressive scores restricted to the same support, and that comparison is reported separately from native word probabilities. The probability normalization and the conditioning information are thus fixed within a comparison.
 
-A candidate with unsupported analysis receives the reserved formal outcome $\bot$, which retains the candidate's probability in the joint and survives each forget map. Separate provenance records the parser's failure, search truncation, or unsupported input. The stored record holds the marginal mass of $\bot$ and whether the observed word maps there. A formal comparison whose declared coverage rule fails remains unavailable.
+A candidate with unsupported analysis receives the reserved formal outcome $\bot$, which retains the candidate's probability in the joint and survives each forget map.
+
+Separate provenance records the parser's failure, search truncation, or unsupported input. The stored record holds the marginal mass of $\bot$ and whether the observed word maps there. A formal comparison whose declared coverage rule fails remains unavailable.
 
 If a scorer needs a floor, one option is a smooth mixture $\widetilde p=(1-\epsilon)p+\epsilon\nu$ with a fixed $0<\epsilon<1$ and a reference law $\nu$ that has positive mass on each word in the declared alphabet. In that case $S,F,L$ are recomputed under $\widetilde p$ and the result is labeled as smoothed. A true zero-probability observed event has infinite surprisal under the unsmoothed law.
 
-When an entire cell lacks a prerequisite, that cell is omitted from the matched contrast and the missing prerequisite is reported. For occasional unavailability within a supported cell, one declared protocol is to give the missing word's readout zero event amplitude and to include a separate availability indicator in both the baseline and the augmented fit. For sampled recordings, this indicator is aligned to the same evidence boundary as the measure. The indicator distinguishes this modeled absence from an available readout of zero. The evaluated observations, timing, and missingness treatment are matched in each contrast.
+When an entire cell lacks a prerequisite, that cell is omitted from the matched contrast and the missing prerequisite is reported. For occasional unavailability within a supported cell, one declared protocol is to give the missing word's readout zero event amplitude and to include a separate availability indicator in both the baseline and the augmented fit.
+
+For sampled recordings, this indicator is aligned to the same evidence boundary as the measure. The indicator distinguishes this modeled absence from an available readout of zero. The evaluated observations, timing, and missingness treatment are matched in each contrast.
 
 ### Regression residuals and the formal split
 
@@ -149,3 +161,13 @@ $$
 on a held-out text block $b$. The predictions of $g_M$ quantify how much surprisal is recoverable from the specified measures under its fitting rule. The residual changes if the predictors, function class, or training text changes, and its values can be negative.
 
 This comparison can be reported alongside the additive split as a measure of statistical overlap. The conditional lexical term $L_\ell$, in contrast, is defined by a probability law, and it can still include grammatical information within the chosen formal outcome.
+
+## References
+
+- Arehalli, S., Dillon, B., & Linzen, T. (2022). Syntactic surprisal from neural models predicts, but underestimates, human processing difficulty from syntactic ambiguities. *Proceedings of the 26th Conference on Computational Natural Language Learning*, 301–313. [doi:10.18653/v1/2022.conll-1.20](https://doi.org/10.18653/v1/2022.conll-1.20)
+- Eisape, T., Gangireddy, V., Levy, R., & Kim, Y. (2022). Probing for incremental parse states in autoregressive language models. *Findings of the Association for Computational Linguistics: EMNLP 2022*, 2801–2813. [doi:10.18653/v1/2022.findings-emnlp.203](https://doi.org/10.18653/v1/2022.findings-emnlp.203)
+- Eisner, J. (2002). Parameter estimation for probabilistic finite-state transducers. *Proceedings of the 40th Annual Meeting of the Association for Computational Linguistics*, 1–8. [doi:10.3115/1073083.1073085](https://doi.org/10.3115/1073083.1073085)
+- Heilbron, M., Armeni, K., Schoffelen, J.-M., Hagoort, P., & de Lange, F. P. (2022). A hierarchy of linguistic predictions during natural language comprehension. *Proceedings of the National Academy of Sciences*, 119(32), e2201968119. [doi:10.1073/pnas.2201968119](https://doi.org/10.1073/pnas.2201968119)
+- Li, Z., & Eisner, J. (2009). First- and second-order expectation semirings with applications to minimum-risk training on translation forests. *Proceedings of the 2009 Conference on Empirical Methods in Natural Language Processing*, 40–51. [doi:10.3115/1699510.1699517](https://doi.org/10.3115/1699510.1699517)
+- Roark, B., Bachrach, A., Cardenas, C., & Pallier, C. (2009). Deriving lexical and syntactic expectation-based measures for psycholinguistic modeling via incremental top-down parsing. *Proceedings of the 2009 Conference on Empirical Methods in Natural Language Processing*, 324–333. [doi:10.3115/1699510.1699553](https://doi.org/10.3115/1699510.1699553)
+- Zhou, A., Stanojević, M., & Hale, J. T. (2026). Syntactic belief update as the driver of garden path processing difficulty. *Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing*, 41137–41156. [doi:10.18653/2026.emnlp-main.1805](https://doi.org/10.18653/2026.emnlp-main.1805)

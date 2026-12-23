@@ -3,15 +3,23 @@ title: "Parser readouts"
 description: "The parsers that supply numbers attached to words for the recording analyses, and the readouts taken from each."
 ---
 
-The recording analyses test, for each recording, whether the state of an incremental parser predicts a response, and for this test they need numbers attached to words. We refer to a scalar computed from the parser at one word of one presentation as a *readout*. Beyond its value, two properties of a readout constrain a response model. The first is what the readout summarizes, e.g. the operations a word triggered or the spread of weight over competing analyses. The second is what evidence it requires, since a quantity that depends on the current word cannot affect a response before that word has been perceived.
+The recording analyses test, for each recording, whether the state of an incremental parser predicts a response, and for this test they need word-level predictors. We refer to a scalar computed from the parser at one word of one presentation as a *readout*.
 
-The examples use two parsers of [Minimalist Grammars](https://en.wikipedia.org/wiki/Minimalist_grammar) (MGs; [Stabler, 1997](https://doi.org/10.1007/BFb0052152)). The pooled analyses use a causal feature-based parser that maintains a weighted beam of analyses, and their readouts summarize that beam before and after each scan. The count-based pilots can instead use the public ParsePort parser, which generates one MG term for the prefix ending at each word. The sections below describe each parser and its readouts, then the lexical surprisal control, and then the treatment of failed and truncated scans.
+Beyond its value, two properties of a readout constrain a response model. The first is what the readout summarizes, e.g. the operations a word triggered or the spread of weight over competing analyses. The second is what evidence it requires, since a quantity that depends on the current word cannot affect a response before that word has been perceived.
 
-Both parsers run through the [parser adapter](../../benchmarks/shared/parser_features.py), which reads `events.tsv` from a [prepared recording](mapping.qvr.md#local-repository) and writes `parser_features.tsv` keyed by `run_id` and `word_id`. The adapter uses the sentence boundaries and word order in the event table, folds the case of each word, and strips punctuation at its edges. It parses a repeated sentence once and copies the readouts to each occurrence, and each occurrence retains its own timing in the event table.
+The examples use two parsers of [Minimalist Grammars](https://en.wikipedia.org/wiki/Minimalist_grammar) (MGs; [Stabler, 1997](https://doi.org/10.1007/BFb0052152)). The pooled analyses use a causal feature-based parser that maintains a weighted beam of analyses, and their readouts summarize that beam before and after each scan. The count-based pilots can use the public ParsePort parser, which generates one MG term for the prefix ending at each word.
+
+The sections below describe the causal parser, its readouts, its accuracy, and its training. [The public ParsePort model](parseport.qvr.md) describes the second parser, the lexical surprisal control, and the treatment of failed and truncated scans.
+
+Both parsers run through the [parser adapter](../../benchmarks/shared/parser_features.py), which reads `events.tsv` from a [prepared recording](mapping.qvr.md#local-repository) and writes `parser_features.tsv` keyed by `run_id` and `word_id`. Its [event module](../../benchmarks/shared/parser_events.py) reads the events and writes the table, and the two parsers have one backend module each ([FeatureMG](../../benchmarks/shared/trf_backend.py), [ParsePort](../../benchmarks/shared/parseport_backend.py)). The entry module imports both backends, so a run with either `--backend` requires PyTorch, Transformers, and `trf_tenure` to be importable.
+
+The adapter uses the sentence boundaries and word order in the event table, folds the case of each word, and strips punctuation at its edges. It parses a repeated sentence once and copies the readouts to each occurrence, and each occurrence retains its own timing in the event table. Every word that a parser reads has a value for each measure that its backend declares, and the adapter stops with an error when a declared measure is missing.
 
 ## Causal feature-based parser
 
-The causal parser is FeatureMG, a beam-search MG parser in the `trf_tenure` Python package, which has no public release. Its source, checkpoint, and lexicon are the external inputs listed under [reference inputs](#reference-inputs). The recording examples use a FeatureMG model trained on text. Its lexical model fine-tunes SmolLM2-360M ([Allal et al., 2025](https://doi.org/10.48550/arXiv.2502.02737)) on 141,923 training rows, including 38 directly annotated MG derivations. For the derived training rows, the corpus preparation projects headed constituent trees to MG feature sequences. The [training instructions](#train-the-parser) give the corpora, the commands, and the settings.
+The causal parser is FeatureMG, a beam-search MG parser in the `trf_tenure` Python package, which has no public release. Its source, checkpoint, and lexicon are the external inputs listed under [reference inputs](#reference-inputs).
+
+The recording examples use a FeatureMG model trained on text. Its lexical model fine-tunes SmolLM2-360M ([Allal et al., 2025](https://doi.org/10.48550/arXiv.2502.02737)) on 141,923 training rows, including 38 directly annotated MG derivations. For the derived training rows, the corpus preparation projects headed constituent trees to MG feature sequences. The [training instructions](#train-the-parser) give the corpora, the commands, and the settings.
 
 The lexical model predicts MG feature sequences from the observed words, and the parser uses these scores in a beam of QVR-checked derivations. Let $B_{t}$ be the set of analyses retained after the scan of word $w_t$, with weights $\omega_t(a)>0$, and let
 
@@ -19,7 +27,9 @@ $$
 \pi_t(a)=\frac{\omega_t(a)}{M_t},\qquad M_t=\sum_{a\in B_t}\omega_t(a), \tag{1}
 $$
 
-be the normalized weights and the retained mass. The count readouts are the expected numbers of Merge and Move steps taken at the scan of $w_t$, that is, $\sum_{a\in B_t}\pi_t(a)\,n_{\mathrm{Merge}}(a,t)$ and likewise for Move. Alongside these counts, the worked examples consider the five quantities in the following table, which gives the evidence each requires. The first two read the beam $B_{t-1}$ as it stood before the scan of $w_t$, and the last three read the scan itself.
+be the normalized weights and the retained mass. The count readouts are the expected numbers of Merge and Move steps taken at the scan of $w_t$, that is, $\sum_{a\in B_t}\pi_t(a)\,n_{\mathrm{Merge}}(a,t)$ and likewise for Move. Alongside these counts, the worked examples consider the five quantities in the following table, which gives the evidence each requires.
+
+The first two read the beam $B_{t-1}$ as it stood before the scan of $w_t$, and the last three read the scan itself.
 
 | Predictor | Quantity | Evidence required |
 | --- | --- | --- |
@@ -56,19 +66,19 @@ The benchmark reports use the SmolLM2 encoder at revision `f8027fd0eaeea54caa13c
 | Causal checkpoint, update 6,000 of the second epoch | `939f3f709182ecafd1b082ea7a6eab6947523f1cea5963a33a40a8b7c22a484e` |
 | Fitted lexicon | `33fed0a6bdbfb811d5b99e59a6fb5f1159f70a60f54800ba76c3a95d575561cf` |
 
-The adapter reads a causal checkpoint written by the package's `trf-tenure train` command and the lexicon from the same training run. Generation of the ordinary predictors used Quivers 0.79.2 at `e0b843452c27386a799ac138d04be50c918d931a`. The richer readouts used Quivers 0.79.4 at `27bf1ac14e896c21da752dcfaa2baa315ce3b401` and the FeatureMG source archive with SHA-256 `6f738fd8fcf262b39db09c97633580904e1725d2942c85e39922d2588a3d3f32`. That archive's `parse_aligned_words` accepts `state_summaries` and `dependency_readouts` for `--rich` and `scan_alternatives` for the factorial observer.
+The adapter reads a causal checkpoint written by the package's `trf-tenure train` command and the lexicon from the same training run. Generation of the ordinary predictors, which the adapter writes by default, used Quivers 0.79.2 at `e0b843452c27386a799ac138d04be50c918d931a`. The richer readouts, which it writes with `--rich`, used Quivers 0.79.4 at `27bf1ac14e896c21da752dcfaa2baa315ce3b401` and the FeatureMG source archive with SHA-256 `6f738fd8fcf262b39db09c97633580904e1725d2942c85e39922d2588a3d3f32`. That archive's `parse_aligned_words` accepts `state_summaries` and `dependency_readouts` for `--rich` and `scan_alternatives` for the factorial observer.
 
-The checkpoint, fitted lexicon, and FeatureMG source archive are not public, and the corpora behind the checkpoint and lexicon are distributed under third-party licenses. Every reported fit can be replicated without them, since the predictors they produced are public. The commands that use them are given here as a record of how the predictors were computed. The following table states what each set of inputs allows.
+The checkpoint, fitted lexicon, and FeatureMG source archive are not public, and the corpora behind the checkpoint and lexicon are distributed under third-party licenses. Every fit of this example can be replicated without them, since the predictors they produced are public. The commands that use them record how the predictors were computed. The following table states what each set of inputs allows.
 
 | Inputs at hand | What can be replicated |
 | --- | --- |
-| None of the three | Every reported fit, from the [predictor archives](reproduce.qvr.md#fetch-the-predictor-archives), and the count-based pilots with new predictors from [ParsePort](parseport.qvr.md#public-parseport-model) |
+| None of the three | Every fit of this example, from the [predictor archives](reproduce.qvr.md#fetch-the-predictor-archives), and the count-based pilots with new predictors from [ParsePort](parseport.qvr.md#public-parseport-model) |
 | Source archive, checkpoint, and lexicon | The predictor tables, by the steps under [Regenerate the parser predictors](reproduce.qvr.md#regenerate-the-parser-predictors) |
 | Source archive and the licensed corpora | A new checkpoint and lexicon, by the steps under [Train the parser](#train-the-parser) |
 
 ### Accuracy of the parser
 
-The predictors depend on the analyses that the parser finds, so this section reports how well the parser recovers held-out analyses. On 388 development sentences, the classifier ranks the annotated feature sequence of a word first for 76% of the words. The same sentences were used to choose the checkpoint, so this figure may be optimistic.
+The predictors depend on the analyses that the parser finds, and thus on how well the parser recovers held-out analyses. On 388 development sentences, the classifier ranks the annotated feature sequence of a word first for 76% of the words. The same sentences were used to choose the checkpoint, so this figure may be optimistic.
 
 We also ran the parser with the search settings above on 134 test sentences that were not used in training or selection. The following table gives, by sentence length, the number of sentences for which the parser returned a complete derivation, that is, one that covers the whole sentence.
 
@@ -171,8 +181,8 @@ The training run used an NVIDIA A40 GPU, whose arithmetic is not guaranteed to r
 Use a separate environment for predictor generation, so that the response fits can use the released Quivers runtime. The following command writes the count readouts and the five readouts in (2) for one prepared recording.
 
 ```sh
-python -m examples.recordings.benchmarks.shared.parser_features "$RECORDING" \
-  --backend trf --checkpoint "$CHECKPOINT" --lexicon "$LEXICON"
+python -m examples.recordings.benchmarks.shared.trf_features "$RECORDING" \
+  --checkpoint "$CHECKPOINT" --lexicon "$LEXICON"
 ```
 
 Add `--rich` to write the richer state readouts with this backend.
@@ -182,5 +192,4 @@ Add `--rich` to write the richer state readouts with this backend.
 - Allal, L. B., Lozhkov, A., Bakouch, E., Blázquez, G. M., Penedo, G., Tunstall, L., Marafioti, A., Kydlíček, H., Lajarín, A. P., Srivastav, V., Lochner, J., Fahlgren, C., Nguyen, X.-S., Fourrier, C., Burtenshaw, B., Larcher, H., Zhao, H., Zakka, C., Morlon, M., Raffel, C., von Werra, L., & Wolf, T. (2025). SmolLM2: When smol goes big. Data-centric training of a small language model. *arXiv*. [doi:10.48550/arXiv.2502.02737](https://doi.org/10.48550/arXiv.2502.02737)
 - Hale, J. (2001). A probabilistic Earley parser as a psycholinguistic model. *Second Meeting of the North American Chapter of the Association for Computational Linguistics*, 1–8. [doi:10.3115/1073336.1073357](https://doi.org/10.3115/1073336.1073357)
 - Levy, R. (2008). Expectation-based syntactic comprehension. *Cognition*, 106(3), 1126–1177. [doi:10.1016/j.cognition.2007.05.006](https://doi.org/10.1016/j.cognition.2007.05.006)
-- Lewis, M., Liu, Y., Goyal, N., Ghazvininejad, M., Mohamed, A., Levy, O., Stoyanov, V., & Zettlemoyer, L. (2020). BART: Denoising sequence-to-sequence pre-training for natural language generation, translation, and comprehension. *Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics*, 7871–7880. [doi:10.18653/v1/2020.acl-main.703](https://doi.org/10.18653/v1/2020.acl-main.703)
 - Stabler, E. (1997). Derivational minimalism. In C. Retoré (Ed.), *Logical aspects of computational linguistics* (Lecture Notes in Computer Science, Vol. 1328, pp. 68–95). Springer. [doi:10.1007/BFb0052152](https://doi.org/10.1007/BFb0052152)

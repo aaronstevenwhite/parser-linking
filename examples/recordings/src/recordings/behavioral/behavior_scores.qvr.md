@@ -5,11 +5,11 @@ description: "Score held-out durations and first-pass fixations with log-normal 
 
 A reading time or a fixation must be scored for a reader who contributed nothing to the fit. The [behavioral guide](../behavioral.qvr.md) compares a baseline with a parser model on readers and texts that neither model saw during fitting. That comparison needs one log density per held-out response, computed in the same way for both models and for both the validation and the assessment observations.
 
-This module exports the four programs that the [benchmark driver](../../../benchmarks/behavioral/behavior_benchmark.py) calls. The `duration` program scores self-paced reading times and gaze durations with [`chronometry.events`](https://github.com/quivers-dev/timeseries/blob/main/packages/chronometry/src/chronometry/events.qvr.md), and the `fixation` program scores first-pass fixation outcomes with [`chronometry.choice`](https://github.com/quivers-dev/timeseries/blob/main/packages/chronometry/src/chronometry/choice.qvr.md). The `spillover` and `new_reader` programs give the driver its lagged predictors and its fixation probabilities averaged over readers, both from [`reading.links`](https://github.com/aaronstevenwhite/process-models/blob/main/packages/reading/src/reading/links.qvr.md).
+This module exports the four programs that the [benchmark driver](../../../benchmarks/behavioral/behavior_benchmark.py) calls. The `duration` program scores self-paced reading times and gaze durations with [`chronometry.events`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/chronometry/src/chronometry/events.qvr.md), and the `fixation` program scores first-pass fixation outcomes with [`chronometry.choice`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/chronometry/src/chronometry/choice.qvr.md). The `spillover` and `new_reader` programs give the driver its lagged predictors and its fixation probabilities averaged over readers, both from [`reading.links`](https://github.com/aaronstevenwhite/process-models/blob/v0.1.0/packages/reading/src/reading/links.qvr.md).
 
 ## The predictive distribution for a reader outside the fit
 
-A fitted model with reader intercepts has no estimated intercept for a reader it has not seen, and a held-out score for that reader must average over the intercept. This section derives the average for a duration, where it has a closed form, and for a fixation, where it requires quadrature.
+A fitted model with reader intercepts has no estimated intercept for a reader it has not seen, and a held-out score for that reader must average over the intercept. The average has a closed form for a duration and requires quadrature for a fixation.
 
 Let $x_i$ be the standardized predictor row of the word that response $i$ refers to, $\beta$ the coefficients, and $r(i)$ the reader who produced the response. For a positive duration $y_i$ in seconds, the fitted model is linear on the log scale with a reader intercept $u_r$ and an error $\varepsilon_i$,
 
@@ -32,7 +32,7 @@ The driver passes $x_i^\top\hat\beta$ and $\hat\tau$ to `new_reader`, bounds the
 
 ## The two scores
 
-Each program evaluates one density at a held-out response. A duration $y_i$ in seconds has a log-scale center $m_i$ and a common log-scale standard deviation $s$, and a fixation outcome $y_i\in\{0,1\}$ has an averaged probability $\bar p_i$ with log odds $c_i$, as the previous section defines them.
+Each program evaluates one density at a held-out response. A duration $y_i$ in seconds has a log-scale center $m_i$ and a common log-scale standard deviation $s$, and a fixation outcome $y_i\in\{0,1\}$ has an averaged probability $\bar p_i$ with log odds $c_i$, as [the preceding section](#the-predictive-distribution-for-a-reader-outside-the-fit) defines them.
 
 The duration score is the [log-normal](https://en.wikipedia.org/wiki/Log-normal_distribution) log density of the measured duration. With $z_i=(\log y_i-m_i)/s$,
 
@@ -115,11 +115,15 @@ export new_reader
 
 ## Tests
 
-The checks cover some of these claims. The two tests in the block below evaluate the library definitions behind `duration` and `fixation` at one point each and require agreement with the closed form to within $10^{-12}$ in double precision.
+The first two tests in the block below evaluate the library definitions behind `duration` and `fixation` at one point each and require agreement with the closed form to within $10^{-12}$ in double precision.
 
 The first evaluates the log-normal log density in (3) at a duration of $e$ seconds with center 0 and scale 2, where $z=1/2$ and the score is $-\tfrac12\log2\pi-\log2-\tfrac18-1\approx-2.737086$. The second evaluates the Bernoulli log mass in (4) at a center of $\log 3$, where the averaged fixation probability is $3/4$, so that a fixation scores $\log\tfrac34$ and a skip scores $\log\tfrac14$.
 
-Four further tests call the exported programs. The first checks a duration score at the durations $e$ and 1 and the two refusals of `duration`. The second requires `fixation` to return $\log 3/4$ and $\log 1/4$ for the two outcomes. The third passes four values in two segments to `spillover` and expects a lag matrix in which no lag crosses the segment boundary. The fourth checks that `new_reader` with a deviation of zero returns the logistic function of the means. The [benchmark checks](../../../../../checks/test_behavior_benchmark.py) run all four programs through the driver and compare `spillover` with a hand-computed lag matrix and `new_reader` with a NumPy nine-node rule, and `reading.links` tests the definitions `lagged` and `reader_probabilities` themselves.
+Six further tests exercise the exported programs. The first checks a duration score at the durations $e$ and 1 against (3), and it requires `InvalidObservation` for a duration of 0 or −2 and `InvalidParameters` for a scale of 0 or −1, including when the duration is also invalid. The second requires `fixation` to return $\log 3/4$ and $\log 1/4$ for the two outcomes. The third passes four values in two segments to `spillover` and expects a lag matrix in which no lag crosses the segment boundary.
+
+The fourth checks that `new_reader` with a deviation of zero returns the logistic function of the means 0, $\log 3$, and −2. The fifth evaluates `new_reader` at a deviation of 1.25 and the means −2, 0, and 3, and compares the result with values of the nine-node rule in (2) that are pinned in the test, to within $10^{-12}$. The sixth requires `InvalidParameters` when a center is positive infinity, negative infinity, or NaN.
+
+The [benchmark checks](../../../../../checks/test_behavior_benchmark.py) run all four programs through the driver and compare `spillover` with a hand-computed lag matrix and `new_reader` with a NumPy nine-node rule at the same means and deviation as the fifth test. They also require the driver to raise an error for each refusal of `duration`, so a refused score cannot enter an average. `reading.links` tests the definitions `lagged` and `reader_probabilities` themselves.
 
 ```qvr
 define duration_example() : Bool !{} =

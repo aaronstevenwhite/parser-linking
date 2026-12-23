@@ -5,15 +5,19 @@ description: "Variations of the choices in the first EEG and MEG fits that could
 
 ## Follow-up models for EEG and MEG
 
-Some choices of the first EEG and MEG fits could hide a contribution of the parser measures, and this page varies each of them. The first fits estimate source coefficients by the ridge criterion in (4) of [EEG and MEG pools](../neural.qvr.md#eeg-and-meg-pools) and score them by the Gaussian log density in (3) of [Calibration and score](../neural.qvr.md#calibration-and-score). They make three choices that can be varied.
+Some choices of the first EEG and MEG fits could hide a contribution of the parser measures, and the follow-up models vary each of them. The first fits estimate source coefficients by the ridge criterion in (4) of [EEG and MEG pools](../neural.qvr.md#eeg-and-meg-pools) and score them by the Gaussian log density in (3) of [Calibration and score](../neural.qvr.md#calibration-and-score). They make three choices that can be varied.
 
-First, they use one penalty for every parser predictor, which might suppress a useful measure along with the others. Second, they use one set of summaries of the parser state. Third, they assume independent Gaussian residuals, which describe a continuous recording poorly and could hide a small change in the mean. The [comparison driver](../../../benchmarks/neural/compare_meeg_models.py) and the [observation fitter](../../../benchmarks/neural/observation_fit.py) address each in turn. All follow-up fits keep the predictors' anchors, the source-to-sensor map, and the partitions of the first assessments.
+First, they use one penalty for every parser predictor, which might suppress a useful measure along with the others. Second, they use one set of summaries of the parser state. Third, they assume independent Gaussian residuals, which describe a continuous recording poorly and could hide a small change in the mean.
+
+The [comparison driver](../../../benchmarks/neural/compare_meeg_models.py), whose comparison is defined in its [library module](../../../benchmarks/neural/meeg_comparison.py), and the [observation fitter](../../../benchmarks/neural/observation_fit.py) address each in turn. All follow-up fits keep the predictors' anchors, the source-to-sensor map, and the partitions of the first assessments.
 
 ### Penalties by group
 
 Following banded ridge regression ([Dupré la Tour et al., 2022](https://doi.org/10.1016/j.neuroimage.2022.119728)), the penalty can vary across groups of measures while every standardized measure, lag, and source mode keeps a coefficient. In (4), $\lambda_j=\lambda_{b(j)}$ for the band $b(j)$ of column $j$, and the coefficients are estimated jointly.
 
-In the shared fit, a single penalty is chosen for all parser predictors. The banded fit starts from that shared penalty and varies one group at a time on the development set. The default grid has nine powers of ten from 0.0001 to 10,000, and `--penalties` replaces it. The report retains the candidate grid and marks the bands whose penalties reach a grid boundary. The baseline's penalties are selected first and are reused in the models with parser measures.
+In the shared fit, a single penalty is chosen for all parser predictors. The banded fit starts from that shared penalty and varies one group at a time on the development set.
+
+The default grid has nine powers of ten from 0.0001 to 10,000, and `--penalties` replaces it. The report retains the candidate grid and marks the bands whose penalties reach a grid boundary. The baseline's penalties are selected first and are reused in the models with parser measures.
 
 With `--smooth-lags`, each predictor's seven lag coefficients in each source mode, $w\in\mathbb R^7$, are also penalized for roughness. In both members of a comparison, the penalty on that predictor becomes
 
@@ -31,7 +35,9 @@ The parser measures of the first assessments form three bands. The first contain
 
 The `history` panel (`--panel history`) adds the decayed sum of preceding operations (with a half-life of two words), the decrease in expected scan depth, and the difference between the current update cost and its running average. A FeatureMG restart can depend on the word that triggered it, so the follow-up fits place both prefix measures at that word's offset. The decayed operation count uses a within-word interval after the preceding scan, whereas depth retreat and update innovation enter at the current word's offset.
 
-The `native` panel adds the accumulated ages of pending predictions and movers, the change in beam entropy, the revision to the previous word's attachment distribution, and expected word distances for head and argument retrievals. The age measures use the preceding successful scan, whereas the other native measures enter at the current word's offset. In a fit of the native panel, parser restart and attachment-revision availability enter both sets of predictors as controls. Obtain the native columns with `parser_features --backend trf --rich` in each fitted pool. The `both` panel includes the history and native measures.
+The `native` panel adds the accumulated ages of pending predictions and movers, the change in beam entropy, the revision to the previous word's attachment distribution, and expected word distances for head and argument retrievals. The age measures use the preceding successful scan, whereas the other native measures enter at the current word's offset.
+
+In a fit of the native panel, parser restart and attachment-revision availability enter both sets of predictors as controls. Obtain the native columns with `parser_features --backend trf --rich` in each fitted pool. The `both` panel includes the history and native measures.
 
 ### Observation models
 
@@ -46,7 +52,7 @@ where $LL^\top$ is the stationary covariance of two successive residuals under u
 
 The residual parameters are estimated on the training signals before either stimulus model is fitted. For `ar1`, $\rho$ is the median over training runs and channels of the lag-one autocorrelation, bounded to $\pm0.98$. For `ar2`, with $r_1$ and $r_2$ the corresponding medians at lags one and two ($r_1$ bounded to $\pm0.995$), the coefficients are $\phi_2=\kappa$ and $\phi_1=r_1(1-\kappa)$, where the reflection coefficient $\kappa=(r_2-r_1^2)/(1-r_1^2)$ is bounded to $\pm0.97$. Channels are weighted in the estimator by the inverse of their median training innovation variance, relative to the median channel and bounded to a factor of 20 either way.
 
-The filter in (6) is linear, so the fitter applies it to the designs and the responses and solves the estimator in (4) on the filtered arrays. Two variants build on the filter, and a third option omits it.
+The filter in (6) is linear, so the fitter applies it to the designs and the responses and solves the estimator in (4) on the filtered arrays. Two variants use the filter, and a third option omits it.
 
 The spatial variant (`ar2_spatial`) also estimates a common sensor correlation matrix from the training innovations. For that estimate, values are bounded at six estimated innovation scales, and the matrix is mixed with 20% identity. Both the lead field and the innovations are transformed into the resulting coordinates, and the log density includes the determinant of the sensor transformation.
 
@@ -78,13 +84,15 @@ Development chooses $g$. A choice of zero returns the baseline, and its differen
 
 ### Innovation scale
 
-A parser measure could predict how variable the signal is and leave its mean unchanged. The `--variance-only` comparison holds the matched baseline's source mean fixed: one model uses the controls to estimate an innovation scale multiplier shared by all sensors at each sample, and the other adds parser measures to the scale model. The scale model averages each predictor's columns over the seven lags, estimates a regression for log innovation energy, and calibrates its scale on the training recordings. Log variance changes are bounded to the interval from −6 to 6. The assessment evaluates the resulting time-varying likelihood for every sample.
+A parser measure could predict how variable the signal is and leave its mean unchanged. The `--variance-only` comparison holds the matched baseline's source mean fixed: one model uses the controls to estimate an innovation scale multiplier shared by all sensors at each sample, and the other adds parser measures to the scale model.
+
+The scale model averages each predictor's columns over the seven lags, estimates a regression for log innovation energy, and calibrates its scale on the training recordings. Log variance changes are bounded to the interval from −6 to 6. The assessment evaluates the resulting time-varying likelihood for every sample.
 
 ### Acoustic controls
 
 With `--acoustic`, the baseline also includes the broadband envelope and positive envelope changes from the aligned audio. The penalties of the acoustic block and of the GPT-2 lexical block are tuned separately before any parser weights are fitted. Both models receive the same aligned audio, and the lexical comparison also gives both models GPT-2 surprisal and its availability indicator.
 
-Prepare the acoustic sidecars with the [acoustic control script](../../../benchmarks/neural/acoustic_controls.py), as in the command below. EEG uses the synchronous auxiliary tracks and reconstructs the two silent tracks from the released WAVs using matched word annotations, whereas MEG uses the released WAVs and their acquisition onset events.
+Prepare the acoustic sidecars with the [acoustic control script](../../../benchmarks/neural/acoustic_controls.py), as in the command below. EEG uses the synchronous auxiliary tracks and reconstructs the two silent tracks from the released WAVs using matched word annotations, whereas MEG uses the released WAVs and their acquisition onset events. The alignment and the two features are computed by the script's [feature module](../../../benchmarks/neural/acoustic_features.py).
 
 ```sh
 python -m examples.recordings.benchmarks.neural.acoustic_controls work/recordings/decoded/eeg-* work/recordings/decoded/meg-* \
@@ -109,13 +117,15 @@ python -m examples.recordings.benchmarks.neural.compare_meeg_models work/recordi
   --output work/recordings/eeg-model-comparison-assessment.json
 ```
 
-For the combined comparison, use `--panel both --acoustic --smooth-lags --observation ar2 ar2_student` and the default penalty grid in both commands. Select the corresponding array of decoded acquisition directories and the same flags for each command. The assessment command reads the development report, checks the pool and feature digests, and reuses the selected penalties, and it fits the coefficients again using the training and development recordings. The [replay driver](../../../benchmarks/reproduce.py) issues each of these comparisons with the options of the original fits.
+For the combined comparison, use `--panel both --acoustic --smooth-lags --observation ar2 ar2_student` and the default penalty grid in both commands. Select the corresponding array of decoded acquisition directories and the same flags for each command. The assessment command reads the development report, checks the pool and feature digests, and reuses the selected penalties, and it fits the coefficients again using the training and development recordings. The [replay driver](../../../benchmarks/reproduce.py) issues each of these comparisons with the options of the benchmark fits.
 
 ### Follow-up assessment
 
 All comparisons use the full pools and the assessment partitions of the first assessments, which had thus already been scored when the follow-up models were chosen. The EEG assessment contains 116,653 sample times from eight listeners, and the MEG assessment contains 1,432,579 sample times across task-3 story segments from 27 listeners.
 
-The table below gives the gain from adding parser measures to the matched GPT-2 comparator, in nats per calibrated coordinate and sample time. Rows marked “with audio” include the acoustic controls in both fits. The AR(2) rows use the smooth-lag prior. For the innovation-scale row, the comparator also predicts the scale from word, acoustic, and GPT-2 features. The interval is a paired listener [bootstrap](https://en.wikipedia.org/wiki/Bootstrapping_(statistics)): listeners are resampled with replacement 2,000 times, each draw keeps a listener's runs under both models, and the interval spans the 2.5th to the 97.5th percentile of the resampled mean difference.
+The table below gives the output of the example, as an illustration of the form of an assessment report. Each row is the gain from adding parser measures to the matched GPT-2 comparator, in nats per calibrated coordinate and sample time.
+
+Rows marked "with audio" include the acoustic controls in both fits. The AR(2) rows use the smooth-lag prior. For the innovation-scale row, the comparator also predicts the scale from word, acoustic, and GPT-2 features. The interval is a paired listener [bootstrap](https://en.wikipedia.org/wiki/Bootstrapping_(statistics)): listeners are resampled with replacement 2,000 times, each draw keeps a listener's runs under both models, and the interval spans the 2.5th to the 97.5th percentile of the resampled mean difference.
 
 | Data | Parser panel | Observation model | Mean difference | 95% listener bootstrap interval | Listeners with gains |
 | --- | --- | --- | ---: | ---: | ---: |
@@ -137,8 +147,13 @@ The table below gives the gain from adding parser measures to the matched GPT-2 
 | MEG | Native and history, with audio | Student AR(2), listener effects | −8.65e−06 | [−2.55e−05, +3.29e−06] | 18/27 |
 | MEG | Native and history, with audio | Student AR(2), innovation scale | −1.81e−05 | [−3.28e−05, −2.99e−06] | 9/27 |
 
-Two patterns in the table follow from a development selection. A difference of exactly zero, as in the Gaussian EEG row with a tuned parser gain, means that development selected $g=0$ in (8) and the two models are the same. The two MEG rows for AR(2) with and without listener effects are equal because development selected the pooled coefficients. The intervals are computed separately for each row and are not adjusted for the number of comparisons.
+Two features of the table are consequences of the development selection. A difference of exactly zero, as in the Gaussian EEG row with a tuned parser gain, means that development selected $g=0$ in (8) and the two models are the same. The two MEG rows for AR(2) with and without listener effects are equal because development selected the pooled coefficients. The intervals are computed separately for each row and are not adjusted for the number of comparisons.
 
-In this output, differences between observation models are several orders of magnitude larger than differences between predictor sets, which is why the two members of a comparison must share the observation model. With waveform and GPT-2 controls, replacing Gaussian AR(2) with Student AR(2) increases the mean log density from −0.56725 to 0.41069 in EEG and from −1.01166 to −0.87175 in MEG.
+The score depends on the observation model as well as on the predictors, so the two members of a comparison must share the observation model. With waveform and GPT-2 controls, the reports give a mean log density of −0.56725 under Gaussian AR(2) and 0.41069 under Student AR(2) in EEG, and of −1.01166 and −0.87175 in MEG. In this output, these differences between observation models are several orders of magnitude larger than the differences between predictor sets in the table.
 
 The EEG rows score the average-reference range, and the MEG rows match the MEG reference reports in the predictor archive. The [replication guide](../reproduce.qvr.md#replays-of-the-reported-fits) describes how both were checked against a replay.
+
+## References
+
+- Brodbeck, C., Hong, L. E., & Simon, J. Z. (2018). Rapid transformation from auditory to linguistic representations of continuous speech. *Current Biology*, 28(24), 3976–3983.e5. [doi:10.1016/j.cub.2018.10.042](https://doi.org/10.1016/j.cub.2018.10.042)
+- Dupré la Tour, T., Eickenberg, M., Nunez-Elizalde, A. O., & Gallant, J. L. (2022). Feature-space selection with banded ridge regression. *NeuroImage*, 264, 119728. [doi:10.1016/j.neuroimage.2022.119728](https://doi.org/10.1016/j.neuroimage.2022.119728)

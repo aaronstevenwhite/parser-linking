@@ -4,11 +4,13 @@ Some words in a sentence take longer to read than others, and the brain's respon
 
 A parser does not predict a reading time or a voltage by itself, though. The two are related by a *linking hypothesis*, which states (i) what quantity is computed from the parser at each word, such as the number of dependencies that are still incomplete; (ii) when that quantity was available, on the clock of the recording; and (iii) how it affects the distribution of the response. This workspace provides [QVR](https://quivers.dev/reference/qvr/) packages for stating linking hypotheses and for comparing them across parsers, together with worked examples that use public behavioral and neural recordings.
 
-The two member packages define measures of parser states and the observations of a parser from which those measures are read. The example clients join those observations to the Time Series and Process Models workspaces for behavioral and neural recordings.
+The two member packages define measures of parser states and the observations of a parser from which those measures are read. The example clients pass those observations to the timecourse and recording models of the Time Series and Process Models workspaces for behavioral and neural recordings.
 
 ## Getting started
 
-Use Python 3.14 and Quivers 0.95.0 with its `layers` extra. From a checkout, run `python .github/qvr-ci.py source` at the workspace root. The source check stages the pinned Grammars, Time Series, and Process Models workspaces, builds the members and the example clients, and runs their tests. It should finish without a failed test. The [first client](examples/proof_ports/src/proof_ports.qvr.md) states the expected result of its calculation, which is that checked proofs of a head and its argument in three grammar formalisms have one shape.
+Use Python 3.14 and Quivers 0.97.0 with its `layers` extra. From a checkout, run `python .github/qvr-ci.py source` at the workspace root. The source check stages the pinned Grammars, Time Series, and Process Models workspaces, builds the members and the example clients, and runs their tests.
+
+It should finish without a failed test. The [first client](examples/proof_ports/src/proof_ports.qvr.md) states the expected result of its calculation, which is that checked proofs of a head and its argument in three grammar formalisms have one shape.
 
 ## Packages
 
@@ -48,15 +50,17 @@ y &\sim p\bigl(\cdot \mid \mu\bigr), \qquad \mu(u) = \sum_{t} x_t k(u - \tau_t) 
 \end{aligned} \tag{1}
 $$
 
-In the first line, $\sigma$ is the parser and $m$ a measure of its state, which may also compare $s_{t-1}$ with $s_t$. Because $x_t$ depends on the prefix alone, it can be a cause of a response to word $t$. In the second line, $\tilde{\tau}_t$ is the onset of word $t$ on the stimulus clock and the affine map with $a > 0$ calibrates that clock to the recording's. In the third line, $k$ is a lag kernel and $\mu$ the predicted response at time $u$. For a response that refers to one word, such as a reading time, $\mu$ reduces to a function of $x_t$ and no clock is needed.
+In the first line, $\sigma$ is the parser and $m$ a measure of its state, which may also compare $s_{t-1}$ with $s_t$. Because $x_t$ depends on the prefix alone, it can be a cause of a response to word $t$. In the second line, $\tilde{\tau}_t$ is the onset of word $t$ on the stimulus clock and the affine map with $a > 0$ calibrates that clock to the recording's.
 
-Each module of the workspace is a [literate program](https://quivers.dev/reference/qvr/literate-modules/): it states a problem, defines the objects that address it, and gives the code that realizes the definitions, with tests that check instances of the formulas it states.
+In the third line, $k$ is a lag kernel and $\mu$ the predicted response at time $u$. For a response that refers to one word, such as a reading time, $\mu$ reduces to a function of $x_t$ and no clock is needed.
+
+Each module of the workspace is a [literate program](https://quivers.dev/reference/qvr/literate-modules/), with tests that check instances of the formulas it states.
 
 ### The packages
 
-The two packages concern the first line of (1): the states of a parser, the quantities computed from them, and how those quantities become available as an experiment unfolds. The [Packages](#packages) table gives the purpose of each, and each package README lists its modules with the mathematics they state.
+The two packages concern the first line of (1): the states of a parser, the quantities computed from them, and how those quantities become available as an experiment unfolds. The [Packages](#packages) table gives the purpose of each package.
 
-`parser_observers` builds on `state_measures`. For the second and third lines of (1), the examples use packages from the [Time Series](https://github.com/quivers-dev/timeseries) workspace. Those packages align clocks, evaluate lag kernels at acquisition times, and score behavioral and neural recordings.
+`parser_observers` depends on `state_measures`. For the second and third lines of (1), the examples use packages from the [Time Series](https://github.com/quivers-dev/timeseries) workspace. Those packages align clocks, evaluate lag kernels at acquisition times, and score behavioral and neural recordings.
 
 The packages do not include adapters for external parsers. An adapter supplies the states, and the packages cannot check that those states were computed from the prefix alone.
 
@@ -65,7 +69,7 @@ The packages do not include adapters for external parsers. An adapter supplies t
 Install Quivers with the `layers` extra using Python 3.14 or later. Then run `qvr add` from the directory containing the project's `qvr.toml`, naming the member by its publisher-qualified name, as in the following commands.
 
 ```sh
-python -m pip install 'quivers[layers]>=0.95'
+python -m pip install 'quivers[layers]>=0.97'
 qvr add @aaronstevenwhite.io/parser_observers@0.2.0
 ```
 
@@ -88,25 +92,25 @@ Four smaller examples isolate operations that are hard to inspect inside a full 
 
 - [Estimating attachment and completion weights](examples/examples/src/examples/parse_timecourse.qvr.md) is a QVR program that estimates a distribution over the parses of a sentence jointly with the response coefficients of two parser operations. A [Python driver](examples/examples/benchmarks/fit_parse_timecourse.py) checks the program's log density against a direct calculation and recovers planted parameters.
 - [The semiring example](examples/examples/benchmarks/semiring_example.py) computes expected rule counts over a chart in the expectation semiring, fits a linear readout to them, and then reweights the analyses without rebuilding the chart.
-- [The proof examples](examples/proof_ports/src/proof_ports.qvr.md) apply one readout to derivations checked by the Minimalist Grammar, Combinatory Categorial Grammar, and type-logical grammar packages of the [Grammars](https://github.com/quivers-dev/grammars) workspace ([`mg`](https://github.com/quivers-dev/grammars/tree/main/packages/mg), [`ccg`](https://github.com/quivers-dev/grammars/tree/main/packages/ccg), [`tlg`](https://github.com/quivers-dev/grammars/tree/main/packages/tlg)). They also [run a recognizer at each cut of an input](examples/proof_ports/src/proof_ports/mg.qvr.md), [measure tenure and movement dependencies on a completed proof](examples/proof_ports/src/proof_ports/mg_memory.qvr.md), [pass one report through to four likelihoods](examples/proof_ports/src/proof_ports/study.qvr.md), and [run two grammars in a task that responds to the parser](examples/proof_ports/src/proof_ports/timed.qvr.md).
+- [The proof examples](examples/proof_ports/src/proof_ports.qvr.md) apply one readout to derivations checked by the Minimalist Grammar, Combinatory Categorial Grammar, and type-logical grammar packages of the [Grammars](https://github.com/quivers-dev/grammars) workspace ([`mg`](https://github.com/quivers-dev/grammars/tree/v0.1.0/packages/mg), [`ccg`](https://github.com/quivers-dev/grammars/tree/v0.1.0/packages/ccg), [`tlg`](https://github.com/quivers-dev/grammars/tree/v0.1.0/packages/tlg)). They also [run a recognizer at each cut of an input](examples/proof_ports/src/proof_ports/mg.qvr.md), [measure tenure and movement dependencies on a completed proof](examples/proof_ports/src/proof_ports/mg_memory.qvr.md), [pass one report through to four likelihoods](examples/proof_ports/src/proof_ports/study.qvr.md), and [run two grammars in a task that responds to the parser](examples/proof_ports/src/proof_ports/timed.qvr.md).
 - [Refinement and observation](examples/refinement_example/src/refinement_example/equivalence.qvr.md) asks when an experiment can distinguish two hypotheses about a parser.
 
 ### Check the source
 
-To test the workspace from a checkout, create a Python 3.14 environment with the Quivers release that `.github/actions/setup-qvr/action.yml` names, which is 0.92.0, together with SciPy, and run the source check from the repository root, as in the following commands.
+To test the workspace from a checkout, create a Python 3.14 environment with the Quivers revision that `.github/actions/setup-qvr/action.yml` pins, together with SciPy, and run the source check from the repository root, as in the following commands.
 
 ```sh
-python -m pip install 'quivers[layers]>=0.95' scipy tomlkit
+python -m pip install 'quivers[layers]>=0.97' scipy tomlkit
 python .github/qvr-ci.py source
 ```
 
-The check copies the workspace to a temporary directory, along with the Grammars, Time Series, and Process Models workspaces at the revisions pinned in [`.github/qvr-ci.toml`](.github/qvr-ci.toml). It builds the member packages and the example clients, runs the Python checks and every literate example, and executes the two simulation drivers.
+The check copies the workspace to a temporary directory, along with the Grammars, Time Series, and Process Models workspaces at the revisions pinned in [`.github/qvr-ci.toml`](.github/qvr-ci.toml). It builds the member packages and the example clients, runs the Python checks, including each member's, and every literate example, checks every declared `model` with `qvr check`, and executes the two simulation drivers.
 
-The source check does not run the recording fits. Those require the public datasets and have a separate replication workflow, described next.
+The source check does not run the recording fits. Those require the public datasets and have a separate replication workflow.
 
 ### Reproduce the reported fits
 
-The [replication guide](examples/recordings/src/recordings/reproduce.qvr.md) gives the commands for every reported fit and names the reference environment. The fits read parser and language-model predictors from two derived archives, which are published as assets of the workspace's GitHub release. To download both into their data directories and check each against its SHA-256 digest, run the following command from the repository root.
+The [replication guide](examples/recordings/src/recordings/reproduce.qvr.md) gives the commands for every fit in the examples and specifies the reference environment. The fits read parser and language-model predictors from two derived archives, which are published as assets of the pre-release `predictors-2026-12-16` of this repository. To download both into their data directories and check each against its SHA-256 digest, run the following command from the repository root.
 
 ```sh
 python -m examples.recordings.benchmarks.reproduce fetch
@@ -123,7 +127,9 @@ The member modules and the recording examples contain the references for their d
 A workspace release associates the member packages with one Git commit and
 one workspace record. Each member keeps its own version in its `qvr.toml`, and
 the workspace version is set in `.github/qvr-ci.toml`. The most recent release
-tag is `v0.1.0`. Lockfiles are not tracked for the members or the example
+tag is `v0.1.0`.
+
+Lockfiles are not tracked for the members or the example
 clients, which resolve their dependencies at each check. The two data projects
 under `examples/recordings` track their `qvr.lock`, since the recorded
 analyses depend on exact replay.
@@ -133,10 +139,12 @@ analyses depend on exact replay.
 On a pull request and on each push to `main`, the source job runs on Linux and
 macOS with the released Quivers named in `.github/actions/setup-qvr/action.yml`.
 It checks that each member's module list agrees with its literate files and
-that relative package links stay inside the member's directory. The job stages
+that relative package links stay inside the member's directory.
+
+The job stages
 the workspace with the revisions of the Grammars, Time Series, and Process
 Models workspaces pinned in `.github/qvr-ci.toml`. It builds the members and
-examples from those sources, runs the Python and literate checks, and executes
+examples from those sources, runs the Python, literate, and model checks, and executes
 the simulation drivers. The [replication guide](examples/recordings/src/recordings/reproduce.qvr.md)
 gives the commands for the recording benchmarks, which need the public
 datasets.
@@ -155,15 +163,17 @@ datasets.
    from the recorded commit.
 3. Tag that commit `vMAJOR.MINOR.PATCH` with the annotation
    `Parser linking MAJOR.MINOR.PATCH`, and publish a stable GitHub release of
-   the tag with the same title. Attach the two derived predictor archives,
-   which `python -m examples.recordings.benchmarks.reproduce fetch` downloads from the
-   release, as in the following command.
+   the tag with the same title. The two derived predictor archives stay at
+   the pre-release `predictors-2026-12-16`, which the fetch command and the
+   source job read, though the following command also attaches a copy.
+   Changed archives go to a new `predictors-*` pre-release, with
+   `reproduce.py`, `.github/workflows/check.yml`, and the data locks updated
+   to match.
 
    ```sh
-   gh release create v0.2.0 --verify-tag --title "Parser linking 0.2.0" \
-     --notes-file NOTES.md \
-     examples/recording_benchmark_data/data/parser-linking-predictors.zip \
-     examples/neural_anchor_data/data/parser-linking-anchor-predictors.zip
+   version=$(python -c 'import tomllib; print(tomllib.load(open(".github/qvr-ci.toml", "rb"))["release"]["version"])')
+   gh release create "v$version" --verify-tag --title "Parser linking $version" \
+     --notes-file NOTES.md
    ```
 
    Attach the archives whose digests `examples/recordings/benchmarks/reproduce.py` and the
@@ -190,7 +200,9 @@ version.
 Create `QVR_ATPROTO_APP_PASSWORD` as a secret in the `package-index`
 environment, holding a dedicated app password for the publishing account named
 by `QVR_ATPROTO_IDENTIFIER` in the workflow. Configure the environment to
-permit only version tags. The publishing step
+permit only version tags.
+
+The publishing step
 is the only step that receives the password, and the default workflow token
 stays read-only. The QVR documentation describes
 [how publication and grants work](https://quivers.dev/reference/qvr/packages/#publish-and-grant-a-name).

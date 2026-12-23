@@ -71,11 +71,13 @@ The state stored in a run remains the state at the last event, or the initial st
 
 The next transition thus uses the same elapsed time with or without a successful observation between events, even for a flow with $\phi_{\Delta+\Delta'}(s)\ne\phi_{\Delta'}(\phi_{\Delta}(s))$. The run accepts new input at or after the time through which it has been queried.
 
-A parser whose state reaches a threshold between events should set a timer for the time at which this will happen and replace it if a new input changes that time. Events that cause each other without delay could continue forever, so a query takes a maximum number of events and returns `EventLimit` if more than that number are due. The run passed to the query is a value and is not changed, and so the query can be repeated on it with a larger maximum. The loop that processes the due events is a recursion bounded by this maximum, since the number of events it processes depends on the queue and on the query time.
+A parser whose state reaches a threshold between events should set a timer for the time at which this will happen and replace it if a new input changes that time. Events that cause each other without delay could continue forever, so a query takes a maximum number of events and returns `EventLimit` if more than that number are due. The run passed to the query is a value and is not changed, and so the query can be repeated on it with a larger maximum.
+
+The unexported `drain` processes the due events by a recursion that this maximum bounds. The number of events it processes depends on the queue and on the query time, since it stops when the queue is empty or the next event is due after the query time, and each event may add further events. A fold over a list as long as the maximum would instead visit every element of that list whatever the queue held, and so we state the loop as a recursion.
 
 `query` returns `InvalidTime` in three cases: the query time is earlier than the time through which the run has been queried or is not finite, a step sets a timer for a time before its event, or the task offers an input for a time before the action that elicited it.
 
-`actions` lists the actions issued so far with their times, in order of issue. `replay_query` applies a measure at the replay horizon to a state reconstructed from a completed analysis. It returns a reading with a time and a value and no count of inputs, and it cannot fail.
+`actions` lists the actions issued so far with their times, in order of issue. `replay_query` applies a measure at the replay horizon to a state reconstructed from a completed analysis. It returns a reading with a time and a value and no count of inputs, and it cannot fail. The following block defines `query`, `actions`, and `replay_query`, with the unexported functions that they use.
 
 ```qvr
 define apply_actions[I : Type, E : Type, A : Type, W : Type]( now : Real, world : W, queue : D.List[Pending[I, E]], issued : D.List[Action[A]], route : W * Real * A -> Offer[W, I] !{}, actions : D.List[A]) : D.Result[Problem, W * D.List[Pending[I, E]] * D.List[Action[A]]] !{} =
@@ -177,13 +179,15 @@ For a given model, two runs that begin at the same time with the same parser and
 
 The application of this result to a parser depends on its adapter, which must restrict both the initial state and each input to the information available at that time. The type checker does not establish this restriction.
 
-`query` accepts only measures of states at the [prefix horizon](https://github.com/aaronstevenwhite/parser-linking/blob/main/packages/state_measures/src/state_measures.qvr.md#horizons). `replay_query` reads a completed analysis and returns a reading indexed by the replay horizon, so the type checker rejects a program that uses one where the other is required.
+`query` accepts only measures of states at the [prefix horizon](../../../state_measures/src/state_measures.qvr.md#horizons). `replay_query` reads a completed analysis and returns a reading indexed by the replay horizon, so the type checker rejects a program that uses one where the other is required.
 
 ## Tests
 
-The tests use one model. The first input sets two timers, for 1 and 2 seconds later. When the first is due, the parser issues an action, and the task responds with a new input $0.25$ seconds later. In one run, an input at $0.5$ seconds cancels the second timer.
+The first four tests use one step function and one task. The first input sets two timers, for 1 and 2 seconds later. When the first is due, the parser issues an action, and the task responds with a new input $0.25$ seconds later. In one run, an input at $0.5$ seconds cancels the second timer.
 
-In the first test, the state adds the time elapsed and an amount for each event. At 1 second, the run with the cancellation has processed two inputs and reads 3. At 2 seconds, it has processed three, it has still issued only one action, and the state is $2 + 2 + 10 = 14$. Without the cancellation, the second timer adds 3 more, for 17, and two inputs have been processed.
+In the first test, the state adds the time elapsed and an amount for each event. At 1 second, the run with the cancellation has processed two inputs and reads 3.
+
+At 2 seconds, it has processed three, it has still issued only one action, and the state is $2 + 2 + 10 = 14$. Without the cancellation, the second timer adds 3 more, for 17, and two inputs have been processed. The following block defines the model and states the first test.
 
 ```qvr
 define flow_example(state : Real, elapsed : Real) : Real !{} =
@@ -260,7 +264,7 @@ test "a timer can offer new input independently of a cancelled timer" [numbers=f
     expect checks()
 ```
 
-The second test uses $\phi_\Delta(s)=s+\Delta^2$, for which the flow over two intervals differs from the flow over their sum. It compares a query at 2 seconds with the same query preceded by an observation at 0.5 seconds. Both runs include the two timers and the input elicited by the first timer, and the test requires the same reading, input count, and action sequence from both.
+The second test uses $\phi_\Delta(s)=s+\Delta^2$, for which the flow over two intervals differs from the flow over their sum. It compares a query at 2 seconds with the same query preceded by an observation at 0.5 seconds. Both runs include the two timers and the input elicited by the first timer, and the test requires the same reading, input count, and action sequence from both. The following block states the test.
 
 ```qvr
 define flow_quadratic(state : Real, elapsed : Real) : Real !{} =
@@ -304,7 +308,7 @@ test "an observation preserves the later reading, input count, and action sequen
     expect same_run_after_read()
 ```
 
-The third test queries a run with an empty queue at 1 second. An input then offered for 0.5 seconds is rejected with `InvalidTime`, and an input offered for 1 second is accepted and processed by a second query at that time. The fourth test expects `EventLimit` from a query with a maximum of zero events when events are due, and `InvalidTime` from a query at a time before the start of the run.
+The third test queries a run with an empty queue at 1 second. An input then offered for 0.5 seconds is rejected with `InvalidTime`, and an input offered for 1 second is accepted and processed by a second query at that time. The fourth test expects `EventLimit` from a query with a maximum of zero events when events are due, and `InvalidTime` from a query at a time before the start of the run. The following block states both tests.
 
 ```qvr
 define rejects_past_offer() : Bool !{} =
@@ -356,9 +360,13 @@ test "queries report invalid time and budget exhaustion" [numbers=float64] =
     expect limits()
 ```
 
-Each test checks the stated values exactly in 64-bit arithmetic for one run of this model. None checks the general statement of the previous section.
+Each of these four tests checks the stated values exactly in 64-bit arithmetic for one run. The property at the end of this section checks the statement of [What an observation can depend on](#what-an-observation-can-depend-on) on generated inputs.
 
-The last two tests use a second model, whose flow is constant and whose state records the order of its events. In the first, two inputs offered for the same time are processed in entry order, so that exchanging the order of entry changes the reading at 1.5 seconds from 123 to 213. A timer set again under its name is replaced and cancelling an unused name has no effect, which gives the reading 128 at 2.5 seconds after five inputs. In the second, a step that sets a timer for a time before its own event makes the query return `InvalidTime`.
+The last two tests use another model, whose flow is constant and whose state records the order of its events. In the first, two inputs offered for the same time are processed in entry order, so that exchanging the order of entry changes the reading at 1.5 seconds from 123 to 213. A timer set again under its name is replaced and cancelling an unused name has no effect, which gives the reading 128 at 2.5 seconds after five inputs. In the second, a step that sets a timer for a time before its own event makes the query return `InvalidTime`.
+
+The property draws three lists of pairs of integers. `within` turns each pair of the first list into an input due at 0, 0.5, or 1 second, so that inputs tie with each other and with the timers that the models set, and `beyond` turns each pair of the other two lists into an input due at 1.25, 1.75, or 2.25 seconds. The property offers the first list followed by each of the other two and queries both runs at 1 second with a maximum of 100 events. It requires the two queries to return the same value and input count, or the same problem, for each of the three models used above: the model of the first test, the model with the quadratic flow, and the model that records the order of its events.
+
+The property thus supports that statement for these three models and for inputs offered in one call before the first query. It does not vary the points in a run at which inputs are offered, and the induction given with the statement is the argument for other models. The following block defines the third model and states the last two tests and the property.
 
 ```qvr
 define flow_still(state : Real, elapsed : Real) : Real !{} =
