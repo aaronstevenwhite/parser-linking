@@ -16,24 +16,43 @@ env:
   GIT_TERMINAL_PROMPT: "0"
 
 jobs:
-  source:
-    name: Check literate sources
+  layout:
+    name: Check the workspace layout
     if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      members: ${{ steps.members.outputs.members }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-qvr
+      - name: Check the members and list them
+        id: members
+        run: qvr ci layout
+
+  source:
+    name: Check ${{ matrix.member }} (${{ matrix.os }})
+    needs: layout
     strategy:
       fail-fast: false
       matrix:
+        member: ${{ fromJSON(needs.layout.outputs.members) }}
         os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     concurrency:
-      group: qvr-source-${{ github.ref }}-${{ matrix.os }}
+      group: qvr-source-${{ github.ref }}-${{ matrix.member }}-${{ matrix.os }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-qvr
-      - name: Fetch the predictor archives
+      - name: Fetch the predictor archive
+        if: matrix.member == 'neural_anchor_data' || matrix.member == 'recording_benchmark_data'
         shell: bash
         run: |
           base=https://github.com/aaronstevenwhite/parser-linking/releases/download/predictors-2026-12-16
@@ -42,13 +61,50 @@ jobs:
             curl -fsSL --retry 3 -o "$2" "$base/$1"
             printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -
           }
-          get parser-linking-anchor-predictors.zip \
-            examples/neural_anchor_data/data/parser-linking-anchor-predictors.zip \
-            0a3309cfb7c245475089186f2f0be31d58560cc8f0e7f13c84c2760f3053200b
-          get parser-linking-predictors.zip \
-            examples/recording_benchmark_data/data/parser-linking-predictors.zip \
-            f0af3db380c332db40c36a2ad8f5dd7adfedf80724e8a9c387490295a65fcfd9
-      - run: python .github/qvr-ci.py source
+          case "${{ matrix.member }}" in
+            neural_anchor_data)
+              get parser-linking-anchor-predictors.zip \
+                examples/neural_anchor_data/data/parser-linking-anchor-predictors.zip \
+                0a3309cfb7c245475089186f2f0be31d58560cc8f0e7f13c84c2760f3053200b
+              ;;
+            recording_benchmark_data)
+              get parser-linking-predictors.zip \
+                examples/recording_benchmark_data/data/parser-linking-predictors.zip \
+                f0af3db380c332db40c36a2ad8f5dd7adfedf80724e8a9c387490295a65fcfd9
+              ;;
+          esac
+      - name: Check the member against its path-linked siblings
+        run: qvr ci source --member "${{ matrix.member }}"
+
+  extras:
+    name: Check the repository tests and example drivers (${{ matrix.os }})
+    needs: layout
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    concurrency:
+      group: qvr-checks-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-qvr
+      - name: Run the unit tests and the example drivers against the staged packages
+        run: python .github/qvr-ci.py checks
+
+  checks:
+    name: All source checks
+    if: always() && github.event_name != 'release'
+    needs: [layout, source, extras]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the layout check, every source check and the extras
+        run: test "${{ needs.layout.result }}" = success && test "${{ needs.source.result }}" = success && test "${{ needs.extras.result }}" = success
 
   registry:
     name: Plan publication at the verified tag
