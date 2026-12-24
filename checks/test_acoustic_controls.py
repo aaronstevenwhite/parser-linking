@@ -7,18 +7,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 import numpy as np
 
-from examples.recordings.neural import acoustic_controls as acoustics
+from examples.recordings.benchmarks.neural import acoustic_features as acoustics
 
 
 class AcousticControlsTest(unittest.TestCase):
     def test_envelope_and_onset_only_use_audio_before_the_sample(self):
         times = np.arange(5) / 10
         original = np.array([2, 2, 1, 1, 5, 5, 4, 4])
-        clock = acoustics.Clock("run", times, 10)
+        clock = acoustics.Clock(run_id="run", times_s=times, sample_hz=10)
         controls = acoustics._features([acoustics._clip(0, 20, original)], clock)
         np.testing.assert_allclose(controls, [[0, 0], [2, 2], [1, 0], [5, 4], [4, 0]])
 
@@ -54,29 +53,21 @@ class AcousticControlsTest(unittest.TestCase):
             }
             for (i, word), t in reference.items()
         ]
-        with patch.object(
-            acoustics,
-            "_alice_waveform_reference",
-            return_value=(
-                {name: (clip, alignment)},
-                {name: reference},
-                [],
-            ),
-        ):
-            shifted, details, _ = acoustics._alice_release_wavs(
-                Path("."), events, 500, "silent"
-            )
-            self.assertAlmostEqual(shifted[0].start_s, 3.7)
-            self.assertEqual(details["clips"][0]["matched_words"], 30)
-            events[-1]["onset"] = str(float(events[-1]["onset"]) + 0.020)
-            with self.assertRaisesRegex(ValueError, "recording-clock offset"):
-                acoustics._alice_release_wavs(Path("."), events, 500, "silent")
+        waveform_reference = ({name: (clip, alignment)}, {name: reference}, [])
+        shifted, details, _ = acoustics._alice_release_wavs(
+            events, 500, "silent", waveform_reference
+        )
+        self.assertAlmostEqual(shifted[0].start_s, 3.7)
+        self.assertEqual(details["clips"][0]["matched_words"], 30)
+        events[-1]["onset"] = str(float(events[-1]["onset"]) + 0.020)
+        with self.assertRaisesRegex(ValueError, "recording-clock offset"):
+            acoustics._alice_release_wavs(events, 500, "silent", waveform_reference)
 
     def test_sidecar_rejects_changed_clock_or_control_bytes(self):
         run_id = "alice-eeg-sub001"
         times = np.array([0.0, 0.05, 0.10])
         values = np.array([[0.0, 0.0], [1.0, 1.0], [0.5, 0.0]])
-        clock = acoustics.Clock(run_id, times, 20)
+        clock = acoustics.Clock(run_id=run_id, times_s=times, sample_hz=20)
         provenance = {
             "schema": acoustics.SCHEMA,
             "modality": "eeg",

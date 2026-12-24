@@ -1,9 +1,12 @@
 [package]
 name = "parser_observers"
-version = "0.1.0"
-quivers = ">=0.89"
-modules = ["parser_observers", "parser_observers.runs"]
+version = "0.2.0"
+quivers = ">=0.97"
+modules = ["parser_observers", "parser_observers.runs", "parser_observers.events", "parser_observers.timed"]
+description = "Reports of a parser's transitions at each prefix, runs of a parser in continuous time with a task, and replay views of completed derivations with a label-erasing shape observation for comparing branching structure across MG, CCG and TLG proofs."
+source = "src"
+examples = ["lexical_shape"]
 
 [dependencies]
-grammar = { version = "0.3.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/grammar" }
-state_measures = { version = "0.1.0", package = "@did:plc:34mbm5v3umztwvvgnttvcz6e/state_measures" }
+grammar = { version = "0.4.0", package = "@did:plc:f5ikyd5ukm7tugfwrqb5mbpq/grammar" }
+state_measures = { version = "0.2.0", package = "@did:plc:34mbm5v3umztwvvgnttvcz6e/state_measures" }

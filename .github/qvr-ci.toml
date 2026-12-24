@@ -3,28 +3,31 @@ repository = "aaronstevenwhite/parser-linking"
 branch = "main"
 publisher = "did:plc:34mbm5v3umztwvvgnttvcz6e"
 handle = "aaronstevenwhite.io"
-version = "0.1.0"
+version = "0.2.0"
 exact_members = true
 workspace = "parser_linking"
 display_name = "Parser linking"
 description = "QVR packages for relating parser-state measures to time-aligned behavioral and neural data."
 
-[bootstrap.grammar]
-repository = "quivers-dev/grammar"
-commit = "b77d07626e33b30714f3151ff0e2f4214d69c93c"
+[source]
+packages = ["examples/examples", "examples/neural_anchor_data", "examples/proof_ports", "examples/recording_benchmark_data", "examples/recordings", "examples/refinement_example"]
 
-[bootstrap.categorial]
-repository = "quivers-dev/categorial"
-commit = "7979a22f74feb42651ce9be190497247f5c6d627"
+[bootstrap.grammars]
+repository = "quivers-dev/grammars"
+commit = "09ec33f472fe83e6b140f00a6fe95b187b17a59b"
+workspace = true
 
-[bootstrap.ccg]
-repository = "quivers-dev/ccg"
-commit = "c936e3631548ee2e1eb1e047f6fdb77c126f15c3"
+[bootstrap.logics]
+repository = "quivers-dev/logics"
+commit = "e300ec6a82c6670a40658396ba104672e411e52c"
+workspace = true
 
-[bootstrap.mg]
-repository = "quivers-dev/mg"
-commit = "880195413cd1e5da9294dc50479f42ccb1efe7e0"
+[bootstrap.timeseries]
+repository = "quivers-dev/timeseries"
+commit = "2d929c70245a6697e50e7c6d5791e301b8c2e28c"
+workspace = true
 
-[bootstrap.tlg]
-repository = "quivers-dev/tlg"
-commit = "8640250aaed7eaab884c278e8c8e569aa7b1b7eb"
+[bootstrap.process_models]
+repository = "aaronstevenwhite/process-models"
+commit = "53074a6506b1916057e22c3b1d9d7b13b104cbbb"
+workspace = true

@@ -1,5 +1,5 @@
 name: Set up Quivers
-description: Install the pinned Python, uv, and Quivers release tooling
+description: Install the pinned Python, uv and Quivers test environment
 runs:
   using: composite
   steps:
@@ -15,6 +15,6 @@ runs:
       env:
         UV_TORCH_BACKEND: ${{ runner.os == 'Linux' && 'cpu' || 'auto' }}
       run: |
-        uv pip install 'quivers[layers]==0.89.0'
+        uv pip install 'quivers[layers]==0.97.0' 'pytest==9.2.0' 'scipy==1.18.1'
         uv pip check
         qvr --version

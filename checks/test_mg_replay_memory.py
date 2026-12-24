@@ -4,7 +4,6 @@ The fixtures record the overt leaf ages in two completed proofs of *sees Jo*.
 Prefix persistence requires a separate trace of pending parser states.
 """
 
-from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -12,40 +11,112 @@ import subprocess
 import sys
 import unittest
 
+import didactic.api as dx
+
 
 ROOT = Path(__file__).resolve().parents[1]
 ROOTS_ENV = "PARSER_LINKING_MG_REPLAY_ROOTS"
-MODULE = ROOT / "examples/proof_ports/proof_ports/mg_memory.qvr.md"
+CI_PACKAGES_ENV = "QVR_CI_PACKAGES"
+MODULE = ROOT / "examples/proof_ports/src/proof_ports/mg_memory_fixture.qvr.md"
 WORDS = ("sees", "Jo")
 
 
-@dataclass(frozen=True)
-class Proof:
+class LexicalItem(dx.Model):
+    """A lexical item of a captured proof.
+
+    Parameters
+    ----------
+    word : str | None
+        The item's word, or ``None`` for an empty head.
+    features : tuple[str, ...]
+        The item's features in order.
+    """
+
+    word: str | None
+    features: tuple[str, ...]
+
+
+class Visit(dx.Model):
+    """A node visit of a captured proof.
+
+    Parameters
+    ----------
+    address : tuple[int, ...]
+        The node's address from the root.
+    operation : str
+        The operation that built the node.
+    step : int
+        The step at which the node is visited.
+    word : str | None
+        The scanned word, or ``None`` for a node that scans none.
+    """
+
+    address: tuple[int, ...]
+    operation: str
+    step: int
+    word: str | None
+
+
+class Proof(dx.Model):
+    """A captured FeatureMG proof of *sees Jo*.
+
+    Parameters
+    ----------
+    nested : bool
+        Whether the proof selects the verb through an empty head.
+    lexicon : tuple[LexicalItem, ...]
+        The lexical items the proof uses.
+    visits : tuple[Visit, ...]
+        The node visits in the order of their steps.
+    overt_tenure : tuple[int, ...]
+        The ages of the two overt leaves when they are visited.
+    """
+
     nested: bool
-    lexicon: tuple[tuple[str | None, tuple[str, ...]], ...]
-    visits: tuple[tuple[tuple[int, ...], str, int, str | None], ...]
-    overt_tenure: tuple[int, int]
+    lexicon: tuple[LexicalItem, ...]
+    visits: tuple[Visit, ...]
+    overt_tenure: tuple[int, ...]
+
+    def visit_rows(self) -> tuple[tuple[tuple[int, ...], str, int, str | None], ...]:
+        """Return the visits as rows in the order FeatureMG reports them.
+
+        Returns
+        -------
+        tuple[tuple[tuple[int, ...], str, int, str | None], ...]
+            Each visit's address, operation, step and word.
+        """
+        return tuple(
+            (visit.address, visit.operation, visit.step, visit.word)
+            for visit in self.visits
+        )
 
 
 ORDINARY = Proof(
     nested=False,
-    lexicon=(("sees", ("=D", "ROOT")), ("Jo", ("D",))),
+    lexicon=(
+        LexicalItem(word="sees", features=("=D", "ROOT")),
+        LexicalItem(word="Jo", features=("D",)),
+    ),
     visits=(
-        ((), "merge_new", 1, None),
-        ((0,), "scan", 2, "sees"),
-        ((1,), "scan", 3, "Jo"),
+        Visit(address=(), operation="merge_new", step=1, word=None),
+        Visit(address=(0,), operation="scan", step=2, word="sees"),
+        Visit(address=(1,), operation="scan", step=3, word="Jo"),
     ),
     overt_tenure=(1, 2),
 )
 ALTERED = Proof(
     nested=True,
-    lexicon=((None, ("=V", "=D", "ROOT")), ("sees", ("V",)), ("Jo", ("D",))),
+    lexicon=(
+        LexicalItem(word=None, features=("=V", "=D", "ROOT")),
+        LexicalItem(word="sees", features=("V",)),
+        LexicalItem(word="Jo", features=("D",)),
+    ),
     visits=(
-        ((), "merge_new", 1, None),
-        ((0,), "merge_new", 2, None),
-        ((0, 0), "epsilon", 3, None),
-        ((0, 1), "scan", 4, "sees"),
-        ((1,), "scan", 5, "Jo"),
+        Visit(address=(), operation="merge_new", step=1, word=None),
+        Visit(address=(0,), operation="merge_new", step=2, word=None),
+        Visit(address=(0, 0), operation="epsilon", step=3, word=None),
+        Visit(address=(0, 1), operation="scan", step=4, word="sees"),
+        Visit(address=(1,), operation="scan", step=5, word="Jo"),
     ),
     overt_tenure=(2, 4),
 )
@@ -56,14 +127,15 @@ class MGReplayMemoryTest(unittest.TestCase):
         for proof in (ORDINARY, ALTERED):
             with self.subTest(nested=proof.nested):
                 visits = {
-                    path: (operation, step) for path, operation, step, _ in proof.visits
+                    path: (operation, step)
+                    for path, operation, step, _ in proof.visit_rows()
                 }
                 self.assertEqual(len(visits), len(proof.visits))
                 self.assertEqual(visits[()], ("merge_new", 1))
                 ages = []
                 overt = []
                 for ordinal, (path, operation, step, word) in enumerate(
-                    proof.visits, start=1
+                    proof.visit_rows(), start=1
                 ):
                     self.assertEqual(step, ordinal)
                     if path:
@@ -91,8 +163,8 @@ class MGReplayMemoryTest(unittest.TestCase):
         for proof in (ORDINARY, ALTERED):
             with self.subTest(nested=proof.nested):
                 lexicon = [
-                    {"word": word, "features": features}
-                    for word, features in proof.lexicon
+                    {"word": item.word, "features": item.features}
+                    for item in proof.lexicon
                 ]
                 _, outcome = FeatureMG(lexicon, search="astar").parse(list(WORDS))
                 self.assertTrue(outcome["complete"])
@@ -105,43 +177,45 @@ class MGReplayMemoryTest(unittest.TestCase):
                     )
                     for event in outcome["proof"]
                 )
-                self.assertEqual(visits, proof.visits)
+                self.assertEqual(visits, proof.visit_rows())
                 self.assertEqual(
                     tuple(outcome["derivation_tenure"]), proof.overt_tenure
                 )
 
     @unittest.skipUnless(
-        os.environ.get(ROOTS_ENV), "Requires the staged QVR source roots."
+        os.environ.get(CI_PACKAGES_ENV) or os.environ.get(ROOTS_ENV),
+        "Requires the staged QVR source roots.",
     )
     def test_literate_agreement_uses_the_current_proof_ages(self):
-        roots = json.loads(os.environ[ROOTS_ENV])
+        if CI_PACKAGES_ENV in os.environ:
+            roots = list(json.loads(os.environ[CI_PACKAGES_ENV]).values())
+        else:
+            roots = json.loads(os.environ[ROOTS_ENV])
         root_args = [arg for root in roots for arg in ("--root", root)]
-        for proof, expected_tenure, agrees in (
-            (ORDINARY, ORDINARY.overt_tenure, True),
-            (ALTERED, ORDINARY.overt_tenure, False),
-            (ALTERED, ALTERED.overt_tenure, True),
-        ):
-            with self.subTest(nested=proof.nested, expected_tenure=expected_tenure):
-                result = subprocess.run(
-                    [
-                        sys.executable,
-                        "-c",
-                        "from quivers.cli import main; raise SystemExit(main())",
-                        "run",
-                        "--json",
-                        *root_args,
-                        str(MODULE),
-                        "replay_agrees",
-                        json.dumps(proof.nested),
-                        *map(str, expected_tenure),
-                    ],
-                    cwd=ROOT,
-                    text=True,
-                    capture_output=True,
-                    check=False,
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                response = json.loads(result.stdout)
-                self.assertIs(response["ok"], True)
-                self.assertEqual(response["result_type"], "Bool")
-                self.assertIs(response["value"], agrees)
+        # `replay_verdicts` takes the direct proof's tenures first and the
+        # nested proof's second.
+        self.assertFalse(ORDINARY.nested)
+        self.assertTrue(ALTERED.nested)
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from quivers.cli import main; raise SystemExit(main())",
+                "run",
+                "--json",
+                *root_args,
+                str(MODULE),
+                "replay_verdicts",
+                *map(str, ORDINARY.overt_tenure),
+                *map(str, ALTERED.overt_tenure),
+            ],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        response = json.loads(result.stdout)
+        self.assertIs(response["ok"], True)
+        self.assertEqual(response["result_type"], "Bool")
+        self.assertIs(response["value"], True)

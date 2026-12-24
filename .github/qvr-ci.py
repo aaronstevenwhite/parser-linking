@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from hashlib import sha256
 import json
 import os
@@ -16,6 +17,10 @@ import tomllib
 from urllib.parse import urlencode
 
 import tomlkit
+
+from quivers.packages import atindex, release as package_release
+from quivers.packages.git import GitCache
+from quivers.packages.versions import Version
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / ".github" / "qvr-ci.toml"
@@ -95,8 +100,6 @@ def member_manifests(root: Path) -> dict:
 
 
 def ordered_members(members: dict, publisher: str) -> list[dict]:
-    from quivers.packages.versions import Version
-
     pending = {}
     for name, (path, manifest) in members.items():
         deps = {}
@@ -145,87 +148,184 @@ def ordered_members(members: dict, publisher: str) -> list[dict]:
     return result
 
 
-def source(cfg: dict) -> None:
-    from quivers.packages.versions import Version
+def source_root(directory: Path) -> Path:
+    """Locate the directory that holds a package's modules.
 
-    member_manifests(ROOT)
-    check_workspace_tool()
-    run(sys.executable, "-m", "unittest", "discover", "-s", "checks")
-    with TemporaryDirectory(prefix="qvr-workspace-") as tmp:
-        stage = Path(tmp)
-        repo = stage / "source"
-        shutil.copytree(
-            ROOT,
-            repo,
-            ignore=shutil.ignore_patterns(
-                ".git", ".qvr", "qvr.lock", ".venv", "__pycache__", ".ruff_cache"
-            ),
+    Parameters
+    ----------
+    directory : Path
+        The package directory, which holds a ``qvr.toml``.
+
+    Returns
+    -------
+    Path
+        The package's ``source`` directory, or the package directory itself
+        when the manifest names none.
+    """
+    manifest = read(directory / "qvr.toml")["package"]
+    return directory / manifest.get("source", ".")
+
+
+def stage_workspace(
+    cfg: dict, stage: Path
+) -> tuple[Path, tuple[Path, ...], dict[str, Path]]:
+    """Copy the checkout, fetch the pinned workspaces and link every package.
+
+    The copy leaves out the version-control, build and cache directories and
+    ``work``. Each ``[bootstrap]`` pin is fetched at its commit. Every staged
+    manifest then declares its path dependencies and workspace members on
+    the staged packages, so each package resolves its siblings from source.
+
+    Parameters
+    ----------
+    cfg : dict
+        The parsed ``.github/qvr-ci.toml``.
+    stage : Path
+        An empty directory to stage in.
+
+    Returns
+    -------
+    tuple[Path, tuple[Path, ...], dict[str, Path]]
+        The staged repository root, the staged ``[source].packages``
+        directories, and every staged or pinned package's directory by name.
+
+    Raises
+    ------
+    ValueError
+        If a pin is malformed or describes another package or workspace,
+        two pins provide one package, or a dependency has no source pin or
+        does not satisfy its requirement.
+    """
+    repo = stage / "source"
+    shutil.copytree(
+        ROOT,
+        repo,
+        ignore=shutil.ignore_patterns(
+            ".git",
+            ".qvr",
+            "qvr.lock",
+            ".venv",
+            "__pycache__",
+            ".ruff_cache",
+            "work",
+        ),
+    )
+    packages = {
+        name: repo / relative
+        for name, (relative, _) in member_manifests(repo).items()
+    }
+    sources = tuple(repo / path for path in cfg["source"]["packages"])
+    for directory in sources:
+        name = read(directory / "qvr.toml")["package"]["name"]
+        packages[name] = directory
+    bundles: dict[str, dict[str, Path]] = {}
+    for name, pin in cfg["bootstrap"].items():
+        directory = stage / name
+        directory.mkdir()
+        if not SLUG.fullmatch(pin["repository"]) or not SHA.fullmatch(
+            pin["commit"]
+        ):
+            raise ValueError(f"Invalid source pin for {name}.")
+        git("init", "-q", cwd=directory)
+        git(
+            "fetch",
+            "-q",
+            "--no-tags",
+            "--depth=1",
+            f"https://github.com/{pin['repository']}.git",
+            pin["commit"],
+            cwd=directory,
         )
-        packages = {
-            name: repo / relative
-            for name, (relative, _) in member_manifests(repo).items()
-        }
-        packages["proof_ports"] = repo / "examples" / "proof_ports"
-        for name, pin in cfg["bootstrap"].items():
-            directory = stage / name
-            directory.mkdir()
-            if not SLUG.fullmatch(pin["repository"]) or not SHA.fullmatch(
-                pin["commit"]
-            ):
-                raise ValueError(f"Invalid source pin for {name}.")
-            git("init", "-q", cwd=directory)
-            git(
-                "fetch",
-                "-q",
-                "--no-tags",
-                "--depth=1",
-                f"https://github.com/{pin['repository']}.git",
-                pin["commit"],
-                cwd=directory,
-            )
-            git("checkout", "-q", "--detach", pin["commit"], cwd=directory)
+        git("checkout", "-q", "--detach", pin["commit"], cwd=directory)
+        if pin.get("workspace"):
+            release = read(directory / ".github" / "qvr-ci.toml")["release"]
+            if release["workspace"] != name:
+                raise ValueError(
+                    f"The source pin for {name} describes another workspace."
+                )
+            members = read(directory / "qvr-workspace.toml")["workspace"]["members"]
+            bundle: dict[str, Path] = {}
+            for member in members:
+                path = (directory / member).resolve()
+                if not path.is_relative_to(directory / "packages"):
+                    raise ValueError(f"Invalid member path: {member}.")
+                found = read(path / "qvr.toml")["package"]["name"]
+                if found in bundle:
+                    raise ValueError(f"Repeated workspace member {found}.")
+                bundle[found] = path
+            bundles[name] = bundle
+        else:
             if read(directory / "qvr.toml")["package"]["name"] != name:
                 raise ValueError(
                     f"The source pin for {name} describes another package."
                 )
-            packages[name] = directory
-        for directory in packages.values():
-            path = directory / "qvr.toml"
-            doc = tomlkit.parse(path.read_text(encoding="utf-8"))
-            for name, declaration in read(path).get("dependencies", {}).items():
-                if name not in packages:
-                    raise ValueError(f"No reviewed source pin for {name}.")
-                requested = (
-                    declaration
-                    if isinstance(declaration, str)
-                    else declaration.get("version")
+            bundle = {name: directory}
+        for member, path in bundle.items():
+            if member in packages:
+                raise ValueError(f"Two source pins provide {member}.")
+            packages[member] = path
+    for directory in packages.values():
+        path = directory / "qvr.toml"
+        authored = read(path)
+        doc = tomlkit.parse(path.read_text(encoding="utf-8"))
+        if "dependencies" not in doc:
+            doc["dependencies"] = tomlkit.table()
+        for name, requirement in authored.get("workspaces", {}).items():
+            if name not in bundles:
+                raise ValueError(f"No reviewed workspace source pin for {name}.")
+            release = read(stage / name / ".github" / "qvr-ci.toml")["release"]
+            minimum = Version.parse(requirement["version"])
+            actual = Version.parse(release["version"])
+            if not minimum.compatible(actual) or actual.key() < minimum.key():
+                raise ValueError(
+                    f"The source pin for {name} must satisfy {minimum.render()}."
                 )
-                if requested:
-                    minimum = Version.parse(requested)
-                    actual = Version.parse(
-                        read(packages[name] / "qvr.toml")["package"]["version"]
+            for member, member_path in bundles[name].items():
+                if member not in doc["dependencies"]:
+                    doc["dependencies"][member] = {
+                        "path": os.path.relpath(member_path, directory)
+                    }
+        if "workspaces" in doc:
+            del doc["workspaces"]
+        for name, declaration in read(path).get("dependencies", {}).items():
+            if name not in packages:
+                raise ValueError(f"No reviewed source pin for {name}.")
+            requested = (
+                declaration
+                if isinstance(declaration, str)
+                else declaration.get("version")
+            )
+            if requested:
+                minimum = Version.parse(requested)
+                actual = Version.parse(
+                    read(packages[name] / "qvr.toml")["package"]["version"]
+                )
+                if not minimum.compatible(actual) or actual.key() < minimum.key():
+                    raise ValueError(
+                        f"The source pin for {name} must satisfy {requested}."
                     )
-                    if not minimum.compatible(actual) or actual.key() < minimum.key():
-                        raise ValueError(
-                            f"The source pin for {name} must satisfy {requested}."
-                        )
-                doc["dependencies"][name] = {
-                    "path": os.path.relpath(packages[name], directory)
-                }
-            path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+            doc["dependencies"][name] = {
+                "path": os.path.relpath(packages[name], directory)
+            }
+        path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+    return repo, sources, packages
+
+
+def source(cfg: dict) -> None:
+    member_manifests(ROOT)
+    check_workspace_tool()
+    with TemporaryDirectory(prefix="qvr-workspace-") as tmp:
+        stage = Path(tmp).resolve()
+        repo, sources, packages = stage_workspace(cfg, stage)
         run("qvr", "lock", "--workspace", cwd=repo)
         run("qvr", "build", "--workspace", "--offline", cwd=repo)
-        recordings = repo / "examples" / "recordings"
-        modules = {
-            repo / "examples": "parse_timecourse.qvr.md",
-            recordings / "behavioral": "behavior_scores.qvr.md",
-            recordings / "neural": "neural_models.qvr.md",
-            recordings / "shared": "recording_models.qvr.md",
-        }
-        paths = [repo / path for path, _ in member_manifests(repo).values()]
-        paths.append(packages["proof_ports"])
-        paths.extend(root / name for root, name in modules.items())
-        roots = [str(path) for path in (*packages.values(), *modules)]
+        for directory in sources:
+            run("qvr", "lock", cwd=directory)
+            run("qvr", "build", "--offline", cwd=directory)
+        roots = [str(source_root(directory)) for directory in packages.values()]
+        run_recording_checks(repo, roots)
+        paths = [source_root(repo / path) for path, _ in member_manifests(repo).values()]
+        paths.extend(source_root(directory) for directory in sources)
         literate = {
             file
             for file in (repo / "examples").rglob("*.qvr.md")
@@ -240,23 +340,268 @@ def source(cfg: dict) -> None:
             raise ValueError(f"The source check does not run {', '.join(untested)}.")
         root_args = [arg for root in roots for arg in ("--root", root)]
         run("qvr", "test", "--no-cache", *root_args, *map(str, paths), cwd=repo)
-        run(
-            sys.executable,
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "checks",
-            "-p",
-            "test_mg_replay_memory.py",
-            cwd=repo,
-            env={
-                **os.environ,
-                "PARSER_LINKING_MG_REPLAY_ROOTS": json.dumps(roots),
-            },
+        for directory in [repo / path for path, _ in member_manifests(repo).values()] + list(sources):
+            for page in model_pages(directory):
+                run("qvr", "check", "--no-cache", *root_args, str(page), cwd=repo)
+        for directory in member_check_directories(repo):
+            run(sys.executable, "-m", "pytest", "-q", "checks", cwd=directory)
+        run_driver_checks(repo)
+
+
+DRIVER_CHECKS = ("checks/test_example_drivers.py",)
+"""The repository checks that run the example drivers, which load the
+``examples`` client; every other file under ``checks/`` loads ``recordings``."""
+
+def repository_checks(repo: Path) -> tuple[list[str], list[str]]:
+    """Split the repository's check files between the two clients.
+
+    Parameters
+    ----------
+    repo : Path
+        The repository root.
+
+    Returns
+    -------
+    tuple of list of str
+        The check files that load the ``recordings`` client and those that load
+        the ``examples`` client, relative to the root.
+
+    Raises
+    ------
+    ValueError
+        If a listed driver check is missing, so that a renamed file cannot
+        drop out of both lists.
+    """
+    found = sorted(
+        str(file.relative_to(repo)) for file in (repo / "checks").glob("test_*.py")
+    )
+    missing = [name for name in DRIVER_CHECKS if name not in found]
+    if missing:
+        raise ValueError(f"The driver checks {', '.join(missing)} do not exist.")
+    recordings = [name for name in found if name not in DRIVER_CHECKS]
+    return recordings, list(DRIVER_CHECKS)
+
+
+def member_check_directories(repo: Path) -> list[Path]:
+    """List the members whose own ``checks`` directory ``qvr ci source`` runs.
+
+    Parameters
+    ----------
+    repo : Path
+        The repository root.
+
+    Returns
+    -------
+    list of Path
+        The member directories that hold a ``checks`` directory.
+    """
+    return sorted(
+        repo / path
+        for path, _ in member_manifests(repo).values()
+        if (repo / path / "checks").is_dir()
+    )
+
+
+def run_recording_checks(repo: Path, roots: list[str]) -> None:
+    """Run every repository check that loads the ``recordings`` client.
+
+    pytest collects test functions and ``unittest`` test cases alike, so a
+    module-level test function runs as well as a test class. One run sets both
+    the release root and the staged package roots, so the replay check reads
+    the staged sources in the same run as every other check.
+
+    Parameters
+    ----------
+    repo : Path
+        The staged repository root.
+    roots : list of str
+        The source roots of every staged or pinned package.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If a check fails.
+    """
+    recordings, _ = repository_checks(repo)
+    run(
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        *recordings,
+        cwd=repo,
+        env={
+            **os.environ,
+            "PARSER_LINKING_RELEASE_ROOT": str(ROOT),
+            "PARSER_LINKING_MG_REPLAY_ROOTS": json.dumps(roots),
+        },
+    )
+
+
+def run_driver_checks(repo: Path) -> None:
+    """Run the repository checks that run the two example drivers.
+
+    Parameters
+    ----------
+    repo : Path
+        The staged repository root.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If a check fails.
+    """
+    _, drivers = repository_checks(repo)
+    run(sys.executable, "-m", "pytest", "-q", *drivers, cwd=repo)
+
+
+def run_unit_tests(repo: Path, packages: dict[str, Path]) -> None:
+    """Run the repository checks that load the ``recordings`` client.
+
+    Parameters
+    ----------
+    repo : Path
+        The staged repository root.
+    packages : dict[str, Path]
+        Every staged or pinned package's directory by name.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If a check fails.
+    """
+    roots = [str(source_root(directory)) for directory in packages.values()]
+    run_recording_checks(repo, roots)
+
+
+def run_example_drivers(repo: Path, packages: dict[str, Path]) -> None:
+    """Run the repository checks that run the two example drivers.
+
+    Parameters
+    ----------
+    repo : Path
+        The staged repository root.
+    packages : dict[str, Path]
+        Every staged or pinned package's directory by name. The drivers load
+        their client through its lockfile and do not read it.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If a check fails.
+    """
+    run_driver_checks(repo)
+
+
+CHECKS_CLIENTS: dict[str, tuple[str, Callable[[Path, dict[str, Path]], None]]] = {
+    "examples": ("examples/examples", run_example_drivers),
+    "recordings": ("examples/recordings", run_unit_tests),
+}
+"""Each client the repository checks load, with its package path and the
+checks that need it built: the client name maps to the ``[source].packages``
+entry that is locked and built, and to the function that then runs against the
+staged repository and every staged package."""
+
+
+def checks(cfg: dict, client: str) -> None:
+    """Run the repository-level checks that need one client built.
+
+    The checks split by the client they load through its lockfile, as
+    ``CHECKS_CLIENTS`` records. The part for a client locks and builds its
+    package, then runs the checks that load it. Together the parts run what
+    ``source`` runs after it has locked and built every package, with the
+    same commands and environment, and each builds one client instead of two.
+
+    Parameters
+    ----------
+    cfg : dict
+        The parsed ``.github/qvr-ci.toml``.
+    client : str
+        A key of ``CHECKS_CLIENTS``.
+
+    Raises
+    ------
+    ValueError
+        If the client is unknown or its package is not a ``[source].packages``
+        entry.
+    subprocess.CalledProcessError
+        If a command fails.
+    """
+    if client not in CHECKS_CLIENTS:
+        raise ValueError(
+            f"Unknown client {client!r}; choose one of {', '.join(CHECKS_CLIENTS)}."
         )
-        for example in ("fit_parse_timecourse.py", "semiring_example.py"):
-            run(sys.executable, f"examples/{example}", cwd=repo)
+    path, runner = CHECKS_CLIENTS[client]
+    if path not in cfg["source"]["packages"]:
+        raise ValueError(f"The checks load {path}, which is not staged.")
+    member_manifests(ROOT)
+    check_workspace_tool()
+    with TemporaryDirectory(prefix="qvr-workspace-") as tmp:
+        stage = Path(tmp).resolve()
+        repo, _, packages = stage_workspace(cfg, stage)
+        run("qvr", "lock", cwd=repo / path)
+        run("qvr", "build", "--offline", cwd=repo / path)
+        runner(repo, packages)
+
+
+MODEL_DECLARATION = re.compile(r"^model [A-Za-z_][A-Za-z0-9_]*", re.MULTILINE)
+"""The start of a ``model`` declaration, which ``qvr test`` does not check."""
+
+
+def model_pages(directory: Path) -> list[Path]:
+    """List the literate pages of a package that declare a model.
+
+    Parameters
+    ----------
+    directory : Path
+        The package directory, which holds a ``qvr.toml``.
+
+    Returns
+    -------
+    list of Path
+        Every ``*.qvr.md`` page under the package's source directory with a
+        line that starts a ``model`` declaration, in path order.
+    """
+    return sorted(
+        page
+        for page in source_root(directory).rglob("*.qvr.md")
+        if MODEL_DECLARATION.search(page.read_text(encoding="utf-8"))
+    )
+
+
+def models(cfg: dict, member: str) -> None:
+    """Check every page of a member or client that declares a model.
+
+    ``qvr test`` runs tests, properties and laws but not the obligations of a
+    ``model`` declaration, which ``qvr check`` discharges.
+
+    Parameters
+    ----------
+    cfg : dict
+        The parsed ``.github/qvr-ci.toml``.
+    member : str
+        The name of a workspace member or of a ``[source].packages`` entry.
+
+    Raises
+    ------
+    ValueError
+        If no member or source package has that name.
+    subprocess.CalledProcessError
+        If a model's check fails.
+    """
+    directories = {name: ROOT / path for name, (path, _) in member_manifests(ROOT).items()}
+    directories.update(
+        (read(ROOT / path / "qvr.toml")["package"]["name"], ROOT / path)
+        for path in cfg["source"]["packages"]
+    )
+    if member not in directories:
+        raise ValueError(f"No member or source package is named {member!r}.")
+    directory = directories[member]
+    for page in model_pages(directory):
+        run(
+            "qvr", "check", "--no-cache", "--root", str(source_root(directory)), str(page),
+            cwd=directory,
+        )
 
 
 def github_api(path: str) -> dict:
@@ -321,7 +666,46 @@ def release_identity(cfg: dict) -> dict:
     }
 
 
-def require_main_ci(identity: dict) -> None:
+SYSTEMS = ("ubuntu-latest", "macos-15")
+LAYOUT_JOB = "Check the workspace layout"
+LAYOUT_STEP = "Check the members and list them"
+SOURCE_JOB = "Check {member} ({system})"
+SOURCE_STEP = "Check the member against its path-linked siblings"
+EXTRAS_JOB = "Check the {client} repository checks ({system})"
+EXTRAS_STEP = "Run the repository checks that load the client"
+
+
+def required_checks(cfg: dict) -> dict[str, str]:
+    """Name every job of the main check and the step that must pass in it.
+
+    Parameters
+    ----------
+    cfg : dict
+        The parsed ``.github/qvr-ci.toml``.
+
+    Returns
+    -------
+    dict[str, str]
+        The step that must succeed, by the name of the job that holds it:
+        the layout check, one source check per member and per
+        ``[source].packages`` entry on each runner, and the repository
+        checks of each client on each runner.
+    """
+    names = list(member_manifests(ROOT))
+    names.extend(
+        read(ROOT / path / "qvr.toml")["package"]["name"]
+        for path in cfg["source"]["packages"]
+    )
+    required = {LAYOUT_JOB: LAYOUT_STEP}
+    for system in SYSTEMS:
+        for client in CHECKS_CLIENTS:
+            required[EXTRAS_JOB.format(client=client, system=system)] = EXTRAS_STEP
+        for name in names:
+            required[SOURCE_JOB.format(member=name, system=system)] = SOURCE_STEP
+    return required
+
+
+def require_main_ci(identity: dict, cfg: dict) -> None:
     repo, branch, commit = (
         identity["repository"],
         identity["branch"],
@@ -335,10 +719,7 @@ def require_main_ci(identity: dict) -> None:
         {"head_sha": commit, "branch": branch, "event": "push", "status": "success"}
     )
     actions = f"repos/{repo}/actions"
-    checked = {
-        "Check literate sources (ubuntu-latest)",
-        "Check literate sources (macos-15)",
-    }
+    required = required_checks(cfg)
     for workflow in github_api(f"{actions}/workflows/check.yml/runs?{query}")[
         "workflow_runs"
     ]:
@@ -357,19 +738,20 @@ def require_main_ci(identity: dict) -> None:
             if job["head_sha"] == commit
             and job["conclusion"] == "success"
             and any(
-                step["name"] == "Run python .github/qvr-ci.py source"
+                step["name"] == required.get(job["name"])
                 and step["conclusion"] == "success"
                 for step in job["steps"]
             )
         }
-        if checked <= passed:
+        if required.keys() <= passed:
             return
-    raise ValueError("Both source checks must pass on the tagged main commit.")
+    raise ValueError(
+        "The layout check, every source check and the repository tests must pass "
+        "on the tagged main commit."
+    )
 
 
 def check_existing(identity: dict, member: dict, publisher):
-    from quivers.packages.versions import Version
-
     version = Version.parse(member["version"])
     if version not in publisher.versions(member["name"]):
         return None
@@ -418,21 +800,18 @@ def check_existing(identity: dict, member: dict, publisher):
 
 
 def plan(cfg: dict, output: Path) -> None:
-    from quivers.packages.atindex import Publisher
-    from quivers.packages.versions import Version
-
     identity = release_identity(cfg)
-    require_main_ci(identity)
+    require_main_ci(identity, cfg)
     members = ordered_members(member_manifests(ROOT), identity["publisher"])
     names = {member["name"] for member in members}
-    publisher = Publisher.open(identity["publisher"])
+    publisher = atindex.Publisher.open(identity["publisher"])
     for member in members:
         check_existing(identity, member, publisher)
         for name, ref in member["dependencies"].items():
             if name in names:
                 continue
             actor = ref["package"][1:].rsplit("/", 1)[0]
-            dependency = Publisher.open(actor)
+            dependency = atindex.Publisher.open(actor)
             minimum = Version.parse(ref["version"])
             if not any(
                 minimum.compatible(version) and version.key() >= minimum.key()
@@ -492,12 +871,8 @@ def workspace_command(identity: dict, *options: str) -> None:
 
 
 def publish(cfg: dict, file: Path) -> None:
-    from quivers.packages import atindex
-    from quivers.packages.git import GitCache
-    from quivers.packages.release import publish_record
-
     identity = release_identity(cfg)
-    require_main_ci(identity)
+    require_main_ci(identity, cfg)
     if not os.environ.get("QVR_ATPROTO_IDENTIFIER") or not os.environ.get(
         "QVR_ATPROTO_APP_PASSWORD"
     ):
@@ -524,7 +899,7 @@ def publish(cfg: dict, file: Path) -> None:
             continue
         # A first release resolves a sibling through the public PDS only after
         # that sibling has been written. This preflight runs before each write.
-        entry, _ = publish_record(
+        entry, _ = package_release.publish_record(
             actor,
             identity["git"],
             identity["commit"],
@@ -595,10 +970,8 @@ def install_as_consumer(identity: dict, members: list[dict], publisher) -> None:
 
 
 def verify(cfg: dict) -> None:
-    from quivers.packages.atindex import Publisher
-
     identity = release_identity(cfg)
-    publisher = Publisher.open(identity["publisher"])
+    publisher = atindex.Publisher.open(identity["publisher"])
     for member in ordered_members(member_manifests(ROOT), identity["publisher"]):
         if check_existing(identity, member, publisher) is None:
             raise ValueError(f"Missing published version of {member['name']}.")
@@ -607,8 +980,10 @@ def verify(cfg: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("source", "plan", "publish", "verify"))
+    parser.add_argument("mode", choices=("source", "checks", "models", "plan", "publish", "verify"))
     parser.add_argument("--plan", type=Path)
+    parser.add_argument("--client", choices=tuple(CHECKS_CLIENTS))
+    parser.add_argument("--member")
     args = parser.parse_args()
     cfg = read(CONFIG)
     if args.mode in {"plan", "publish"}:
@@ -616,7 +991,16 @@ def main() -> None:
             parser.error("--plan is required")
         {"plan": plan, "publish": publish}[args.mode](cfg, args.plan)
     else:
-        {"source": source, "verify": verify}[args.mode](cfg)
+        if args.mode == "checks":
+            if args.client is None:
+                parser.error("--client is required")
+            checks(cfg, args.client)
+        elif args.mode == "models":
+            if args.member is None:
+                parser.error("--member is required")
+            models(cfg, args.member)
+        else:
+            {"source": source, "verify": verify}[args.mode](cfg)
 
 
 if __name__ == "__main__":

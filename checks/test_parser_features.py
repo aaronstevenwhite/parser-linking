@@ -1,13 +1,73 @@
 """Check the parser readout adapters without loading model weights."""
 
+import ast
+import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from examples.recordings.shared.mg_backends import Readout, parseport_tree, trf_readout
-from examples.recordings.shared.parser_features import Event, group_sentences, read_events, write_dataset
-from examples.recordings.shared.word_surprisal import score_batch
+import numpy as np
+import torch
+
+from examples.recordings.benchmarks.neural.state_readouts import (
+    HISTORY_INPUTS,
+    NATIVE_CONTROLS,
+    NATIVE_HELD,
+    NATIVE_MEASURES,
+    NATIVE_OFFSET,
+    history_readouts,
+    native_readouts,
+)
+from examples.recordings.benchmarks.shared.mg_backends import Readout, parseport_tree, trf_readout
+from examples.recordings.benchmarks.shared.parser_events import (
+    Event,
+    group_sentences,
+    read_events,
+    write_dataset,
+)
+from examples.recordings.benchmarks.shared.word_scores import score_batch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SHARED = "examples.recordings.benchmarks.shared"
+
+
+def imported_closure(module: str) -> set[str]:
+    """Return every module that a repository module imports, transitively.
+
+    The walk reads the source of each repository module (a name under
+    ``examples``) and follows its imports; a module outside the repository
+    is recorded and not followed.
+
+    Parameters
+    ----------
+    module : str
+        The dotted name of a repository module.
+
+    Returns
+    -------
+    set of str
+        The dotted names of the imported modules.
+    """
+    seen: set[str] = set()
+    pending = [module]
+    while pending:
+        name = pending.pop()
+        tree = ast.parse((ROOT / (name.replace(".", "/") + ".py")).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                found = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                found = [node.module]
+            else:
+                found = []
+            for target in found:
+                if target not in seen:
+                    seen.add(target)
+                    if target.split(".")[0] == "examples":
+                        pending.append(target)
+    return seen
 
 
 class ParserFeaturesTest(unittest.TestCase):
@@ -15,17 +75,15 @@ class ParserFeaturesTest(unittest.TestCase):
         term = (
             "( move1+A+concat_left ( merge2+A+concat_right+simple ( the ) ( cat ) ) )"
         )
-        self.assertEqual(parseport_tree(term, ("the", "cat")), Readout(1.0, 1.0))
+        self.assertEqual(parseport_tree(term, ("the", "cat")), Readout(merge=1.0, move=1.0))
         self.assertTrue(parseport_tree(term, ("the", "dog")).failed)
         self.assertTrue(parseport_tree(term[:-2], ("the", "cat")).failed)
         self.assertTrue(
             parseport_tree("( merge1+concat_right+simple ( the ) )", ("the",)).failed
         )
         self.assertEqual(
-            parseport_tree(
-                "( merge1+concat_right+simple ( [decl] ) ( jump ) )", ("jump",)
-            ),
-            Readout(1.0, 0.0),
+            parseport_tree("( merge1+concat_right+simple ( [decl] ) ( jump ) )", ("jump",)),
+            Readout(merge=1.0, move=0.0),
         )
 
     def test_readouts_follow_word_ids_and_preserve_unavailable_rows(self):
@@ -45,7 +103,7 @@ class ParserFeaturesTest(unittest.TestCase):
                 root,
                 parsed,
                 group_sentences(parsed),
-                {("hi",): [Readout(1.25, 0.0)]},
+                {("hi",): [Readout(merge=1.25, move=0.0)]},
                 {},
                 events_sha256=digest,
             )
@@ -60,6 +118,45 @@ class ParserFeaturesTest(unittest.TestCase):
                     "repeat\tfirst\t0.0\t0.0\t1\t0",
                 ],
             )
+
+    def test_every_readout_holds_the_declared_measures(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            events = root / "events.tsv"
+            events.write_text(
+                "run_id\tword_id\tword\tsentence_id\tposition_in_sentence\tonset_s\tduration_s\n"
+                "run\tfirst\t...\ts\t1\t0.0\t0.1\n"
+                "run\tsecond\tHi\ts\t2\t0.5\t0.3\n",
+                encoding="utf-8",
+            )
+            parsed, digest = read_events(events)
+            metadata = {"additional_measures": {"beam_mass": {"unit": "probability"}}}
+            write_dataset(
+                root,
+                parsed,
+                group_sentences(parsed),
+                {("hi",): [Readout(merge=1.0, move=0.0, measures={"beam_mass": 0.5})]},
+                metadata,
+                events_sha256=digest,
+            )
+            self.assertEqual(
+                (root / "parser_features.tsv").read_text(encoding="utf-8").splitlines(),
+                [
+                    "run_id\tword_id\tparser_merge_count\tparser_move_count\t"
+                    "parser_failed\tparser_search_truncated\tbeam_mass",
+                    "run\tfirst\t0.0\t0.0\t1\t0\t0.0",
+                    "run\tsecond\t1.0\t0.0\t0\t0\t0.5",
+                ],
+            )
+            with self.assertRaisesRegex(ValueError, "lacks the declared measures beam_mass"):
+                write_dataset(
+                    root,
+                    parsed,
+                    group_sentences(parsed),
+                    {("hi",): [Readout(merge=1.0, move=0.0)]},
+                    metadata,
+                    events_sha256=digest,
+                )
 
     def test_trf_keeps_the_previous_beam_on_a_failed_scan(self):
         row = {
@@ -80,6 +177,66 @@ class ParserFeaturesTest(unittest.TestCase):
         self.assertEqual(actual.measures["parser_pending_predictions"], 2.5)
         self.assertEqual(actual.measures["parser_update_nll"], 0.0)
 
+    def test_the_parseport_entry_imports_nothing_of_featuremg(self):
+        parseport = imported_closure(f"{SHARED}.parseport_features")
+        featuremg = imported_closure(f"{SHARED}.trf_features")
+        self.assertIn("trf_tenure.feature_mg", featuremg)
+        self.assertIn(f"{SHARED}.trf_backend", featuremg)
+        self.assertIn(f"{SHARED}.parseport_backend", parseport)
+        self.assertNotIn(f"{SHARED}.trf_backend", parseport)
+        self.assertFalse({name for name in parseport if name.split(".")[0] == "trf_tenure"})
+
+
+    def test_trf_refuses_a_missing_measure_after_a_successful_scan(self):
+        row = {
+            "parse_failure": 0,
+            "search_truncated": 0,
+            "merge_count": 1.5,
+            "move_count": 0.25,
+            "update_nll": None,
+            "prefix_entropy": 0.75,
+            "tag_entropy": 1.1,
+            "queue": 2.5,
+            "parse_depth": 5.5,
+        }
+        with self.assertRaisesRegex(
+            ValueError, r"no parser_update_nll \(update_nll\) after a successful scan"
+        ):
+            trf_readout(row)
+
+    def test_trf_refuses_a_missing_previous_beam_on_a_failed_scan(self):
+        row = {
+            "parse_failure": 1,
+            "search_truncated": 0,
+            "merge_count": None,
+            "move_count": None,
+            "update_nll": None,
+            "prefix_entropy": 0.75,
+            "tag_entropy": 1.1,
+            "queue": None,
+            "parse_depth": None,
+        }
+        with self.assertRaisesRegex(
+            ValueError,
+            r"no parser_pending_predictions \(queue\) although the beam before the failed scan",
+        ):
+            trf_readout(row)
+
+    def test_trf_refuses_a_missing_count_after_a_successful_scan(self):
+        row = {
+            "parse_failure": 0,
+            "search_truncated": 0,
+            "merge_count": 1.5,
+            "move_count": None,
+            "update_nll": -0.5,
+            "prefix_entropy": 0.75,
+            "tag_entropy": 1.1,
+            "queue": 2.5,
+            "parse_depth": 5.5,
+        }
+        with self.assertRaisesRegex(ValueError, "no move_count after a successful scan"):
+            trf_readout(row)
+
     def test_trf_keeps_signed_changes_in_beam_mass(self):
         row = {
             "parse_failure": 0,
@@ -97,10 +254,6 @@ class ParserFeaturesTest(unittest.TestCase):
         self.assertEqual(actual.measures["parser_parse_depth"], 5.5)
 
     def test_native_frontier_age_precedes_current_word_reanalysis(self):
-        from examples.recordings.neural.state_readouts import (
-            NATIVE_CONTROLS, NATIVE_HELD, NATIVE_MEASURES, NATIVE_OFFSET, native_readouts,
-        )
-
         def observed(pending, mover, revision, *, restart=0, failed=0):
             return {
                 "parse_failure": failed, "parser_restart": restart,
@@ -129,9 +282,6 @@ class ParserFeaturesTest(unittest.TestCase):
             list(native_readouts([observed(float("nan"), 0, None)]))
 
     def test_history_depends_only_on_the_observed_prefix(self):
-        import numpy as np
-        from examples.recordings.neural.state_readouts import HISTORY_INPUTS, history_readouts
-
         words = [SimpleNamespace(sentence_id=s, position_in_sentence=p)
                  for s, p in [("a", 1), ("a", 2), ("a", 3), ("a", 4), ("b", 1), ("b", 3)]]
         rows = np.array([
@@ -153,9 +303,6 @@ class ParserFeaturesTest(unittest.TestCase):
             history_readouts(words, rows * np.nan, HISTORY_INPUTS)
 
     def test_lexical_surprisal_scores_the_first_subtoken_from_bos(self):
-        import math
-        import torch
-
         class Model:
             config = SimpleNamespace(max_position_embeddings=8)
 
@@ -174,7 +321,9 @@ class ParserFeaturesTest(unittest.TestCase):
 
     def test_missing_prefix_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "consecutive"):
-            group_sentences([Event("run", "w", "s", 2, "left")])
+            group_sentences(
+                [Event(run_id="run", word_id="w", sentence_id="s", position=2, word="left")]
+            )
 
 
 if __name__ == "__main__":

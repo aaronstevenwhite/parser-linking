@@ -1,0 +1,10 @@
+# The repository checks and the example drivers import their Python modules
+# from the repository root, as `examples.<client>.benchmarks`. These settings
+# make the root the import root for pytest and Pyright, whatever the working
+# directory.
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.pyright]
+extraPaths = ["."]

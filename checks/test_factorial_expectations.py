@@ -6,17 +6,46 @@ import math
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
-from examples.recordings.neural.factorial_predictors import (
+from examples.recordings.benchmarks.neural.factorial_predictors import (
     expectation_table,
     measure_table,
     verify_projections,
 )
-from examples.recordings.shared.candidate_projections import PROJECTIONS, compact_groups
-from examples.recordings.shared.decompose_expectations import score_contexts
-from examples.recordings.shared.expectation_scores import score_expectations
-from examples.recordings.shared.merge_candidates import merge
-from examples.recordings.shared.parser_features import file_hash
+from examples.recordings.benchmarks.shared.candidate_projections import PROJECTIONS, compact_groups
+from examples.recordings.benchmarks.shared.decompose_expectations import score_contexts
+from examples.recordings.benchmarks.shared import expectation_scores
+from examples.recordings.benchmarks.shared.expectation_scores import (
+    log_sum,
+    normalize,
+    score_expectations,
+)
+from examples.recordings.benchmarks.shared.merge_candidates import merge
+from examples.recordings.benchmarks.shared.parser_events import file_hash
+
+
+def shifted_log_sum(shifted_terms, delta):
+    """Return a log-sum that lowers the result for one list of terms.
+
+    Parameters
+    ----------
+    shifted_terms : list[float]
+        The terms whose log-sum is lowered.
+    delta : float
+        The amount subtracted from that log-sum, in nats.
+
+    Returns
+    -------
+    Callable[[list[float]], float]
+        A replacement for ``log_sum`` that agrees with it on every other list.
+    """
+
+    def replacement(terms):
+        total = log_sum(terms)
+        return total - delta if terms == shifted_terms else total
+
+    return replacement
 
 
 class ExpectationScoresTest(unittest.TestCase):
@@ -125,6 +154,35 @@ class ExpectationScoresTest(unittest.TestCase):
             )
 
 
+    def test_decomposition_tolerance_is_absolute_at_high_surprisal(self):
+        # The observed word has 40 nats and is alone in its group, which puts
+        # equal mass on two parser outcomes that no other word shares. Each
+        # outcome's prior then equals the word's joint mass, so lowering both
+        # priors by delta raises the formal score by delta while the clipped
+        # lexical terms stay at zero.
+        weights = {"w": -40.0, "x": 0.0}
+        outcomes = {"w": {"a": 0.5, "b": 0.5}, "x": {"c": 1.0}}
+        prior = [normalize(weights)["w"] + math.log(0.5)]
+        for delta, accepted in ((5e-9, True), (3e-8, False)):
+            with self.subTest(delta=delta):
+                with mock.patch.object(
+                    expectation_scores,
+                    "log_sum",
+                    side_effect=shifted_log_sum(prior, delta),
+                ):
+                    if accepted:
+                        score = score_expectations(weights, outcomes, "w")
+                        self.assertAlmostEqual(score.word, 40.0, delta=1e-12)
+                        self.assertAlmostEqual(
+                            score.formal + score.lexical - score.word,
+                            delta,
+                            delta=1e-12,
+                        )
+                    else:
+                        with self.assertRaisesRegex(ValueError, "disagrees"):
+                            score_expectations(weights, outcomes, "w")
+
+
 class PredictorTableTest(unittest.TestCase):
     def write_table(self, directory, stem, columns, values):
         path = directory / (stem + ".tsv")
@@ -158,6 +216,25 @@ class PredictorTableTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "digests disagree"):
                 expectation_table(directory, "different")
             self.write_table(directory, "expectation_scores", columns, (3, 1, 1, 0))
+            with self.assertRaisesRegex(ValueError, "invalid decomposition"):
+                expectation_table(directory, "events")
+
+    def test_decomposition_bound_is_absolute_at_high_surprisal(self):
+        columns = (
+            "matched_word_surprisal",
+            "formal_belief_update",
+            "conditional_lexical_surprisal",
+            "expectations_unavailable",
+        )
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            self.write_table(
+                directory, "expectation_scores", columns, (40.0, 30.000000005, 10.0, 0)
+            )
+            self.assertEqual(len(expectation_table(directory, "events")[0]), 1)
+            self.write_table(
+                directory, "expectation_scores", columns, (40.0, 30.00000003, 10.0, 0)
+            )
             with self.assertRaisesRegex(ValueError, "invalid decomposition"):
                 expectation_table(directory, "events")
 

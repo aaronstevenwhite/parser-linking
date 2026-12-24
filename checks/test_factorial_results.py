@@ -3,7 +3,7 @@
 import numpy as np
 import unittest
 
-from examples.recordings.neural.factorial_results import CELLS, summarize, within_block
+from examples.recordings.benchmarks.neural.factorial_results import CELLS, summarize, within_block
 
 
 class FactorialResultsTest(unittest.TestCase):

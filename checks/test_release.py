@@ -7,6 +7,8 @@ import importlib.util
 import json
 from pathlib import Path
 import os
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -16,8 +18,17 @@ from quivers.packages import atindex
 from quivers.packages import release
 from quivers.packages.versions import Version
 
-ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("qvr_ci", ROOT / ".github" / "qvr-ci.py")
+# The source check resolves dependencies through temporary local manifests.
+# Release fixtures exercise the authored, publisher-qualified declarations.
+ROOT = Path(
+    os.environ.get("QVR_CI_SOURCE_ROOT")
+    or os.environ.get("PARSER_LINKING_RELEASE_ROOT")
+    or Path(__file__).resolve().parents[1]
+).resolve()
+CI_SCRIPT = ROOT / ".github" / "qvr-ci.py"
+spec = importlib.util.spec_from_file_location("qvr_ci", CI_SCRIPT)
+if spec is None or spec.loader is None:
+    raise ImportError(f"{CI_SCRIPT} cannot be loaded as a module.")
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 
@@ -45,7 +56,7 @@ class ReleaseTest(unittest.TestCase):
         self.config = ci.read(ci.CONFIG)
         self.identity = {
             **self.config["release"],
-            "tag": "v0.1.0",
+            "tag": f"v{self.config['release']['version']}",
             "git": "https://github.com/aaronstevenwhite/parser-linking.git",
             "commit": "a" * 40,
         }
@@ -73,9 +84,14 @@ class ReleaseTest(unittest.TestCase):
         )
 
     def dry_run(self, actor, origin, commit, cache, *, repository, subdir, dry_run):
+        """Stand in for ``release.publish_record`` and check how it is called."""
         member = next(member for member in self.members if member["path"] == subdir)
         self.assertTrue(dry_run)
+        self.assertEqual(actor, "at://" + self.identity["publisher"])
+        self.assertEqual(origin, self.identity["git"])
         self.assertEqual(commit, self.identity["commit"])
+        self.assertIsInstance(cache, ci.GitCache)
+        self.assertIs(repository, self.records)
         for name in member["dependencies"]:
             if name in self.manifests:
                 self.assertTrue(any(package == name for package, _ in self.records))
@@ -164,17 +180,23 @@ class ReleaseTest(unittest.TestCase):
             ci.check_existing(self.identity, member, MemoryPublisher(self.records))
 
     def test_workspace_members_must_satisfy_internal_minimum_versions(self):
-        timecourse = self.manifests["timecourse"][1]["package"]
-        timecourse["version"] = "0.1.1"
+        upstream = self.manifests["state_measures"][1]["package"]
+        minimum = self.manifests["parser_observers"][1]["dependencies"][
+            "state_measures"
+        ]["version"]
+        version = Version.parse(upstream["version"])
+        compatible = version.with_(patch=version.patch + 1).render()
+        upstream["version"] = compatible
         ordered = ci.ordered_members(self.manifests, self.identity["publisher"])
         selected = {member["name"]: member for member in ordered}
-        self.assertEqual(selected["timecourse"]["version"], "0.1.1")
+        self.assertEqual(selected["state_measures"]["version"], compatible)
         self.assertEqual(
-            selected["response_models"]["dependencies"]["timecourse"]["version"],
-            "0.1.0",
+            selected["parser_observers"]["dependencies"]["state_measures"]["version"],
+            minimum,
         )
-        timecourse["version"] = "0.2.0"
-        with self.assertRaisesRegex(ValueError, "workspace member version 0.2.0"):
+        incompatible = Version(major=version.major + 1, minor=0, patch=0).render()
+        upstream["version"] = incompatible
+        with self.assertRaisesRegex(ValueError, "workspace member version"):
             ci.ordered_members(self.manifests, self.identity["publisher"])
 
     def test_only_unchanged_member_trees_can_reuse_existing_versions(self):
@@ -231,7 +253,7 @@ class ReleaseTest(unittest.TestCase):
         state = self.manifests["state_measures"][1]
         state["dependencies"] = {
             "parser_observers": {
-                "version": "0.1.0",
+                "version": self.manifests["parser_observers"][1]["package"]["version"],
                 "package": f"@{self.identity['publisher']}/parser_observers",
             }
         }
@@ -266,6 +288,76 @@ class ReleaseTest(unittest.TestCase):
             (root / "README.md").write_text("# Workspace\n")
             with self.assertRaisesRegex(ValueError, "unresolved package link"):
                 ci.member_manifests(root)
+
+
+class RepositoryChecksTest(unittest.TestCase):
+    def test_every_check_file_runs_under_one_client(self):
+        recordings, drivers = ci.repository_checks(ROOT)
+        found = sorted(
+            str(file.relative_to(ROOT)) for file in (ROOT / "checks").glob("test_*.py")
+        )
+        self.assertEqual(sorted(recordings + drivers), found)
+        self.assertFalse(set(recordings) & set(drivers))
+
+    def test_each_declared_model_is_checked(self):
+        pages = ci.model_pages(ROOT / "packages" / "state_measures")
+        attachment = ROOT / "packages/state_measures/src/state_measures/attachment.qvr.md"
+        self.assertIn(attachment, pages)
+        with TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            (package / "src").mkdir()
+            (package / "qvr.toml").write_text(
+                '[package]\nname = "p"\nsource = "src"\n', encoding="utf-8"
+            )
+            declared = package / "src" / "declared.qvr.md"
+            declared.write_text("```qvr\nmodel M of T\n```\n", encoding="utf-8")
+            (package / "src" / "prose.qvr.md").write_text(
+                "A model of the data.\n\n```qvr\ndefine f() : Int !{} =\n    1\n```\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(ci.model_pages(package), [declared])
+
+    def test_the_models_step_checks_every_model_page(self):
+        calls = []
+        with patch.object(ci, "run", side_effect=lambda *args, **kwargs: calls.append(args)):
+            ci.models({"source": {"packages": []}}, "state_measures")
+        member = ROOT / "packages" / "state_measures"
+        expected = [
+            ("qvr", "check", "--no-cache", "--root", str(ci.source_root(member)), str(page))
+            for page in ci.model_pages(member)
+        ]
+        self.assertTrue(expected)
+        self.assertEqual(calls, expected)
+        with self.assertRaisesRegex(ValueError, "No member or source package"):
+            ci.models({"source": {"packages": []}}, "absent")
+
+    def test_the_models_step_fails_on_a_model_that_breaks_a_law(self):
+        with TemporaryDirectory() as tmp:
+            copy = Path(tmp)
+            shutil.copy(ROOT / "qvr-workspace.toml", copy / "qvr-workspace.toml")
+            shutil.copytree(ROOT / "packages", copy / "packages")
+            attachment = copy / "packages/state_measures/src/state_measures/attachment.qvr.md"
+            text = attachment.read_text(encoding="utf-8")
+            # `rename_ref` must exchange the two sites; fixing the second
+            # breaks the law that renaming twice is the identity.
+            exchange = "            SiteB =>\n                return SiteA\n"
+            self.assertEqual(text.count(exchange), 1)
+            with patch.object(ci, "ROOT", copy):
+                ci.models({"source": {"packages": []}}, "state_measures")
+                attachment.write_text(
+                    text.replace(exchange, "            SiteB =>\n                return SiteB\n"),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(subprocess.CalledProcessError):
+                    ci.models({"source": {"packages": []}}, "state_measures")
+
+    def test_a_missing_driver_check_is_refused(self):
+        with TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "checks").mkdir()
+            (repo / "checks" / "test_other.py").write_text("", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "do not exist"):
+                ci.repository_checks(repo)
 
 
 if __name__ == "__main__":

@@ -5,12 +5,18 @@ import random
 from types import SimpleNamespace
 import unittest
 
-from examples.recordings.neural.factorial_retrieval import retrieval_evidence
-from examples.recordings.shared import factorial_state as state
+import didactic.api as dx
+
+from examples.recordings.benchmarks.neural.factorial_retrieval import retrieval_evidence
+from examples.recordings.benchmarks.shared import factorial_state as state
 
 
 def commitment(key, *positions):
-    return state.Commitment(key, frozenset(positions))
+    return state.Commitment(id=key, footprint=frozenset(positions))
+
+
+def at(word, step):
+    return state.ClockPoint(word=word, step=step)
 
 
 class RetrievalCueTest(unittest.TestCase):
@@ -45,15 +51,15 @@ class RetrievalCueTest(unittest.TestCase):
 
     def test_resolution_uses_step_order_before_measuring_word_age(self):
         evidence = state.PersistenceEvidence(
-            state.ClockPoint(word=3, step=7),
-            (
+            current=state.ClockPoint(word=3, step=7),
+            lifetimes=(
                 state.Lifetime(
-                    "silent",
-                    state.ClockPoint(word=0, step=1),
-                    state.ClockPoint(word=2, step=6),
+                    id="silent",
+                    opened=state.ClockPoint(word=0, step=1),
+                    closed=state.ClockPoint(word=2, step=6),
                 ),
             ),
-            state.ClockPoint(word=2, step=5),
+            previous=state.ClockPoint(word=2, step=5),
         )
         self.assertEqual(state.evaluate("persistence.resolved.sum.word", evidence), 2)
 
@@ -61,34 +67,34 @@ class RetrievalCueTest(unittest.TestCase):
 class FactorialMeasuresTest(unittest.TestCase):
     def setUp(self):
         self.previous = state.Snapshot(
-            3,
-            (commitment("a", 0), commitment("d", 1), commitment("e", 0, 1, 2)),
-            (("a", "d"),),
+            boundary=3,
+            commitments=(commitment("a", 0), commitment("d", 1), commitment("e", 0, 1, 2)),
+            precedence=(("a", "d"),),
         )
         self.current = state.Snapshot(
-            4,
-            (
+            boundary=4,
+            commitments=(
                 commitment("a", 0, 1),
                 commitment("b", 2),
                 commitment("c", 3),
                 commitment("d", 0, 3),
             ),
-            (("a", "b"), ("b", "c")),
+            precedence=(("a", "b"), ("b", "c")),
         )
         self.prior = state.Posterior(
-            3,
-            (
-                state.Alternative("a", "red", 1),
-                state.Alternative("b", "red", 1),
-                state.Alternative("c", "blue", 2),
+            boundary=3,
+            alternatives=(
+                state.Alternative(fine_id="a", coarse_id="red", mass=1),
+                state.Alternative(fine_id="b", coarse_id="red", mass=1),
+                state.Alternative(fine_id="c", coarse_id="blue", mass=2),
             ),
         )
         self.posterior = state.Posterior(
-            4,
-            (
-                state.Alternative("a", "red", 3),
-                state.Alternative("b", "red", 1),
-                state.Alternative("c", "blue", 0),
+            boundary=4,
+            alternatives=(
+                state.Alternative(fine_id="a", coarse_id="red", mass=3),
+                state.Alternative(fine_id="b", coarse_id="red", mass=1),
+                state.Alternative(fine_id="c", coarse_id="blue", mass=0),
             ),
         )
         self.scored = set()
@@ -119,7 +125,7 @@ class FactorialMeasuresTest(unittest.TestCase):
         self.assertEqual(len(state.MEASURE_CELLS), len(state.CELLS_BY_ID))
         self.assert_cells(
             "outstanding",
-            state.OutstandingEvidence(self.current, self.previous),
+            state.OutstandingEvidence(current=self.current, previous=self.previous),
             {
                 "total_load.unit.level": 4,
                 "total_load.unit.change": 1,
@@ -136,15 +142,15 @@ class FactorialMeasuresTest(unittest.TestCase):
             },
         )
         events = (
-            state.TransitionEvent("introduced", commitment("x", 0, 1, 2, 3)),
-            state.TransitionEvent("introduced", commitment("b", 2)),
-            state.TransitionEvent("withdrawn", commitment("e", 0, 1, 2, 3)),
-            state.TransitionEvent("introduced", commitment("c", 3)),
-            state.TransitionEvent("withdrawn", commitment("x", 1, 3)),
+            state.TransitionEvent(direction="introduced", commitment=commitment("x", 0, 1, 2, 3)),
+            state.TransitionEvent(direction="introduced", commitment=commitment("b", 2)),
+            state.TransitionEvent(direction="withdrawn", commitment=commitment("e", 0, 1, 2, 3)),
+            state.TransitionEvent(direction="introduced", commitment=commitment("c", 3)),
+            state.TransitionEvent(direction="withdrawn", commitment=commitment("x", 1, 3)),
         )
         self.assert_cells(
             "transition",
-            state.TransitionEvidence(self.previous, self.current, events),
+            state.TransitionEvidence(previous=self.previous, current=self.current, trace=events),
             {
                 "introduced.endpoint.unit": 2,
                 "introduced.endpoint.footprint": 2,
@@ -156,19 +162,18 @@ class FactorialMeasuresTest(unittest.TestCase):
                 "withdrawn.trace.footprint": 6,
             },
         )
-        at = state.ClockPoint
         self.assert_cells(
             "persistence",
             state.PersistenceEvidence(
                 current=at(4, 12),
                 previous=at(3, 8),
                 lifetimes=(
-                    state.Lifetime("a", at(2, 3)),
-                    state.Lifetime("b", at(4, 11)),
-                    state.Lifetime("c", at(0, 1), at(4, 9)),
-                    state.Lifetime("d", at(3, 7), at(4, 12)),
-                    state.Lifetime("e", at(1, 2), at(3, 7)),
-                    state.Lifetime("f", at(5, 13)),
+                    state.Lifetime(id="a", opened=at(2, 3)),
+                    state.Lifetime(id="b", opened=at(4, 11)),
+                    state.Lifetime(id="c", opened=at(0, 1), closed=at(4, 9)),
+                    state.Lifetime(id="d", opened=at(3, 7), closed=at(4, 12)),
+                    state.Lifetime(id="e", opened=at(1, 2), closed=at(3, 7)),
+                    state.Lifetime(id="f", opened=at(5, 13)),
                 ),
             ),
             {
@@ -185,7 +190,7 @@ class FactorialMeasuresTest(unittest.TestCase):
         h = -0.75 * log(0.75) - 0.25 * log(0.25)
         self.assert_cells(
             "uncertainty",
-            state.UncertaintyEvidence(self.posterior, self.prior),
+            state.UncertaintyEvidence(current=self.posterior, previous=self.prior),
             {
                 "coarse.shannon.level": 0.0,
                 "coarse.shannon.reduction": log(2),
@@ -200,8 +205,8 @@ class FactorialMeasuresTest(unittest.TestCase):
         self.assert_cells(
             "revision",
             state.RevisionEvidence(
-                self.prior,
-                self.posterior,
+                previous=self.prior,
+                current=self.posterior,
                 coarse_costs={("red", "red"): 0.0, ("blue", "red"): 3.0},
                 fine_costs={
                     (row, col): abs(ord(row) - ord(col))
@@ -219,10 +224,10 @@ class FactorialMeasuresTest(unittest.TestCase):
         self.assert_cells(
             "retrieval",
             state.RetrievalEvidence(
-                (
-                    state.RetrievalTarget("a", log(3), 0.0),
-                    state.RetrievalTarget("b", 0.0, log(3)),
-                    state.RetrievalTarget("c", -inf, -inf),
+                targets=(
+                    state.RetrievalTarget(id="a", recency_logit=log(3), grammar_logit=0.0),
+                    state.RetrievalTarget(id="b", recency_logit=0.0, grammar_logit=log(3)),
+                    state.RetrievalTarget(id="c", recency_logit=-inf, grammar_logit=-inf),
                 ),
                 realized="b",
             ),
@@ -255,14 +260,13 @@ class FactorialMeasuresTest(unittest.TestCase):
                 if not any(pair in reachable for pair in combinations(subset, 2))
             )
             snapshot = state.Snapshot(
-                4,
-                tuple(commitment(str(i), *range(w)) for i, w in enumerate(weights)),
-                tuple((str(i), str(j)) for i, j in sorted(edges)),
+                boundary=4,
+                commitments=tuple(commitment(str(i), *range(w)) for i, w in enumerate(weights)),
+                precedence=tuple((str(i), str(j)) for i, j in sorted(edges)),
             )
             self.assertEqual(
                 state.evaluate(
-                    "outstanding.width.footprint.level",
-                    state.OutstandingEvidence(snapshot),
+                    "outstanding.width.footprint.level", state.OutstandingEvidence(current=snapshot)
                 ),
                 size,
             )
@@ -278,36 +282,37 @@ class FactorialMeasuresTest(unittest.TestCase):
         self.assertEqual(state._width(dag, weights), max(weights))
 
     def test_empty_and_signed_measures(self):
-        current = state.Snapshot(4, (), ())
-        evidence = state.OutstandingEvidence(current, self.previous)
+        current = state.Snapshot(boundary=4, commitments=(), precedence=())
+        evidence = state.OutstandingEvidence(current=current, previous=self.previous)
         self.assertEqual(
             state.evaluate("outstanding.width.footprint.level", evidence), 0
         )
         self.assertEqual(
             state.evaluate("outstanding.critical_path.unit.change", evidence), -2
         )
-        at = state.ClockPoint
-        persistence = state.PersistenceEvidence(at(4, 5), (), at(3, 3))
+        persistence = state.PersistenceEvidence(current=at(4, 5), lifetimes=(), previous=at(3, 3))
         self.assertEqual(state.evaluate("persistence.open.max.step", persistence), 0)
         self.assertEqual(
             state.evaluate("persistence.resolved.sum.word", persistence), 0
         )
         self.assertEqual(
             state.evaluate(
-                "outstanding.total_load.unit.level", state.OutstandingEvidence(current)
+                "outstanding.total_load.unit.level", state.OutstandingEvidence(current=current)
             ),
             0,
         )
 
     def test_incomplete_or_inconsistent_evidence_is_rejected(self):
         a = commitment("a", 0)
-        with self.assertRaisesRegex(ValueError, "acyclic"):
-            state.Snapshot(1, (a,), (("a", "a"),))
-        with self.assertRaisesRegex(ValueError, "outside"):
-            state.Snapshot(1, (a,), (("a", "unknown"),))
-        with self.assertRaisesRegex(ValueError, "observed prefix"):
-            state.Snapshot(0, (a,), ())
-        unknown = state.OutstandingEvidence(state.Snapshot(1, (state.Commitment("a"),)))
+        with self.assertRaisesRegex(dx.ValidationError, "acyclic"):
+            state.Snapshot(boundary=1, commitments=(a,), precedence=(("a", "a"),))
+        with self.assertRaisesRegex(dx.ValidationError, "outside"):
+            state.Snapshot(boundary=1, commitments=(a,), precedence=(("a", "unknown"),))
+        with self.assertRaisesRegex(dx.ValidationError, "observed prefix"):
+            state.Snapshot(boundary=0, commitments=(a,), precedence=())
+        unknown = state.OutstandingEvidence(
+            current=state.Snapshot(boundary=1, commitments=(state.Commitment(id="a"),))
+        )
         with self.assertRaisesRegex(state.UnavailableMeasure, "footprint"):
             state.evaluate("outstanding.total_load.footprint.level", unknown)
         with self.assertRaisesRegex(state.UnavailableMeasure, "precedence"):
@@ -317,44 +322,67 @@ class FactorialMeasuresTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "immediately preceding"):
             state.evaluate(
                 "outstanding.total_load.unit.change",
-                state.OutstandingEvidence(self.current, state.Snapshot(1, (a,))),
+                state.OutstandingEvidence(
+                    current=self.current, previous=state.Snapshot(boundary=1, commitments=(a,))
+                ),
             )
-        with self.assertRaisesRegex(ValueError, "does not reproduce"):
-            state.TransitionEvidence(self.previous, self.current, ())
+        with self.assertRaisesRegex(dx.ValidationError, "does not reproduce"):
+            state.TransitionEvidence(previous=self.previous, current=self.current, trace=())
         with self.assertRaisesRegex(state.UnavailableMeasure, "complete ordered"):
             state.evaluate(
                 "transition.introduced.trace.unit",
-                state.TransitionEvidence(self.previous, self.current),
+                state.TransitionEvidence(previous=self.previous, current=self.current),
             )
         with self.assertRaisesRegex(state.UnavailableMeasure, "step coordinate"):
             state.evaluate(
                 "persistence.open.sum.step",
-                state.PersistenceEvidence(state.ClockPoint(word=1), ()),
+                state.PersistenceEvidence(current=state.ClockPoint(word=1), lifetimes=()),
             )
         with self.assertRaisesRegex(state.UnavailableMeasure, "coarse projection"):
             state.evaluate(
                 "uncertainty.coarse.shannon.level",
                 state.UncertaintyEvidence(
-                    state.Posterior(1, (state.Alternative("candidate", None, 2.0),))
+                    current=state.Posterior(
+                        boundary=1,
+                        alternatives=(
+                            state.Alternative(fine_id="candidate", coarse_id=None, mass=2.0),
+                        ),
+                    )
                 ),
             )
         with self.assertRaisesRegex(state.UnavailableMeasure, "Transport costs"):
             state.evaluate(
-                "revision.fine.ot", state.RevisionEvidence(self.prior, self.posterior)
+                "revision.fine.ot", state.RevisionEvidence(previous=self.prior, current=self.posterior)
             )
         with self.assertRaisesRegex(state.UnavailableMeasure, "realized"):
             state.evaluate(
                 "retrieval.grammar.surprisal",
-                state.RetrievalEvidence((state.RetrievalTarget("a", 0.0, 0.0),)),
+                state.RetrievalEvidence(
+                    targets=(state.RetrievalTarget(id="a", recency_logit=0.0, grammar_logit=0.0),)
+                ),
             )
+
+    def test_revision_evidence_needs_adjacent_boundaries(self):
+        alternatives = (state.Alternative(fine_id="a", coarse_id="red", mass=1.0),)
+        adjacent = state.RevisionEvidence(
+            previous=state.Posterior(boundary=1, alternatives=alternatives),
+            current=state.Posterior(boundary=2, alternatives=alternatives),
+        )
+        self.assertEqual((adjacent.previous.boundary, adjacent.current.boundary), (1, 2))
+        for later in (1, 3):
+            with self.assertRaisesRegex(dx.ValidationError, "immediately preceding"):
+                state.RevisionEvidence(
+                    previous=state.Posterior(boundary=1, alternatives=alternatives),
+                    current=state.Posterior(boundary=later, alternatives=alternatives),
+                )
 
     def test_retrieval_surprisal_survives_probability_underflow(self):
         evidence = state.RetrievalEvidence(
-            (
-                state.RetrievalTarget("old", -1200.0, -inf),
-                state.RetrievalTarget("new", 1300.0, 0.0),
+            targets=(
+                state.RetrievalTarget(id="old", recency_logit=-1200.0, grammar_logit=-inf),
+                state.RetrievalTarget(id="new", recency_logit=1300.0, grammar_logit=0.0),
             ),
-            "old",
+            realized="old",
         )
         self.assertEqual(state.evaluate("retrieval.recency.surprisal", evidence), 2500)
         self.assertEqual(state.evaluate("retrieval.grammar.surprisal", evidence), inf)
