@@ -301,7 +301,7 @@ property "the reports up to a cut do not depend on the input after it" forall (s
     expect causal(scale, prefix, left, right)
 ```
 
-The [prefix recognition example](../../../../examples/proof_ports/src/proof_ports/mg.qvr.md)
+The [prefix recognition example](https://github.com/aaronstevenwhite/parser-linking/blob/v0.2.0/examples/proof_ports/src/proof_ports/mg.qvr.md)
 applies `scan` to a Minimalist Grammar recognizer, and
 [`timecourse`](https://github.com/quivers-dev/timeseries/blob/v0.1.0/packages/timecourse/src/timecourse.qvr.md)
 places the occurrence and availability of each report on a recording clock.

@@ -71,7 +71,7 @@ input, which contains the occurrence, the number of inputs consumed, and the
 observed value. A report depends only on the prefix that its availability
 index gives. The module states this property and what it leaves for the
 adapter to guarantee. The
-[prefix recognition example](../../examples/proof_ports/src/proof_ports/mg.qvr.md)
+[prefix recognition example](https://github.com/aaronstevenwhite/parser-linking/blob/v0.2.0/examples/proof_ports/src/proof_ports/mg.qvr.md)
 writes such an adapter for the Minimalist Grammar recognizer in
 [`mg.recognizer`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/mg/src/mg/recognizer.qvr.md).
 
@@ -80,7 +80,7 @@ take time or when the reader's actions determine what is shown next. The parser
 can set timers and issue actions, the task can respond with new input, and a
 query reads the parser's state at a given time. Each reading uses the state at
 the latest event and the time elapsed since it. The
-[comparison of two grammars](../../examples/proof_ports/src/proof_ports/timed.qvr.md)
+[comparison of two grammars](https://github.com/aaronstevenwhite/parser-linking/blob/v0.2.0/examples/proof_ports/src/proof_ports/timed.qvr.md)
 runs a Minimalist and a type-logical parser in the same task.
 
 Use the root module, [`parser_observers`](src/parser_observers.qvr.md), when the
@@ -93,7 +93,7 @@ prefix.
 and keeps the ordered tree of inference steps. Since the result does not
 mention the labels of any formalism, the shapes of proofs from different
 grammars can be compared. The
-[proof examples](../../examples/proof_ports/src/proof_ports.qvr.md)
+[proof examples](https://github.com/aaronstevenwhite/parser-linking/blob/v0.2.0/examples/proof_ports/src/proof_ports.qvr.md)
 obtain replay views from checked proofs in
 [`mg`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/mg/src/mg/derivations.qvr.md),
 [`ccg`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/ccg/src/ccg/proof.qvr.md), and

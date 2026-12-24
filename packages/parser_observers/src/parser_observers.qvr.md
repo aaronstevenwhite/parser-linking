@@ -210,7 +210,7 @@ $$
 \mathrm{Inference}(\mathrm{Leaf}\ \mathrm{Leaf}). \tag{7}
 $$
 
-The [proof examples](../../../examples/proof_ports/src/proof_ports.qvr.md)
+The [proof examples](https://github.com/aaronstevenwhite/parser-linking/blob/v0.2.0/examples/proof_ports/src/proof_ports.qvr.md)
 check (7) against each formalism's own proof checker.
 
 Agreement in shape might be read as agreement in analysis. While (7) shows
