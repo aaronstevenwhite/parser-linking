@@ -310,7 +310,7 @@ syntax PreferenceTerms
         Analysis : object
         Site : object
     constructors
-        Given : -> Analysis
+        Given : Analysis
         Relabel : Analysis -> Analysis
         Exchange : Site -> Site
         Prefer : Analysis -> Site

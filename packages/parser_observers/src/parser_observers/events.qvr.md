@@ -20,16 +20,16 @@ import parser_observers.runs as R
 
 export family Event[I : Type, E : Type] : Type
     constructor Input : R.Input[I] -> Event[I, E]
-    constructor Timer : String * E -> Event[I, E]
+    constructor Timer : String, E -> Event[I, E]
 
 export family Command[E : Type] : Type
-    constructor Schedule : String * Real * E -> Command[E]
+    constructor Schedule : String, Real, E -> Command[E]
     constructor Cancel : String -> Command[E]
 
 export family Pending[I : Type, E : Type] : Type
-    constructor Queued : Real * Event[I, E] -> Pending[I, E]
+    constructor Queued : Real, Event[I, E] -> Pending[I, E]
 export family Arrival[I : Type] : Type
-    constructor Arrives : Real * R.Input[I] -> Arrival[I]
+    constructor Arrives : Real, R.Input[I] -> Arrival[I]
 
 export family Problem : Type deriving (Eq)
     constructor InvalidTime : Problem

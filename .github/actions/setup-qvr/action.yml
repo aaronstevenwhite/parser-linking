@@ -15,6 +15,6 @@ runs:
       env:
         UV_TORCH_BACKEND: ${{ runner.os == 'Linux' && 'cpu' || 'auto' }}
       run: |
-        uv pip install 'quivers[layers]==0.97.0' 'pytest==9.2.0' 'scipy==1.18.1'
+        uv pip install 'quivers[layers]==0.98.0' 'pytest==9.2.0' 'scipy==1.18.1'
         uv pip check
         qvr --version

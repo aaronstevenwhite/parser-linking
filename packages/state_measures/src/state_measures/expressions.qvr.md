@@ -56,9 +56,9 @@ builds the term. The family `Expr` is declared as follows.
 import std.data as D
 
 export family Expr[A : Type, B : Type] : Type
-    constructor Atom : String * (A -> B !{}) -> Expr[A, B]
-    constructor Compose[M : Type] : Expr[A, M] * Expr[M, B] -> Expr[A, B]
-    constructor Combine[L : Type, R : Type] : Expr[A, L] * Expr[A, R] * String * (L * R -> B !{}) -> Expr[A, B]
+    constructor Atom : String, (A -> B !{}) -> Expr[A, B]
+    constructor Compose[M : Type] : Expr[A, M], Expr[M, B] -> Expr[A, B]
+    constructor Combine[L : Type, R : Type] : Expr[A, L], Expr[A, R], String, (L * R -> B !{}) -> Expr[A, B]
 ```
 
 ## Denotation
@@ -268,8 +268,8 @@ test "composing with the identity preserves the value and lengthens the record" 
 
 family Shape : Type deriving (Fold)
     constructor Lone : Shape
-    constructor Serial : Shape * Shape -> Shape
-    constructor Fork : Shape * Shape -> Shape
+    constructor Serial : Shape, Shape -> Shape
+    constructor Fork : Shape, Shape -> Shape
 
 define label(index : Int) : String !{} =
     let digits <- D.show_int(index)

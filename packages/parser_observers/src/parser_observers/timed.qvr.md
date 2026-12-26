@@ -31,7 +31,7 @@ export import parser_observers.events (Event, Input, Timer, Command, Schedule, C
 import parser_observers.events (Pending, Queued, valid_time, offer_all, apply_commands)
 
 export family Action[A : Type] : Type
-    constructor Issued : Real * A -> Action[A]
+    constructor Issued : Real, A -> Action[A]
 export family Transition[S : Type, E : Type, A : Type] : Type = { state : S, commands : D.List[Command[E]], actions : D.List[A]}
 export family Offer[W : Type, I : Type] : Type = {world : W, arrivals : D.List[Arrival[I]]}
 
@@ -43,8 +43,8 @@ export family Run[S : Type, I : Type, E : Type, A : Type, W : Type] : Type
     constructor Running : Cursor[S, I, E, A, W] -> Run[S, I, E, A, W]
 
 export family Reading[Y : Type](h : M.Horizon) : Type
-    constructor AtQuery : Real * Int * Y -> Reading[Y](M.Prefix)
-    constructor AtReplay : Real * Y -> Reading[Y](M.Replay)
+    constructor AtQuery : Real, Int, Y -> Reading[Y](M.Prefix)
+    constructor AtReplay : Real, Y -> Reading[Y](M.Replay)
 
 export define start[S : Type, I : Type, E : Type, A : Type, W : Type]( at : Real, initial : S, world : W) : D.Result[Problem, Run[S, I, E, A, W]] !{} =
     let valid <- Math.finite(at)

@@ -162,7 +162,7 @@ the test.
 
 ```qvr
 effect Branch
-    select : Unit -> Real
+    select : Real
 
 instance analysis : Branch
 

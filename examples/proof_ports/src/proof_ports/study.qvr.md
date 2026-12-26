@@ -61,8 +61,8 @@ family Evidence : Type
 # since none of them is an acceptance or a rejection.
 family Problem : Type
     constructor UnsupportedPrefix : String -> Problem
-    constructor UndecidedPrefix : String * String -> Problem
-    constructor InvalidPrefix : String * String -> Problem
+    constructor UndecidedPrefix : String, String -> Problem
+    constructor InvalidPrefix : String, String -> Problem
     constructor Unplaced : TC.Problem -> Problem
 
 define accepted(

@@ -8,7 +8,7 @@ The two member packages define measures of parser states and the observations of
 
 ## Getting started
 
-Use Python 3.14 and Quivers 0.97.0 with its `layers` extra. From a checkout, run `python .github/qvr-ci.py source` at the workspace root. The source check stages the pinned Grammars, Time Series, and Process Models workspaces, builds the members and the example clients, and runs their tests.
+Use Python 3.14 and Quivers 0.98.0 with its `layers` extra. From a checkout, run `python .github/qvr-ci.py source` at the workspace root. The source check stages the pinned Grammars, Time Series, and Process Models workspaces, builds the members and the example clients, and runs their tests.
 
 It should finish without a failed test. The [first client](examples/proof_ports/src/proof_ports.qvr.md) states the expected result of its calculation, which is that checked proofs of a head and its argument in three grammar formalisms have one shape.
 
@@ -69,7 +69,7 @@ The packages do not include adapters for external parsers. An adapter supplies t
 Install Quivers with the `layers` extra using Python 3.14 or later. Then run `qvr add` from the directory containing the project's `qvr.toml`, naming the member by its publisher-qualified name, as in the following commands.
 
 ```sh
-python -m pip install 'quivers[layers]>=0.97'
+python -m pip install 'quivers[layers]>=0.98'
 qvr add @aaronstevenwhite.io/parser_observers@0.2.0
 ```
 
@@ -100,7 +100,7 @@ Four smaller examples isolate operations that are hard to inspect inside a full 
 To test the workspace from a checkout, create a Python 3.14 environment with the Quivers revision that `.github/actions/setup-qvr/action.yml` pins, together with SciPy, and run the source check from the repository root, as in the following commands.
 
 ```sh
-python -m pip install 'quivers[layers]>=0.97' scipy tomlkit
+python -m pip install 'quivers[layers]>=0.98' scipy tomlkit
 python .github/qvr-ci.py source
 ```
 

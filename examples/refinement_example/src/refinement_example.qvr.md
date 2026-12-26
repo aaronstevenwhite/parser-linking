@@ -32,16 +32,16 @@ import std.weights as W
 index Detail = Counts | Identities
 
 family Dependency : Type
-    constructor Opened : String * Real -> Dependency
+    constructor Opened : String, Real -> Dependency
 family Frame[A : Type] : Type
-    constructor At : Real * Int * A -> Frame[A]
+    constructor At : Real, Int, A -> Frame[A]
 
 family Trace[h : M.Horizon](r : Detail) : Type
     constructor CountTrace : D.List[Frame[Int]] -> Trace[h](Counts)
     constructor DependencyTrace : D.List[Frame[D.List[Dependency]]] -> Trace[h](Identities)
 
 family WeightedTrace[h : M.Horizon] : Type
-    constructor Weighted : Trace[h](Identities) * Real -> WeightedTrace[h]
+    constructor Weighted : Trace[h](Identities), Real -> WeightedTrace[h]
 
 family Problem : Type deriving (Eq)
     constructor DifferentHistory : Problem
@@ -51,7 +51,7 @@ family Problem : Type deriving (Eq)
     constructor UnexpectedHistory : Problem
 
 family Fiber[h : M.Horizon] : Type
-    constructor Compatible : Trace[h](Counts) * D.List[WeightedTrace[h]] * Real -> Fiber[h]
+    constructor Compatible : Trace[h](Counts), D.List[WeightedTrace[h]], Real -> Fiber[h]
 
 define count(frame : Frame[D.List[Dependency]]) : Frame[Int] !{} =
     let At(at, available, dependencies) = frame
@@ -142,10 +142,10 @@ The module does not prove, for arbitrary fibers, that the detailed model has ave
 
 ```qvr
 family BinaryLaw[L : Type] : Type
-    constructor SplitLaw : L * L * Real -> BinaryLaw[L]
+    constructor SplitLaw : L, L, Real -> BinaryLaw[L]
 
 family Refinement[L : Type, h : M.Horizon] : Type
-    constructor Centered : Trace[h](Counts) * BinaryLaw[L] * Real * Real * (Trace[h](Identities) -> D.Result[Problem, Bool] !{}) -> Refinement[L, h]
+    constructor Centered : Trace[h](Counts), BinaryLaw[L], Real, Real, (Trace[h](Identities) -> D.Result[Problem, Bool] !{}) -> Refinement[L, h]
 
 define expectation[h : M.Horizon]( terms : D.List[WeightedTrace[h]], total : Real, indicator : Trace[h](Identities) -> D.Result[Problem, Bool] !{}) : D.Result[Problem, Real] !{} =
     D.fold_left[WeightedTrace[h], D.Result[Problem, Real]](add, D.Ok(0.0), terms)

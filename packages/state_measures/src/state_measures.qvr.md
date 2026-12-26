@@ -130,7 +130,7 @@ export family State[S : Type](h : Horizon) : Type
 
 export family View[S : Type, h : Horizon](d : Domain) : Type
     constructor At : State[S](h) -> View[S, h](Point)
-    constructor Adjacent : State[S](h) * State[S](h) -> View[S, h](Step)
+    constructor Adjacent : State[S](h), State[S](h) -> View[S, h](Step)
 ```
 
 ## Measures

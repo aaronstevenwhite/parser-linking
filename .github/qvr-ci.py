@@ -89,7 +89,7 @@ def member_manifests(root: Path) -> dict:
                 r"\]\((?!https?://|mailto:|#)([^)#\s]+)(?:#[^)]*)?\)", prose
             ):
                 resolved = (page.parent / link).resolve()
-                if not resolved.is_relative_to(path) or not resolved.is_file():
+                if not resolved.is_relative_to(root.resolve()) or not resolved.is_file():
                     raise ValueError(
                         f"{page.relative_to(root)} has an unresolved package link: {link}"
                     )

@@ -19,7 +19,7 @@ of the two, and averaged over the analyses of an ambiguous sentence.
 
 ## Getting started
 
-Use Quivers 0.97 or later with its `layers` extra. From a checkout, set the `state_measures` dependency of a local project to the path of this package and run `qvr lock`. The registry name of the package is `@aaronstevenwhite.io/state_measures`. Then import `state_measures` in a QVR module.
+Use Quivers 0.98 or later with its `layers` extra. From a checkout, set the `state_measures` dependency of a local project to the path of this package and run `qvr lock`. The registry name of the package is `@aaronstevenwhite.io/state_measures`. Then import `state_measures` in a QVR module.
 
 The [first worked example](src/state_measures/examples/composed_measure.qvr.md) is a runnable QVR test that composes one named operation with itself.
 
@@ -28,7 +28,7 @@ For a registry installation, install Quivers with the `layers` extra using Pytho
 following commands.
 
 ```sh
-python -m pip install 'quivers[layers]>=0.97'
+python -m pip install 'quivers[layers]>=0.98'
 qvr add @aaronstevenwhite.io/state_measures@0.2.0
 ```
 
@@ -134,7 +134,7 @@ The *Tests* section of each literate module defines its fixtures and states whic
 
 ## Versions
 
-The manifest identifies version 0.2.0, which requires Quivers 0.97 or later. Its name in the Quivers package index is `@aaronstevenwhite.io/state_measures`. The most recent release tag of the workspace is `v0.1.0`, and so 0.2.0 is a development version until a workspace release is tagged. See the [changelog](CHANGELOG.md) for changes and migration notes.
+The manifest identifies version 0.2.0, which requires Quivers 0.98 or later. Its name in the Quivers package index is `@aaronstevenwhite.io/state_measures`. The most recent release tag of the workspace is `v0.1.0`, and so 0.2.0 is a development version until a workspace release is tagged. See the [changelog](CHANGELOG.md) for changes and migration notes.
 
 ## License
 

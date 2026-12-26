@@ -24,7 +24,7 @@ workspace = true
 
 [bootstrap.timeseries]
 repository = "quivers-dev/timeseries"
-commit = "2d929c70245a6697e50e7c6d5791e301b8c2e28c"
+commit = "5f9ed829022fd82b0d22e6fe1e103c6ddab4f849"
 workspace = true
 
 [bootstrap.process_models]
