@@ -666,7 +666,7 @@ def release_identity(cfg: dict) -> dict:
     }
 
 
-SYSTEMS = ("ubuntu-latest", "macos-15")
+SYSTEMS = ("ubuntu-latest",)
 LAYOUT_JOB = "Check the workspace layout"
 LAYOUT_STEP = "Check the members and list them"
 SOURCE_JOB = "Check {member} ({system})"

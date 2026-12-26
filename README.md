@@ -136,8 +136,8 @@ analyses depend on exact replay.
 
 ### Checks before a release
 
-On a pull request and on each push to `main`, the source job runs on Linux and
-macOS with the released Quivers named in `.github/actions/setup-qvr/action.yml`.
+On a pull request and on each push to `main`, the source job runs on Linux
+with the released Quivers named in `.github/actions/setup-qvr/action.yml`.
 It checks that each member's module list agrees with its literate files and
 that relative package links stay inside the member's directory.
 
