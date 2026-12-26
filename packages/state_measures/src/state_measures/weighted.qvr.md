@@ -186,12 +186,12 @@ export signature WeightAlgebra
     equations
         plus_assoc : plus(plus(x, y), z) = plus(x, plus(y, z))
         plus_comm : plus(x, y) = plus(y, x)
-        plus_unit : plus(zero, x) = x
+        plus_unit : plus(zero(), x) = x
         times_assoc : times(times(x, y), z) = times(x, times(y, z))
         times_comm : times(x, y) = times(y, x)
-        times_unit : times(one, x) = x
+        times_unit : times(one(), x) = x
         distrib : times(x, plus(y, z)) = plus(times(x, y), times(x, z))
-        annihilate : times(zero, x) = zero
+        annihilate : times(zero(), x) = zero()
 
 export module RealWeights : WeightAlgebra
     export family K : Type = Real

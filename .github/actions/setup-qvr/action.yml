@@ -15,6 +15,16 @@ runs:
       env:
         UV_TORCH_BACKEND: ${{ runner.os == 'Linux' && 'cpu' || 'auto' }}
       run: |
-        uv pip install 'quivers[layers]==0.98.0' 'pytest==9.2.0' 'scipy==1.18.1'
+        # Test this PR against the exact Quivers candidate before publication.
+        if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          candidate="$RUNNER_TEMP/quivers"
+          git init -q "$candidate"
+          git -C "$candidate" fetch --no-tags --depth=1 https://github.com/quivers-dev/quivers.git d205139f9c55ab2598a6e742c25877758e9f1d92
+          git -C "$candidate" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$candidate" rev-parse HEAD)" = d205139f9c55ab2598a6e742c25877758e9f1d92
+          uv pip install -e "$candidate[layers]" 'pytest==9.2.0' 'scipy==1.18.1'
+        else
+          uv pip install 'quivers[layers]==0.98.0' 'pytest==9.2.0' 'scipy==1.18.1'
+        fi
         uv pip check
         qvr --version
