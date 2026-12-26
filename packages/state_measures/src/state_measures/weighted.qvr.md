@@ -319,12 +319,12 @@ export signature Semimodule
     equations
         plus_assoc : plus(plus(u, v), w) = plus(u, plus(v, w))
         plus_comm : plus(u, v) = plus(v, u)
-        plus_unit : plus(zero, v) = v
+        plus_unit : plus(zero(), v) = v
         scale_vectors : scale(k, plus(u, v)) = plus(scale(k, u), scale(k, v))
         scale_scalars : scale(Scalars.plus(k, l), v) = plus(scale(k, v), scale(l, v))
         scale_compose : scale(Scalars.times(k, l), v) = scale(k, scale(l, v))
-        scale_one : scale(Scalars.one, v) = v
-        scale_zero : scale(Scalars.zero, v) = zero
+        scale_one : scale(Scalars.one(), v) = v
+        scale_zero : scale(Scalars.zero(), v) = zero()
 
 export module Expectation(F : Semimodule) : WeightAlgebra
     export family K : Type = F.Scalars.K * F.V
