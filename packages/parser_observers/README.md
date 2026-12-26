@@ -22,7 +22,7 @@ that check both accepted and rejected cases.
 
 ## Getting started
 
-Use Quivers 0.98 or later with its `layers` extra. From a checkout, set the `parser_observers` dependency of a local project to the path of this package, with `grammar` and `state_measures` resolvable, and run `qvr lock`. The registry name of the package is `@aaronstevenwhite.io/parser_observers`. Then import `parser_observers` in a QVR module.
+Use Quivers 0.99 or later with its `layers` extra. From a checkout, set the `parser_observers` dependency of a local project to the path of this package, with `grammar` and `state_measures` resolvable, and run `qvr lock`. The registry name of the package is `@aaronstevenwhite.io/parser_observers`. Then import `parser_observers` in a QVR module.
 
 The [first worked example](src/parser_observers/examples/lexical_shape.qvr.md) is a runnable QVR test that observes the shape of a one-node derivation.
 
@@ -31,7 +31,7 @@ For a registry installation, install Quivers with the `layers` extra using Pytho
 following commands.
 
 ```sh
-python -m pip install 'quivers[layers]>=0.98'
+python -m pip install 'quivers[layers]>=0.99'
 qvr add @aaronstevenwhite.io/parser_observers@0.2.0
 ```
 
@@ -123,7 +123,7 @@ The *Tests* section of each module says which statement each test checks. A `tes
 
 ## Versions
 
-The manifest identifies version 0.2.0, which requires Quivers 0.98 or later, `grammar` 0.4.0, and `state_measures` 0.2.0. Its name in the Quivers package index is `@aaronstevenwhite.io/parser_observers`. The most recent release tag of the workspace is `v0.1.0`, and so 0.2.0 is a development version until a workspace release is tagged. See the [changelog](CHANGELOG.md) for changes and migration notes.
+The manifest identifies version 0.2.0, which requires Quivers 0.99 or later, `grammar` 0.4.0, and `state_measures` 0.2.0. Its name in the Quivers package index is `@aaronstevenwhite.io/parser_observers`. The most recent release tag of the workspace is `v0.1.0`, and so 0.2.0 is a development version until a workspace release is tagged. See the [changelog](CHANGELOG.md) for changes and migration notes.
 
 ## License
 
