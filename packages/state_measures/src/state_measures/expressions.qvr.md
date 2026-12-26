@@ -55,7 +55,7 @@ builds the term. The family `Expr` is declared as follows.
 ```qvr
 import std.data as D
 
-export family Expr[A : Type, B : Type] : Type
+export family Expr[A : Type, B : Type] : Type deriving (Fold)
     constructor Atom : String, (A -> B !{}) -> Expr[A, B]
     constructor Compose[M : Type] : Expr[A, M], Expr[M, B] -> Expr[A, B]
     constructor Combine[L : Type, R : Type] : Expr[A, L], Expr[A, R], String, (L * R -> B !{}) -> Expr[A, B]
@@ -93,13 +93,10 @@ $$
 ⟦\mathrm{identity}⟧(x) = x, \qquad ⟦\mathrm{pair}(s, t)⟧(x) = \bigl(⟦s⟧(x),\ ⟦t⟧(x)\bigr). \tag{3}
 $$
 
-`run` is total and pure. It is defined by recursion on the term, as
-`operations` is below, since `Expr` cannot have a derived fold. The compiler
-refuses `deriving (Fold)` for a family in which a field of a constructor has
-a type that depends on the type parameters that the constructor itself binds,
-on the ground that an algebra cannot receive such a field, and the joining
-function of `Combine` is a field of this kind. Each branch of the `case` is
-thus evaluated at the types that its constructor binds.
+`run` is total and pure. Its result type changes as the interpreter descends
+through a term. In the `Compose` branch, for instance, the first recursive
+call returns a value of type `M`, which the second call takes as input. The
+pattern binds that intermediate type just where the two calls need it.
 
 ```qvr
 export define run[A : Type, B : Type](term : Expr[A, B], x : A) : B !{} =
@@ -151,22 +148,27 @@ but the record of the left side begins with `"identity"` and that of the
 right side does not. Expressions are thus compared as syntax, and two
 expressions with different records may still compute the same function.
 
-The code below defines `operations` and the two derived forms.
+Every subterm contributes a list of names, whatever its input and output
+types. We can thus use the [derived fold](https://quivers.dev/reference/qvr/meta-and-deriving/)
+of `Expr`, with `D.List[String]` as the result type throughout. The algebra
+for `Compose` receives the two lists directly. The algebra for `Combine`
+also receives the operation name and the joining function. Its argument
+`Combine.Fields` binds the types of the two parts, so that the joining
+function has a type even where we only read its name.
 
 ```qvr
 export define operations[A : Type, B : Type](term : Expr[A, B]) : D.List[String] !{} =
-    case term
-        Atom(name, _) =>
-            return D.Cons(name, D.Nil)
-        Compose[M](left, right) =>
-            let a <- operations[A, M](left)
-            let b <- operations[M, B](right)
-            D.append[String](a, b)
-        Combine[L, R](left, right, name, _) =>
-            let a <- operations[A, L](left)
-            let b <- operations[A, R](right)
-            let tail <- D.append[String](b, D.Cons(name, D.Nil))
-            D.append[String](a, tail)
+    Expr.fold[A, B, D.List[String]](atom, compose, combine, term)
+where
+    define atom(fields : Atom.Fields[D.List[String]]) : D.List[String] !{} =
+        let Atom.fields[X, Y](name, _) = fields
+        return D.Cons(name, D.Nil)
+    define compose(left : D.List[String], right : D.List[String]) : D.List[String] !{} =
+        D.append[String](left, right)
+    define combine(fields : Combine.Fields[D.List[String]]) : D.List[String] !{} =
+        let Combine.fields[X, Y, L, R](left, right, name, _) = fields
+        let tail <- D.append[String](right, D.Cons(name, D.Nil))
+        D.append[String](left, tail)
 
 define unchanged[A : Type](x : A) : A !{} =
     return x
