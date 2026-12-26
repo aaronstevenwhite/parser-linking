@@ -19,9 +19,9 @@ runs:
         if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
           candidate="$RUNNER_TEMP/quivers"
           git init -q "$candidate"
-          git -C "$candidate" fetch --no-tags --depth=1 https://github.com/quivers-dev/quivers.git 0309de10dc828343620fb39ef8ab3cc1cd30350e
+          git -C "$candidate" fetch --no-tags --depth=1 https://github.com/quivers-dev/quivers.git 6254de7ec105292e09b210c871b571ff6297bb01
           git -C "$candidate" checkout -q --detach FETCH_HEAD
-          test "$(git -C "$candidate" rev-parse HEAD)" = 0309de10dc828343620fb39ef8ab3cc1cd30350e
+          test "$(git -C "$candidate" rev-parse HEAD)" = 6254de7ec105292e09b210c871b571ff6297bb01
           uv pip install -e "$candidate[layers]" 'pytest==9.2.0' 'scipy==1.18.1'
         else
           uv pip install 'quivers[layers]==0.99.0' 'pytest==9.2.0' 'scipy==1.18.1'
