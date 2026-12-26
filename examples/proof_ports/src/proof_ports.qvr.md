@@ -20,7 +20,7 @@ where $\Theta_F$ collects what the checker needs besides the proof and $\mathrm{
 | Formalism | Checker | $\Theta_F$ | Labels $L_F$ | Failure |
 |---|---|---|---|---|
 | MG | [`realize`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/mg/src/mg/derivations.qvr.md), then `project` | rules, lexicon, start category | `ProofStep`: a lexical entry, a Merge step, or a Move step | `D.None` |
-| CCG | [`inspect`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/ccg/src/ccg/proof.qvr.md) | spine, normal-form policy, crossing permissions, lexical signs | `Judgment`: a derivation history and the sign derived | `D.Err` with a `Problem` |
+| CCG | `Certificate.check` of a Boolean chart, read by [`verdict`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/ccg/src/ccg/proof.qvr.md), then the interpretation `derivation` | chart, tokens, goal item | `Step`: the rule of a node or the lexical entry of a leaf | `D.Err` with a `Verdict` |
 | TLG | [`inspect`](https://github.com/quivers-dev/grammars/blob/v0.1.0/packages/tlg/src/tlg/proof.qvr.md) | calculus, root sequent | `ProofNode`: a sequent and the inference that justifies it | `D.Err` with an `Issue` |
 
 An adapter composes the checker with the embedding of a tree as a point view under the replay horizon,
@@ -43,15 +43,12 @@ The three exported adapters implement (2). Each takes the components of $\Theta_
 
 ```qvr
 import std.data as D
-import std.syntax.lambda as L
-import grammar.sign as G
+import std.semiring
+import grammar.derivation as V
 import mg.chains as M
 import mg.derivations as MG
 import categorial as C
-import ccg.normal_form as N
 import ccg.proof as CC
-import ccg.inspection as CI
-import ccg.rules as CR
 import tlg.structure as T
 import tlg.rules as TR
 import tlg.proof as TL
@@ -68,17 +65,53 @@ export define minimalist_view(rules : M.Rules, lexicon : D.List[MG.Entry], start
         D.None =>
             return D.None
 
-export define combinatory_view(
-    spine : CR.Spine, policy : N.Policy, permit : N.History * C.Category * C.Category -> D.Option[CR.Crossing] !{},
-    proof : CC.Proof, lexicon : D.List[G.Sign[C.Category]],
-) : D.Result[CC.Problem, P.ReplayView[CI.Judgment]] !{} =
-    let checked <- CI.inspect(spine, policy, permit, proof, lexicon)
-    case checked
-        CI.Accepted(_, tree) =>
-            let view <- P.replay[CI.Judgment](tree)
-            return D.Ok(view)
-        CI.Rejected(problem) =>
-            return D.Err(problem)
+object Token : FinSet 2
+
+#! The CCG fixture: forward application over A/B and B, as a Boolean chart.
+deduction Applied[W = std.semiring.Boolean] : Token -> Token [start=S]
+    extends C.Application
+    atoms A, B
+    lexicon
+        "f" : Fwd(A, B) #[entry=f]
+        "x" : B #[entry=x]
+
+#! The label of a node of a CCG derivation: the rule that justifies it, the
+#! ordinal of the lexical entry at a lexical leaf, or the position of a fact.
+export family Step : Type
+    constructor Rule : String -> Step
+    constructor Entry : Int -> Step
+    constructor Fact : Int -> Step
+
+#! Interpret a checked certificate as a replay tree. Lexical leaves retain
+#! their token position and entry. A fact has no position in the sentence.
+interpret derivation : Applied -> V.Tree[Step]
+    axiom lexical = lexical_tip
+    axiom fact = fact_tip
+    rule forward_application = forward_branch
+    rule backward_application = backward_branch
+
+define lexical_tip(item : Applied.Item, position : Int, entry : Int) : V.Tree[Step] !{} =
+    return V.Tip(Entry(entry), V.AtToken(position))
+
+define fact_tip(item : Applied.Item, index : Int) : V.Tree[Step] !{} =
+    return V.Tip(Fact(index), V.Unlocated)
+
+define forward_branch(left : V.Tree[Step], right : V.Tree[Step]) : V.Tree[Step] !{} =
+    return V.DerivationBranch(Rule("forward_application"), D.Cons(left, D.Cons(right, D.Nil)))
+
+define backward_branch(left : V.Tree[Step], right : V.Tree[Step]) : V.Tree[Step] !{} =
+    return V.DerivationBranch(Rule("backward_application"), D.Cons(left, D.Cons(right, D.Nil)))
+
+export define combinatory_view(tokens : String[Fin 2], goal : Applied.Item, certificate : Applied.Certificate) : D.Result[CC.Verdict, P.ReplayView[Step]] !{} =
+    let checked <- Applied.Certificate.check(tokens, Applied.weighted_nil, goal, certificate)
+    let verdict <- CC.verdict(Applied, checked)
+    let accepted <- CC.accepts(verdict)
+    if accepted then
+        let tree <- derivation(certificate)
+        let view <- P.replay[Step](tree)
+        return D.Ok(view)
+    else
+        return D.Err(verdict)
 
 export define type_logical_view(
     calculus : T.Calculus, judgment : T.Sequent, proof : TL.Proof,
@@ -92,7 +125,7 @@ export define type_logical_view(
             return D.Err(issue)
 ```
 
-The adapters differ in their result types because the checkers do. The MG interpreter reports only whether a derivation converges, and so `minimalist_view` returns an option. The CCG and TLG checkers report why a proof fails, and `combinatory_view` and `type_logical_view` return that reason unchanged in `D.Err`.
+The adapters differ in their result types because the checkers do. The MG interpreter reports only whether a derivation converges, and so `minimalist_view` returns an option. The CCG and TLG checkers report why a proof fails, and `combinatory_view` and `type_logical_view` return that reason unchanged in `D.Err`. The CCG adapter is stated for the fixture chart `Applied`, since the interpretation of a certificate has one clause for each rule of its chart.
 
 ## Tests
 
@@ -102,7 +135,7 @@ $$
 \frac{B \vdash B \qquad A \vdash A}{A/B \circ B \vdash A}. \tag{4}
 $$
 
-By (3), each accepted proof should have the shape $\mathrm{Inference}(\mathrm{Leaf}, \mathrm{Leaf})$. Each of the first three tests passes only if the adapter returns a view for its proof and the shape of that view is the expected one, so a test fails if the checker rejects the fixture or if the tree has any other branching. The fourth test exchanges the two leaves of the MG proof, which asks *Jo* to select *sees*. That proof does not converge, and the test requires `minimalist_view` to return no view for it. The last two tests give the other two adapters a proof that their checkers reject: a forward application over the signs in the order $B$, $A/B$, and the proof (4) checked against the root sequent $A/B \circ B \vdash B$. Each adapter must return an error.
+By (3), each accepted proof should have the shape $\mathrm{Inference}(\mathrm{Leaf}, \mathrm{Leaf})$. Each of the first three tests passes only if the adapter returns a view for its proof and the shape of that view is the expected one, so a test fails if the checker rejects the fixture or if the tree has any other branching. The fourth test exchanges the two leaves of the MG proof, which asks *Jo* to select *sees*. That proof does not converge, and the test requires `minimalist_view` to return no view for it. The last two tests give the other two adapters a proof that their checkers reject: the certificate of the forward application checked against the words in the order *x f*, and the proof (4) checked against the root sequent $A/B \circ B \vdash B$. Each adapter must return an error.
 
 These six tests cover one accepted and one rejected proof per formalism. The invariance of $\varepsilon$ under relabeling is a consequence of (3) that the tests illustrate on three label types without checking it in general.
 
@@ -126,19 +159,19 @@ define minimalist() : Bool !{} =
         D.None =>
             return false
 
-define permit(step : N.History, head : C.Category, arg : C.Category) : D.Option[CR.Crossing] !{} =
-    return D.Some(CR.Both)
+# The certificate of A over f x: forward application of the two lexical leaves.
+define applied_certificate() : Applied.Certificate !{} =
+    let goal = Applied.span(0, 2, Applied.A)
+    let f = Applied.Certificate.lexical(Applied.span(0, 1, Applied.Fwd(Applied.A, Applied.B)), 0, 0)
+    let x = Applied.Certificate.lexical(Applied.span(1, 2, Applied.B), 1, 1)
+    return Applied.Certificate.rule.forward_application(goal, 0, 1, Applied.A, Applied.B, 2, f, x)
 
 define combinatory() : Bool !{} =
-    let a = C.Atom("A")
-    let b = C.Atom("B")
-    let head = G.Paired(C.Forward(C.Plain, a, b), L.Const("f", L.Unknown("p")))
-    let arg = G.Paired(b, L.Const("x", L.Base("e")))
-    let proof = CC.Join(N.B(C.Right, 0), CC.Word, CC.Word)
-    let checked <- combinatory_view(CR.Innermost, N.All, permit, proof, D.Cons(head, D.Cons(arg, D.Nil)))
+    let certificate <- applied_certificate()
+    let checked <- combinatory_view(["f", "x"], Applied.span(0, 2, Applied.A), certificate)
     case checked
         D.Ok(view) =>
-            binary_proof[CI.Judgment](view)
+            binary_proof[Step](view)
         D.Err(_) =>
             return false
 
@@ -182,12 +215,8 @@ test "an MG proof that fails to converge has no view" =
     expect rejected()
 
 define combinatory_rejected() : Bool !{} =
-    let a = C.Atom("A")
-    let b = C.Atom("B")
-    let head = G.Paired(C.Forward(C.Plain, a, b), L.Const("f", L.Unknown("p")))
-    let arg = G.Paired(b, L.Const("x", L.Base("e")))
-    let proof = CC.Join(N.B(C.Right, 0), CC.Word, CC.Word)
-    let checked <- combinatory_view(CR.Innermost, N.All, permit, proof, D.Cons(arg, D.Cons(head, D.Nil)))
+    let certificate <- applied_certificate()
+    let checked <- combinatory_view(["x", "f"], Applied.span(0, 2, Applied.A), certificate)
     case checked
         D.Ok(_) =>
             return false

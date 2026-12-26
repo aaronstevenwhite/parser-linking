@@ -129,7 +129,7 @@ define read_term(term : Lookup.Item) : Reading !{} =
                     return Listed(category)
                 Category(_) | Listed(_) | Other =>
                     return Other
-        Lookup.S | Lookup.plain | Lookup.Bwd | Lookup.bracket | Lookup.sees_lf | Lookup.jo_lf =>
+        Lookup.S | Lookup.plain | Lookup.Bwd(_, _) | Lookup.bracket | Lookup.sees_lf | Lookup.jo_lf =>
             return Other
         Lookup.hyp(_) | Lookup.node(_) =>
             return Other

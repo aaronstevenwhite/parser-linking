@@ -6,6 +6,7 @@ All notable changes to this workspace are recorded here. The format follows [Kee
 
 ### Changed
 
+- The CCG replay example in `proof_ports` checks a chart certificate and interprets it as a derivation tree. Its leaves retain their token positions and lexical entry numbers.
 - [State Measures](packages/state_measures/CHANGELOG.md) and [Parser Observers](packages/parser_observers/CHANGELOG.md) advance to 0.2.0. The latter depends on `grammar` 0.4.0.
 - The workspace follows the common QVR layout. Its examples check against pinned revisions of Logics, Grammars, Time Series and Process Models.
 
