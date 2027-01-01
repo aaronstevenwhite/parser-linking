@@ -1,7 +1,0 @@
-[package]
-name = "neural_anchor_data"
-version = "0.1.0"
-modules = []
-
-[data]
-anchor_predictors = { path = "data/parser-linking-anchor-predictors.zip" }
