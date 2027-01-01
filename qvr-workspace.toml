@@ -1,7 +1,6 @@
 [workspace]
+name = "parser_linking"
 members = [
     "packages/state_measures",
     "packages/parser_observers",
-    "packages/timecourse",
-    "packages/response_models",
 ]

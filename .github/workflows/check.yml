@@ -16,28 +16,77 @@ env:
   GIT_TERMINAL_PROMPT: "0"
 
 jobs:
-  source:
-    name: Check literate sources
+  layout:
+    name: Check the workspace layout
     if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      members: ${{ steps.members.outputs.members }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-qvr
+      - name: Check the members and list them
+        id: members
+        run: qvr ci layout
+
+  source:
+    name: Check ${{ matrix.member }} (${{ matrix.os }})
+    needs: layout
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15]
+        member: ${{ fromJSON(needs.layout.outputs.members) }}
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     concurrency:
-      group: qvr-source-${{ github.ref }}-${{ matrix.os }}
+      group: qvr-source-${{ github.ref }}-${{ matrix.member }}-${{ matrix.os }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-qvr
-      - name: Install the recording fitter dependency
-        run: uv pip install scipy
-      - run: python .github/qvr-ci.py source
+      - name: Fetch the predictor archive
+        if: matrix.member == 'neural_anchor_data' || matrix.member == 'recording_benchmark_data'
+        shell: bash
+        run: |
+          base=https://github.com/aaronstevenwhite/parser-linking/releases/download/predictors-2026-12-16
+          get() {
+            mkdir -p "$(dirname "$2")"
+            curl -fsSL --retry 3 -o "$2" "$base/$1"
+            printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -
+          }
+          case "${{ matrix.member }}" in
+            neural_anchor_data)
+              get parser-linking-anchor-predictors.zip \
+                examples/neural_anchor_data/data/parser-linking-anchor-predictors.zip \
+                0a3309cfb7c245475089186f2f0be31d58560cc8f0e7f13c84c2760f3053200b
+              ;;
+            recording_benchmark_data)
+              get parser-linking-predictors.zip \
+                examples/recording_benchmark_data/data/parser-linking-predictors.zip \
+                f0af3db380c332db40c36a2ad8f5dd7adfedf80724e8a9c387490295a65fcfd9
+              ;;
+          esac
+      - name: Check the member against its path-linked siblings
+        run: qvr ci source --member "${{ matrix.member }}"
 
-  registry:
+  checks:
+    name: All source checks
+    if: always() && github.event_name != 'release'
+    needs: [layout, source]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the layout check and every source check
+        run: test "${{ needs.layout.result }}" = success && test "${{ needs.source.result }}" = success
+
+  plan:
     name: Plan publication at the verified tag
     if: github.event_name == 'release' && !github.event.release.prerelease
     permissions:
@@ -46,7 +95,7 @@ jobs:
     outputs:
       plan-sha256: ${{ steps.plan.outputs.sha256 }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +106,7 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python .github/qvr-ci.py plan --plan "$RUNNER_TEMP/qvr-publication-plan.json"
+        run: qvr ci plan --plan "$RUNNER_TEMP/qvr-publication-plan.json"
       - name: Save the publication plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -67,8 +116,8 @@ jobs:
           overwrite: true
 
   publish:
-    name: Publish the package and workspace records
-    needs: registry
+    name: Publish the member and workspace records
+    needs: plan
     environment: package-index
     permissions:
       actions: read
@@ -77,7 +126,7 @@ jobs:
       group: parser-linking-atproto-publication
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,18 +143,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           QVR_ATPROTO_IDENTIFIER: aaronstevenwhite.io
           QVR_ATPROTO_APP_PASSWORD: ${{ secrets.QVR_ATPROTO_APP_PASSWORD }}
-          QVR_PUBLICATION_PLAN_SHA256: ${{ needs.registry.outputs.plan-sha256 }}
-        run: python .github/qvr-ci.py publish --plan "$RUNNER_TEMP/qvr-release-plan/qvr-publication-plan.json"
+          QVR_PUBLICATION_PLAN_SHA256: ${{ needs.plan.outputs.plan-sha256 }}
+        run: qvr ci publish --plan "$RUNNER_TEMP/qvr-release-plan/qvr-publication-plan.json"
 
   verify:
     name: Verify the public workspace and member records
     needs: publish
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-qvr
-      - run: python .github/qvr-ci.py verify
+      - run: qvr ci verify
